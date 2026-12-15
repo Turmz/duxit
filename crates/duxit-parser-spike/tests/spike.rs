@@ -1,7 +1,7 @@
 //! Checks for the Phase 0 spike: the corpus is complete, the harness logic is
 //! right, and the recommended parsers keep the results in `docs/spike.md`.
 
-use duxit_parsers::spike::{self, Candidate, CorpusFile, Fact, LineIndex, Report, compare};
+use duxit_parser_spike::spike::{self, Candidate, CorpusFile, Fact, LineIndex, Report, compare};
 
 fn candidate(name: &str) -> Candidate {
     spike::candidates()

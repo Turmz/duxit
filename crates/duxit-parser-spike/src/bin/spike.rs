@@ -1,10 +1,10 @@
 //! Parser spike harness. Run in release mode for real timings:
 //!
 //! ```sh
-//! cargo run --release -p duxit-parsers --bin spike -- [--iterations N] [--problems] [--corpus DIR]
+//! cargo run --release -p duxit-parser-spike --bin spike -- [--iterations N] [--problems] [--corpus DIR]
 //! ```
 
-use duxit_parsers::spike::{self, CorpusFile, Language, Report, ts};
+use duxit_parser_spike::spike::{self, CorpusFile, Language, Report, ts};
 
 fn lock_version(krate: &str) -> String {
     let lock =

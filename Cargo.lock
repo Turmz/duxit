@@ -708,7 +708,7 @@ name = "duxit-core"
 version = "0.0.0"
 
 [[package]]
-name = "duxit-parsers"
+name = "duxit-parser-spike"
 version = "0.0.0"
 dependencies = [
  "biome_css_parser",
@@ -734,8 +734,21 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-angular",
  "tree-sitter-angular-html",
- "tree-sitter-html",
  "tree-sitter-scss-modern",
+]
+
+[[package]]
+name = "duxit-parsers"
+version = "0.0.0"
+dependencies = [
+ "biome_css_parser",
+ "biome_css_syntax",
+ "biome_html_parser",
+ "biome_html_syntax",
+ "biome_languages",
+ "oxc_allocator",
+ "oxc_parser",
+ "oxc_span",
 ]
 
 [[package]]
