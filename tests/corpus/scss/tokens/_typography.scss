@@ -1,0 +1,13 @@
+$font-stack: system-ui, -apple-system, 'Segoe UI', sans-serif !default;
+$sizes: (
+  sm: 0.875rem,
+  md: 1rem,
+  lg: 1.25rem,
+);
+
+@function size($key) {
+  @if not map-has-key($sizes, $key) {
+    @error "Unknown font size `#{$key}`.";
+  }
+  @return map-get($sizes, $key);
+}

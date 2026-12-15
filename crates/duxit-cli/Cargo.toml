@@ -1,0 +1,19 @@
+[package]
+name = "duxit-cli"
+description = "duxit command line (Phase 0 placeholder)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "duxit"
+path = "src/main.rs"
+
+[dependencies]
+duxit-core = { path = "../duxit-core" }
+
+[lints]
+workspace = true

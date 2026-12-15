@@ -1,0 +1,10 @@
+<ul class="cart-list" role="list">
+  @for (item of items(); track item.id; let i = $index, last = $last) {
+    <li class="cart-list__item" [class.cart-list__item--last]="last">
+      <span class="cart-list__index">{{ i + 1 }}</span>
+      <app-cart-line [item]="item" (remove)="removeItem(item.id)" />
+    </li>
+  } @empty {
+    <li class="cart-list__empty" i18n="@@cartEmpty">Your cart is empty.</li>
+  }
+</ul>

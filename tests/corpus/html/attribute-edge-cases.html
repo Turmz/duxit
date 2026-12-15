@@ -1,0 +1,16 @@
+<div
+  class="filters"
+  data-testid="filters"
+  [ngClass]="{ active: isActive(), 'filters--wide': wide }"
+  [class]="extraClasses()"
+  (window:resize)="onResize()"
+  hidden
+>
+  <select [(ngModel)]="sort" [compareWith]="compareFn" aria-label='Sort by'>
+    <option [ngValue]="null" disabled>Sort…</option>
+    @for (opt of sortOptions; track opt.value) {
+      <option [ngValue]="opt.value">{{ opt.label }}</option>
+    }
+  </select>
+  <textarea rows=3 [value]="query()" (input)="query.set($any($event.target).value)"></textarea>
+</div>

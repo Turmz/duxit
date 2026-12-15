@@ -1,0 +1,14 @@
+<div class="legacy-list" *ngIf="products$ | async as products; else loadingTpl">
+  <div class="legacy-list__row" *ngFor="let product of products; trackBy: trackById; let odd = odd"
+       [ngClass]="{ 'legacy-list__row--odd': odd }">
+    <span>{{ product.name }}</span>
+    <ng-container [ngSwitch]="product.stock">
+      <span *ngSwitchCase="0" class="out">Sold out</span>
+      <span *ngSwitchCase="1" class="low">Last one</span>
+      <span *ngSwitchDefault>In stock</span>
+    </ng-container>
+  </div>
+</div>
+<ng-template #loadingTpl>
+  <app-spinner></app-spinner>
+</ng-template>

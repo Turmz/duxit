@@ -1,0 +1,11 @@
+@if (count<limit) {
+  <span class="under">Under the limit</span>
+}
+@if (count < limit && label === ')') {
+  <span class="spaced">Spaced</span>
+}
+@let ratio = done<total ? done / total : 1;
+<progress [value]="ratio"></progress>
+@for (item of items(); track item.id; let i = $index) {
+  <app-row [index]="i" />
+}

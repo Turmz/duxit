@@ -1,0 +1,22 @@
+@use 'sass:map';
+@use 'sass:list';
+
+$statuses: (
+  paid: (bg: #dafbe1, fg: #1a7f37),
+  pending: (bg: #fff8c5, fg: #9a6700),
+  failed: (bg: #ffebe9, fg: #cf222e),
+);
+
+@each $name, $colors in $statuses {
+  .status-badge--#{$name} {
+    background: map.get($colors, bg);
+    color: map.get($colors, fg);
+  }
+}
+
+$sides: top, right, bottom, left;
+@for $i from 1 through list.length($sides) {
+  .m-#{list.nth($sides, $i)} {
+    margin-#{list.nth($sides, $i)}: var(--op-space-#{$i});
+  }
+}

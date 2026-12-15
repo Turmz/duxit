@@ -1,0 +1,16 @@
+// Generated-style token partial (synthetic).
+$palette: (
+  'primary': #1f6feb,
+  'primary-strong': #0b4fc4,
+  'danger': #d1242f,
+  'surface': #ffffff,
+  'surface-dark': #0d1117,
+);
+
+:root {
+  --op-color-primary: #{map-get($palette, 'primary')};
+  --op-color-primary-strong: #{map-get($palette, 'primary-strong')};
+  --op-color-danger: #{map-get($palette, 'danger')};
+  --op-color-surface: light-dark(#{map-get($palette, 'surface')}, #{map-get($palette, 'surface-dark')});
+  color-scheme: light dark;
+}

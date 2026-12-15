@@ -1,0 +1,23 @@
+[package]
+name = "duxit-parsers"
+description = "duxit parsers: oxc (TypeScript), Biome HTML (Angular templates), Biome CSS (SCSS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Chosen in Phase 0 (docs/spike.md). Biome crates are pinned exactly: 0.x API.
+biome_css_parser = "=0.7.3"
+biome_css_syntax = "=0.7.3"
+biome_html_parser = "=0.7.3"
+biome_html_syntax = "=0.7.3"
+biome_languages = "=0.7.3"
+oxc_allocator = "0.163"
+oxc_parser = "0.163"
+oxc_span = "0.163"
+
+[lints]
+workspace = true

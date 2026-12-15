@@ -1,0 +1,12 @@
+@use 'sass:math';
+
+$base: 16px;
+$steps: (0: 0, 1: 0.25, 2: 0.5, 3: 1, 4: 1.5, 5: 2);
+
+:root {
+  @each $step, $factor in $steps {
+    --op-space-#{$step}: #{math.div($base * $factor, $base)}rem;
+  }
+  --op-radius-sm: 0.25rem;
+  --op-radius-md: 0.5rem;
+}

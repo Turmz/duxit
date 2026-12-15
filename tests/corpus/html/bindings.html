@@ -1,0 +1,12 @@
+<form class="checkout-form" [formGroup]="form" (ngSubmit)="submit()">
+  <label for="email" class="checkout-form__label">E-mail</label>
+  <input id="email" type="email" formControlName="email" [attr.aria-invalid]="emailInvalid()"
+         (blur)="touch('email')" (keydown.enter)="$event.preventDefault()">
+  <input type="text" [(ngModel)]="coupon" [ngModelOptions]="{ standalone: true }" #couponInput>
+  <button type="submit" [disabled]="form.invalid || saving()" [class.is-busy]="saving()"
+          [style.width.px]="buttonWidth" (click)="track('checkout', $event)">
+    {{ saving() ? 'Saving…' : 'Place order' }}
+  </button>
+  <div [@fadeIn]="state" (@fadeIn.done)="onFadeDone($event)" [innerHTML]="note()"></div>
+  <app-toggle [(checked)]="newsletter" bind-label="newsletterLabel" on-change="log($event)" />
+</form>

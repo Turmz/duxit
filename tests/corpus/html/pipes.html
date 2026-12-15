@@ -1,0 +1,12 @@
+<dl class="invoice">
+  <dt>Date</dt>
+  <dd>{{ invoice().issuedAt | date: 'longDate' : 'UTC' : 'da-DK' }}</dd>
+  <dt>Total</dt>
+  <dd>{{ invoice().total | currency: invoice().currency : 'symbol' : '1.2-2' }}</dd>
+  <dt>Items</dt>
+  <dd>{{ (invoice().lines | slice: 0 : 3) | json }}</dd>
+  <dt>Customer</dt>
+  <dd [title]="invoice().customer.name | uppercase">{{ invoice().customer?.name ?? '—' }}</dd>
+  <dt>Tags</dt>
+  <dd>{{ invoice().tags.join(", ") }}</dd>
+</dl>

@@ -1,0 +1,26 @@
+<table class="data-table">
+  <thead>
+    <tr>
+      @for (col of columns(); track col.key) {
+        <th scope="col" [attr.aria-sort]="sortFor(col.key)" (click)="sortBy(col.key)">{{ col.label }}</th>
+      }
+    </tr>
+  </thead>
+  <tbody>
+    @for (row of rows(); track row.id; let even = $even) {
+      <tr [class.data-table__row--even]="even">
+        @for (col of columns(); track col.key) {
+          <td>
+            @switch (col.type) {
+              @case ('money') { {{ row[col.key] | currency }} }
+              @case ('date') { {{ row[col.key] | date: 'short' }} }
+              @default { {{ row[col.key] }} }
+            }
+          </td>
+        }
+      </tr>
+    } @empty {
+      <tr><td [attr.colspan]="columns().length" i18n="@@tableEmpty">No rows.</td></tr>
+    }
+  </tbody>
+</table>

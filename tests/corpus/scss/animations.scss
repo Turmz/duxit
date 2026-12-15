@@ -1,0 +1,19 @@
+@keyframes slide-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.toast {
+  animation: slide-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+  inset-block-end: var(--op-space-4);
+}
+
+.drawer {
+  transition: transform 250ms ease, visibility 0s linear 250ms;
+}

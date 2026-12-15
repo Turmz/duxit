@@ -1,0 +1,15 @@
+<main class="product-page">
+  <app-product-header [product]="product()" />
+  @defer (on viewport; prefetch on idle) {
+    <app-product-reviews [productId]="product().id" />
+  } @placeholder (minimum 300ms) {
+    <div class="skeleton skeleton--reviews"></div>
+  } @loading (after 100ms; minimum 500ms) {
+    <app-spinner />
+  } @error {
+    <p class="error" i18n="@@reviewsFailed">Reviews could not be loaded.</p>
+  }
+  @defer (when showRelated()) {
+    <app-related-products [ids]="relatedIds()" />
+  }
+</main>

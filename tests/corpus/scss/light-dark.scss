@@ -1,0 +1,21 @@
+:root {
+  color-scheme: light dark;
+  --op-text: light-dark(#1f2328, #e6edf3);
+  --op-border: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.15));
+}
+
+.panel {
+  color: var(--op-text);
+  background: light-dark(var(--op-color-surface), #161b22);
+  border: 1px solid var(--op-border, #d0d7de);
+}
+
+@media (prefers-color-scheme: dark) {
+  .panel img {
+    filter: brightness(0.9);
+  }
+}
+
+.tabbed {
+	padding: var(--op-space-2	, 4px);
+}

@@ -1,0 +1,12 @@
+/* Block comment with a fake rule inside: .not-a-rule { color: red; } */
+// Line comment: @use 'not-real';
+
+.list {
+  /* duxit-ignore duxit/no-px: hairline border */
+  border-bottom: 1px solid var(--op-border); // trailing comment 3px
+  /*
+   * Multi-line
+   * --op-fake: 1;
+   */
+  gap: var(--op-space-1);
+}

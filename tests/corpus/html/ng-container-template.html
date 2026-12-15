@@ -1,0 +1,11 @@
+<ng-container *ngTemplateOutlet="cardTpl; context: { $implicit: product(), compact: true }"></ng-container>
+
+<ng-template #cardTpl let-product let-compact="compact">
+  <article class="product-card" [class.product-card--compact]="compact">
+    <ng-content select="[card-header]"></ng-content>
+    <h3>{{ product.name }}</h3>
+    <ng-content></ng-content>
+  </article>
+</ng-template>
+
+<ng-container *ngComponentOutlet="dynamicComponent(); inputs: dynamicInputs()" />
