@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://duxit.dev/schema/rule.v0.json",
+  "title": "duxit rule front matter",
+  "description": "The YAML front matter of a .duxit/rules/*.md file, rule-format version 0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "severity"],
+  "properties": {
+    "id": {
+      "description": "duxit/<name> for core rules, <scope>/<name> for pack and project rules.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$"
+    },
+    "severity": { "enum": ["error", "warning"] },
+    "files": {
+      "description": "Globs (relative to the project root) the rule applies to.",
+      "$ref": "#/$defs/globs"
+    },
+    "ignore": {
+      "description": "Globs the rule skips.",
+      "$ref": "#/$defs/globs"
+    },
+    "fix": { "enum": ["none", "safe", "patch"] },
+    "message": {
+      "description": "Short 'what is wrong' line. Default: the matched pattern.",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "$defs": {
+    "globs": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      ]
+    }
+  }
+}

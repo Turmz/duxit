@@ -1,12 +1,26 @@
 [package]
 name = "duxit-core"
-description = "duxit core types (Phase 0 placeholder)"
+description = "duxit core: config, rule files, pattern engine, checks and reports"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 rust-version.workspace = true
+
+[dependencies]
+duxit-parsers = { path = "../duxit-parsers" }
+globset = "0.4.22"
+ignore = "0.4.35"
+# No network or file resolving: duxit validates against its own embedded schemas.
+jsonschema = { version = "0.66.1", default-features = false }
+pulldown-cmark = { version = "0.13.6", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde-saphyr = "3.1.0"
+serde_json = "1.0.157"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

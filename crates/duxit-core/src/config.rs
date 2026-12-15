@@ -1,0 +1,120 @@
+//! `duxit.json`.
+
+use crate::schema::Schema;
+use crate::{Error, Result};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The parsed `duxit.json`. It is checked against `schema/config.v0.json`
+/// before it is read.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Config {
+    #[serde(default)]
+    pub mode: Mode,
+    #[serde(default = "default_cap")]
+    pub cap: u32,
+    #[serde(default)]
+    pub packs: Vec<String>,
+    #[serde(default)]
+    pub rules: BTreeMap<String, RuleSettings>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Advisory,
+    Strict,
+}
+
+fn default_cap() -> u32 {
+    5
+}
+
+/// Settings for one rule in `duxit.json` `rules`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RuleSettings {
+    pub severity: Option<SeverityOverride>,
+    #[serde(default)]
+    pub ignore: Vec<String>,
+    /// Rule options (for example `allow`). Used by rules from Phase 3.
+    #[serde(flatten)]
+    pub options: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SeverityOverride {
+    Off,
+    Warning,
+    Error,
+}
+
+/// What `duxit init` writes.
+pub const INIT_CONFIG: &str = r#"{
+  "$schema": "https://duxit.dev/schema/v0.json",
+  "mode": "advisory",
+  "cap": 5,
+  "rules": {}
+}
+"#;
+
+impl Config {
+    /// Parse and validate `duxit.json` text. `what` names the file in errors.
+    pub fn parse(text: &str, what: &str) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_str(text)
+            .map_err(|e| Error::new(format!("{what}: not valid JSON: {e}")))?;
+        Schema::Config.validate(&value, what)?;
+        serde_json::from_value(value).map_err(|e| Error::new(format!("{what}: {e}")))
+    }
+
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
+        Self::parse(&text, &path.display().to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn init_config_is_valid() {
+        let c = Config::parse(INIT_CONFIG, "duxit.json").unwrap();
+        assert_eq!(c.mode, Mode::Advisory);
+        assert_eq!(c.cap, 5);
+    }
+
+    #[test]
+    fn reads_rule_settings_and_options() {
+        let c = Config::parse(
+            r#"{"rules": {"duxit/no-px": {"allow": ["1px"], "ignore": ["legacy/**"]},
+                          "acme/x": {"severity": "off"}}}"#,
+            "duxit.json",
+        )
+        .unwrap();
+        assert_eq!(c.rules["duxit/no-px"].ignore, ["legacy/**"]);
+        assert!(c.rules["duxit/no-px"].options.contains_key("allow"));
+        assert_eq!(c.rules["acme/x"].severity, Some(SeverityOverride::Off));
+    }
+
+    #[test]
+    fn rejects_schema_errors_with_paths() {
+        let err = Config::parse(r#"{"mode": "loud", "cap": 0, "extra": 1}"#, "duxit.json")
+            .unwrap_err()
+            .0;
+        assert!(err.contains("/mode"), "{err}");
+        assert!(err.contains("/cap"), "{err}");
+        assert!(err.contains("extra"), "{err}");
+        let err = Config::parse(r#"{"rules": {"NoScope": {}}}"#, "duxit.json").unwrap_err();
+        assert!(err.0.contains("NoScope"), "{err}");
+        assert!(
+            Config::parse("{", "duxit.json")
+                .unwrap_err()
+                .0
+                .contains("not valid JSON")
+        );
+    }
+}

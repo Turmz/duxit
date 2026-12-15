@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://duxit.dev/schema/v0.json",
+  "title": "duxit.json",
+  "description": "duxit project config, rule-format version 0.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "mode": {
+      "description": "advisory: every problem is a warning. strict: new problems block (Phase 2).",
+      "enum": ["advisory", "strict"]
+    },
+    "cap": {
+      "description": "Maximum problems shown per check, then 'and N more' (Phase 2).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "packs": {
+      "description": "npm rule packs (Phase 5).",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "rules": {
+      "description": "Per-rule settings, keyed by rule id.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "severity": { "enum": ["off", "warning", "error"] },
+          "ignore": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    }
+  }
+}
