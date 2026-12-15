@@ -1,0 +1,13 @@
+<div class="user-menu">
+  <button type="button" aria-haspopup="menu" [attr.aria-expanded]="open()" (click)="toggle()">
+    {{ userName() }}
+  </button>
+  @if (open()) {
+    <ul role="menu" class="user-menu__list" (keydown.arrowDown)="focusNext()" (keydown.arrowUp)="focusPrev()">
+      <li role="menuitem" tabindex="-1" (click)="go('profile')" i18n="@@menuProfile">Profile</li>
+      <li role="menuitem" tabindex="-1" (click)="go('settings')" i18n="@@menuSettings">Settings</li>
+      <li role="separator"></li>
+      <li role="menuitem" tabindex="-1" (click)="logout()" i18n="@@menuLogout">Log out</li>
+    </ul>
+  }
+</div>

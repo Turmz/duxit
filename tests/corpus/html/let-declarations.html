@@ -1,0 +1,9 @@
+@let user = currentUser();
+@let fullName = user.firstName + ' ' + user.lastName;
+@let itemCount = cart().items.length;
+<header class="account-header">
+  <h1>{{ fullName }}</h1>
+  @if (itemCount > 0) {
+    <a routerLink="/cart" class="account-header__cart">{{ itemCount }}</a>
+  }
+</header>

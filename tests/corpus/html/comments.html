@@ -1,0 +1,11 @@
+<!-- Product grid: keep in sync with product-grid.component.ts -->
+<div class="product-grid">
+  <!--
+    Multi-line comment with markup inside that must not become elements:
+    <span class="fake">not an element</span> @if (fake) { nope }
+  -->
+  @for (p of products(); track p.sku) {
+    <!-- duxit-ignore opticaal/no-native-checkbox: compare toggle is legacy -->
+    <app-product-tile [product]="p" />
+  }
+</div>

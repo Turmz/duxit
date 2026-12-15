@@ -1,0 +1,32 @@
+@use '../abstracts/mixins' as *;
+
+.card {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--op-color-primary) 20%, transparent);
+
+  &__actions {
+    opacity: 0;
+    transition: opacity 200ms;
+  }
+
+  &:hover &__actions,
+  &:focus-within &__actions {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    &__actions {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &__actions {
+      transition: none;
+    }
+  }
+
+  @include respond(md) {
+    padding: 24px;
+  }
+}

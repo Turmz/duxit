@@ -1,0 +1,13 @@
+<div class="status-badge" [attr.data-status]="status()">
+  @switch (status()) {
+    @case ('paid') {
+      <span class="status-badge__label" i18n="@@statusPaid">Paid</span>
+    }
+    @case ('pending') {
+      <span class="status-badge__label" i18n="@@statusPending">Pending</span>
+    }
+    @default {
+      <span class="status-badge__label">{{ status() | titlecase }}</span>
+    }
+  }
+</div>

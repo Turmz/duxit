@@ -1,0 +1,10 @@
+<section class="order-summary">
+  @if (order(); as current) {
+    <h2 class="order-summary__title">Order {{ current.number }}</h2>
+    <p>{{ current.total | currency: 'EUR' }}</p>
+  } @else if (loading()) {
+    <app-spinner size="small" />
+  } @else {
+    <p class="muted">No order selected.</p>
+  }
+</section>

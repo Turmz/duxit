@@ -1,0 +1,9 @@
+<section>
+  @for (item of items()) {
+    <p>{{ item }}</p>
+  }
+  @iff (typo) { <span>unknown block</span> }
+  <div [broken="x" (click)="a()">attribute name not closed</div>
+  {{ unclosed interpolation
+  <footer class="end"></footer>
+</section>

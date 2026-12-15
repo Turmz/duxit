@@ -1,0 +1,21 @@
+<ng-template let-item let-i="index" [ngIf]="ready" [ngIfElse]="spinner">
+  <span [@.disabled]="noAnim()" (@expand.start)="log($event)" [@expand]="open() ? 'open' : 'closed'">{{ item }}</span>
+</ng-template>
+@defer (on interaction(trigger); on timer(5s); prefetch when ready()) {
+  <app-chart [data]="data()" />
+} @placeholder {
+  <button #trigger type="button">Show chart</button>
+}
+@for (row of rows(); track $index) {
+  @switch (row.kind) {
+    @case ('a') { <app-a [row]="row" /> }
+    @default { <app-b [row]="row" /> }
+  }
+}
+<p>Contact us &#64; support · literal braces {{ '{' }} and {{ '}' }}</p>
+<textarea>@if (not a block) { <b>raw text</b> }</textarea>
+<p>
+  <span i18n="@@nestedIcu">{count, plural, =0 {none} other {<b>{{ count }}</b> {gender, select, f {her} other {their}} items}}</span>
+</p>
+@if (user(); as u) { <app-avatar [user]="u" /> } @else if (guest) { <app-login /> }
+<input [value]="query()" (keyup.shift.enter)="submit()" [attr.aria-describedby]="hintId" disabled/>

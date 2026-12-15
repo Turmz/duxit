@@ -1,0 +1,26 @@
+@use 'sass:math';
+@use 'sass:string';
+
+@function rem($px, $base: 16px) {
+  @if math.unit($px) != 'px' {
+    @warn "rem() expects px, got #{$px}";
+    @return $px;
+  }
+  @return math.div($px, $base) * 1rem;
+}
+
+@function token($name) {
+  @return var(--op-#{string.unquote($name)});
+}
+
+.heading {
+  font-size: rem(24px);
+  margin-block: token('space-3');
+  $i: 3;
+  @while $i > 0 {
+    &--level-#{$i} {
+      font-size: rem(12px + $i * 4px);
+    }
+    $i: $i - 1;
+  }
+}

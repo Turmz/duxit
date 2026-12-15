@@ -1,0 +1,18 @@
+@use 'tokens/typography' with (
+  $font-stack: ('Inter', system-ui, sans-serif)
+);
+@use 'abstracts/mixins' as mx;
+@use 'sass:color';
+
+body {
+  font-family: typography.$font-stack;
+  font-size: typography.size(md);
+  background: color.adjust(#ffffff, $lightness: -2%);
+}
+
+.page {
+  @include mx.respond(lg) {
+    max-width: 1200px;
+    margin-inline: auto;
+  }
+}

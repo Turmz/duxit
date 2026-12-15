@@ -1,0 +1,30 @@
+@layer reset, base, components;
+
+@layer components {
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+    container-type: inline-size;
+
+    @container (min-width: 40rem) {
+      gap: var(--op-space-4);
+    }
+
+    &:has(> .grid__item:only-child) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @supports (anchor-name: --x) {
+    .tooltip {
+      position-anchor: --trigger;
+      inset-area: top;
+    }
+  }
+}
+
+@media (width >= 768px) and (hover: hover) {
+  .grid__item:hover {
+    translate: 0 -2px;
+  }
+}

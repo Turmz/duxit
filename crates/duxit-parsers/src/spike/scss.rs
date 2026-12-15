@@ -1,0 +1,427 @@
+//! SCSS candidates: raffia, biome_css_parser (SCSS mode), tree-sitter-scss-modern.
+
+use super::{Candidate, Fact, Language, LineIndex, Output};
+
+pub fn candidates() -> Vec<Candidate> {
+    vec![
+        Candidate {
+            language: Language::Scss,
+            name: "raffia",
+            krate: "raffia",
+            note: "typed AST with spans; stops at the first error",
+            positions: true,
+            parse: raffia_parse_only,
+            facts: |_, s| raffia_facts(s),
+        },
+        Candidate {
+            language: Language::Scss,
+            name: "biome_css_parser (scss)",
+            krate: "biome_css_parser",
+            note: "lossless CST (rowan) with error recovery",
+            positions: true,
+            parse: biome_parse_only,
+            facts: |_, s| biome_facts(s),
+        },
+        Candidate {
+            language: Language::Scss,
+            name: "tree-sitter-scss-modern",
+            krate: "tree-sitter-scss-modern",
+            note: "tree-sitter grammar (new, single maintainer)",
+            positions: true,
+            parse: ts_parse_only,
+            facts: |_, s| ts_facts(s),
+        },
+    ]
+}
+
+struct Facts<'s> {
+    src: &'s str,
+    index: LineIndex<'s>,
+    facts: Vec<Fact>,
+}
+
+impl<'s> Facts<'s> {
+    fn new(src: &'s str) -> Self {
+        Self {
+            src,
+            index: LineIndex::new(src),
+            facts: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, kind: &str, name: &str, offset: usize) {
+        let lc = self.index.line_col(offset);
+        self.facts.push(Fact::new(kind, name, lc));
+    }
+
+    /// `var(<first arg>, ...)`: record the first argument as written.
+    fn var_use(&mut self, args_start: usize, args_end: usize) {
+        let text = &self.src[args_start..args_end];
+        let trimmed = text.trim_start_matches(['(', ' ', '\n', '\t']);
+        let start = args_start + (text.len() - trimmed.len());
+        // Stop at a top-level ',' or ')' or space; `#{...}` may hold any of them.
+        let mut depth = 0usize;
+        let mut prev = ' ';
+        let len = trimmed
+            .char_indices()
+            .find(|&(_, c)| {
+                let stop = depth == 0 && matches!(c, ',' | ')' | ' ' | '\n');
+                match c {
+                    '{' if prev == '#' => depth += 1,
+                    '}' if depth > 0 => depth -= 1,
+                    _ => {}
+                }
+                prev = c;
+                stop
+            })
+            .map_or(trimmed.len(), |(i, _)| i);
+        let name = &trimmed[..len];
+        if name.starts_with("--") {
+            self.add("var-use", name, start);
+        }
+    }
+
+    fn px(&mut self, text: &str, offset: usize) {
+        if text.ends_with("px") && text.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            self.add("px", text, offset);
+        }
+    }
+
+    fn prop_def(&mut self, decl_text: &str, offset: usize) {
+        let name = decl_text.split(':').next().unwrap_or_default().trim();
+        if name.starts_with("--") {
+            self.add("prop-def", name, offset);
+        }
+    }
+}
+
+fn unquote(s: &str) -> &str {
+    s.trim().trim_matches(['"', '\''])
+}
+
+// ------------------------------------------------------------ raffia
+
+fn raffia_parse(src: &str) -> raffia::error::PResult<raffia::ast::Stylesheet<'_>> {
+    raffia::Parser::new(src, raffia::Syntax::Scss).parse::<raffia::ast::Stylesheet>()
+}
+
+fn raffia_parse_only(src: &str) -> bool {
+    raffia_parse(src).is_ok()
+}
+
+fn raffia_facts(src: &str) -> Output {
+    let Ok(ast) = raffia_parse(src) else {
+        return Output {
+            error: true,
+            failed: true,
+            ..Output::default()
+        };
+    };
+    // raffia has no visitor; walk its serde form, which keeps every span.
+    let json = serde_json::to_value(&ast).expect("serialize raffia AST");
+    let mut f = Facts::new(src);
+    raffia_walk(&json, None, &mut f);
+    Output {
+        facts: f.facts,
+        error: false,
+        failed: false,
+    }
+}
+
+fn span(v: &serde_json::Value) -> Option<(usize, usize)> {
+    let s = v.get("span")?;
+    Some((
+        s.get("start")?.as_u64()? as usize,
+        s.get("end")?.as_u64()? as usize,
+    ))
+}
+
+fn strings(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Object(m) => {
+            if m.get("type").and_then(|t| t.as_str()) == Some("Str") {
+                if let Some(s) = m.get("value").and_then(|s| s.as_str()) {
+                    out.push(s.to_string());
+                }
+                return;
+            }
+            m.values().for_each(|x| strings(x, out));
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+        _ => {}
+    }
+}
+
+fn raffia_walk(v: &serde_json::Value, media_at: Option<usize>, f: &mut Facts) {
+    let mut media_at = media_at;
+    match v {
+        serde_json::Value::Array(a) => {
+            a.iter().for_each(|x| raffia_walk(x, media_at, f));
+            return;
+        }
+        serde_json::Value::Object(_) => {}
+        _ => return,
+    }
+    let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or_default();
+    let text = |x: &serde_json::Value| span(x).map(|(s, e)| &f.src[s..e]);
+    match ty {
+        "AtRule" => {
+            let at = span(v).map_or(0, |s| s.0);
+            let name = v
+                .pointer("/name/name")
+                .and_then(|n| n.as_str())
+                .unwrap_or_default();
+            let prelude = v.get("prelude").cloned().unwrap_or_default();
+            match name {
+                "use" | "forward" | "import" => {
+                    // serde_json sorts keys, so read `path` first when it exists.
+                    let mut targets = Vec::new();
+                    strings(prelude.get("path").unwrap_or(&prelude), &mut targets);
+                    let targets = if name == "import" {
+                        targets
+                    } else {
+                        targets.into_iter().take(1).collect()
+                    };
+                    for t in targets {
+                        f.add(name, &t, at);
+                    }
+                }
+                "mixin" | "function" => {
+                    if let Some(n) = prelude.get("name").and_then(text) {
+                        let n = n.to_string();
+                        f.add(name, &n, at);
+                    }
+                }
+                "include" => {
+                    if let Some(n) = prelude.get("name").and_then(text) {
+                        let n = n.to_string();
+                        f.add("include", &n, at);
+                    }
+                }
+                "media" => media_at = Some(at),
+                _ => {}
+            }
+        }
+        "MediaFeaturePlain" | "MediaFeatureBoolean" => {
+            if let (Some(at), Some(n)) =
+                (media_at, v.pointer("/name/name").and_then(|n| n.as_str()))
+                && (n == "hover" || n == "prefers-reduced-motion")
+            {
+                f.add("media-feature", n, at);
+            }
+        }
+        "Declaration" => {
+            if let Some((s, _)) = v.get("name").and_then(span) {
+                let (ds, de) = span(v).unwrap_or((s, s));
+                let t = f.src[ds..de].to_string();
+                f.prop_def(&t, s);
+            }
+        }
+        "Function" => {
+            let fname = v.pointer("/name/name").and_then(|n| n.as_str());
+            if fname == Some("var")
+                && let (Some((_, name_end)), Some((_, end))) =
+                    (v.get("name").and_then(span), span(v))
+            {
+                f.var_use(name_end, end);
+            }
+        }
+        "Dimension" => {
+            if let Some((s, e)) = span(v) {
+                let t = f.src[s..e].to_string();
+                f.px(&t, s);
+            }
+        }
+        _ => {}
+    }
+    if let serde_json::Value::Object(m) = v {
+        for (k, x) in m {
+            if k != "span" {
+                raffia_walk(x, media_at, f);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ biome
+
+fn biome_parse(src: &str) -> biome_css_parser::CssParse {
+    biome_css_parser::parse_css(
+        src,
+        biome_languages::CssFileSource::scss(),
+        Default::default(),
+    )
+}
+
+fn biome_parse_only(src: &str) -> bool {
+    !biome_parse(src).has_errors()
+}
+
+fn biome_facts(src: &str) -> Output {
+    use biome_css_syntax::CssSyntaxKind as K;
+    let parse = biome_parse(src);
+    let root = parse.syntax();
+    let mut f = Facts::new(src);
+    let start = |n: &biome_css_syntax::CssSyntaxNode| usize::from(n.text_trimmed_range().start());
+    let end = |n: &biome_css_syntax::CssSyntaxNode| usize::from(n.text_trimmed_range().end());
+    let at_rule_start = |n: &biome_css_syntax::CssSyntaxNode| {
+        n.ancestors()
+            .find(|a| a.kind() == K::CSS_AT_RULE)
+            .map_or(start(n), |a| start(&a))
+    };
+    for node in root.descendants() {
+        match node.kind() {
+            K::SCSS_USE_AT_RULE | K::SCSS_FORWARD_AT_RULE | K::SCSS_IMPORT_AT_RULE => {
+                let kind = match node.kind() {
+                    K::SCSS_USE_AT_RULE => "use",
+                    K::SCSS_FORWARD_AT_RULE => "forward",
+                    _ => "import",
+                };
+                let at = at_rule_start(&node);
+                let strs: Vec<String> = node
+                    .descendants()
+                    .filter(|d| d.kind() == K::CSS_STRING)
+                    .filter(|d| d.ancestors().all(|a| a.kind() != K::CSS_URL_FUNCTION))
+                    .map(|d| unquote(&d.text_trimmed().to_string()).to_string())
+                    .collect();
+                let strs = if kind == "import" {
+                    strs
+                } else {
+                    strs.into_iter().take(1).collect()
+                };
+                for s in strs {
+                    f.add(kind, &s, at);
+                }
+            }
+            K::SCSS_MIXIN_AT_RULE | K::SCSS_FUNCTION_AT_RULE | K::SCSS_INCLUDE_AT_RULE => {
+                let kind = match node.kind() {
+                    K::SCSS_MIXIN_AT_RULE => "mixin",
+                    K::SCSS_FUNCTION_AT_RULE => "function",
+                    _ => "include",
+                };
+                // The name is the first child node after the keyword token.
+                if let Some(name) = node.children().next() {
+                    let n = name.text_trimmed().to_string();
+                    f.add(kind, &n, at_rule_start(&node));
+                }
+            }
+            K::CSS_QUERY_FEATURE_PLAIN | K::CSS_QUERY_FEATURE_BOOLEAN => {
+                let name = node.children().next().map(|c| c.text_trimmed().to_string());
+                if let Some(n) = name.filter(|n| n == "hover" || n == "prefers-reduced-motion") {
+                    f.add("media-feature", &n, at_rule_start(&node));
+                }
+            }
+            K::CSS_GENERIC_PROPERTY => {
+                let t = node.text_trimmed().to_string();
+                f.prop_def(&t, start(&node));
+            }
+            K::CSS_FUNCTION => {
+                let mut kids = node.children();
+                if let Some(name) = kids.next()
+                    && name.text_trimmed() == "var"
+                {
+                    f.var_use(end(&name), end(&node));
+                }
+            }
+            K::CSS_REGULAR_DIMENSION => {
+                let t = node.text_trimmed().to_string();
+                f.px(&t, start(&node));
+            }
+            _ => {}
+        }
+    }
+    Output {
+        facts: f.facts,
+        error: parse.has_errors(),
+        failed: false,
+    }
+}
+
+// ------------------------------------------------------------ tree-sitter
+
+fn ts_parse(src: &str) -> Option<tree_sitter::Tree> {
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_scss_modern::LANGUAGE.into())
+        .ok()?;
+    parser.parse(src, None)
+}
+
+fn ts_parse_only(src: &str) -> bool {
+    ts_parse(src).is_some_and(|t| !t.root_node().has_error())
+}
+
+fn ts_facts(src: &str) -> Output {
+    let Some(tree) = ts_parse(src) else {
+        return Output {
+            error: true,
+            failed: true,
+            ..Output::default()
+        };
+    };
+    let mut f = Facts::new(src);
+    let root = tree.root_node();
+    let mut cursor = root.walk();
+    let mut stack = vec![(root, None::<usize>)];
+    while let Some((node, media_at)) = stack.pop() {
+        let mut media_at = media_at;
+        let text = &src[node.byte_range()];
+        let first_named = |kind: &str| {
+            let mut c = node.walk();
+            node.named_children(&mut c).find(|n| n.kind() == kind)
+        };
+        match node.kind() {
+            "use_statement" | "forward_statement" | "import_statement" => {
+                let kind = node.kind().trim_end_matches("_statement");
+                let mut c = node.walk();
+                let strs: Vec<String> = node
+                    .named_children(&mut c)
+                    .filter(|n| n.kind() == "string_value")
+                    .map(|n| unquote(&src[n.byte_range()]).to_string())
+                    .collect();
+                let strs = if kind == "import" {
+                    strs
+                } else {
+                    strs.into_iter().take(1).collect()
+                };
+                for s in strs {
+                    f.add(kind, &s, node.start_byte());
+                }
+            }
+            "mixin_statement" | "function_statement" | "include_statement" => {
+                let kind = node.kind().trim_end_matches("_statement");
+                let name = first_named("identifier").or_else(|| first_named("function_name"));
+                if let Some(n) = name {
+                    f.add(kind, &src[n.byte_range()], node.start_byte());
+                }
+            }
+            "media_statement" => media_at = Some(node.start_byte()),
+            "feature_query" => {
+                if let (Some(at), Some(n)) = (media_at, first_named("feature_name")) {
+                    let n = &src[n.byte_range()];
+                    if n == "hover" || n == "prefers-reduced-motion" {
+                        f.add("media-feature", n, at);
+                    }
+                }
+            }
+            "declaration" => f.prop_def(text, node.start_byte()),
+            "call_expression" => {
+                if let (Some(name), Some(args)) =
+                    (first_named("function_name"), first_named("arguments"))
+                    && &src[name.byte_range()] == "var"
+                {
+                    f.var_use(args.start_byte(), args.end_byte());
+                }
+            }
+            "integer_value" | "float_value" => f.px(text, node.start_byte()),
+            _ => {}
+        }
+        let children: Vec<_> = node.children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev().map(|c| (c, media_at)));
+    }
+    Output {
+        facts: f.facts,
+        error: root.has_error(),
+        failed: false,
+    }
+}

@@ -1,0 +1,10 @@
+<app-page-layout>
+  <app-breadcrumbs [items]="crumbs()" />
+  <app-icon name="chevron-right" size="16" />
+  <ui-checkbox [(checked)]="accepted" label="I accept the terms" />
+  <ui-switch formControlName="notifications" />
+  <img src="/assets/banner.webp" alt="" />
+  <br />
+  <input type="checkbox" [checked]="remember()" (change)="toggleRemember()" />
+  <input type="radio" name="shipping" value="express" />
+</app-page-layout>

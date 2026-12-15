@@ -1,0 +1,59 @@
+@use 'sass:math';
+@use 'sass:map';
+
+$z-layers: (modal: 100, toast: 200) !default;
+$query: '(min-width: 768px)';
+$global-gap: 8px !global;
+
+@mixin themed($theme: light) {
+  @if $theme == dark {
+    color: white;
+  } @else if $theme == dim {
+    color: #ccc;
+  } @else {
+    color: black;
+  }
+  @content($theme);
+}
+
+.shell {
+  font: {
+    family: system-ui;
+    size: math.div(32px, 2);
+  }
+  width: calc(100% - #{$global-gap * 2});
+  aspect-ratio: 16 / 9;
+  z-index: map.get($z-layers, modal);
+
+  @include themed(dark) using ($t) {
+    border-color: if($t == dark, #333, #ddd);
+  }
+
+  @media #{$query} {
+    padding: 12px;
+  }
+
+  @at-root .shell-portal {
+    position: fixed;
+  }
+
+  &:is(.a, .b) > :where(p, li) + span ~ em {
+    margin: -1px auto 0;
+  }
+
+  @container style(--compact: true) {
+    gap: var(--op-space-1);
+  }
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131;
+}
+
+@supports not (display: grid) {
+  .shell {
+    float: left;
+  }
+}
