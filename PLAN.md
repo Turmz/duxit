@@ -73,6 +73,7 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 | 26 | Inline exception syntax | **`/* duxit-ignore <rule-id>: <reason> */`** (and `// duxit-ignore ...` / `<!-- duxit-ignore ... -->`). The reason is required. | Owner's pick; familiar word. |
 | 27 | Parser corpus | **Synthetic only** in the repo. The agent writes realistic Angular/TS/SCSS samples. Checks against the owner's real repo run locally only and are never committed. | No customer code in a public repo. |
 | 28 | Versioning | **Semver from `0.1.0`.** Rule-format version in the `$schema` URL (`duxit.dev/schema/v0.json`). | 0.x while the design still changes. |
+| 29 | Name availability | **`duxit` was free on npm and `duxit.dev` was free (owner checked, 15 December 2026).** The owner registers the domain and reserves the npm name. | Grab both before the repo gets attention. |
 
 ---
 
@@ -281,10 +282,7 @@ site.
 
 ## 8. Open questions for the owner (ask with selectable options)
 
-1. Is `duxit` free on npm, and is `duxit.dev` registered? (Owner to check; the planning
-   session could not reach those sites.)
-
-Questions 25–28 in §2 were answered on 15 December 2026.
+None. Questions 25–29 in §2 were answered on 15 December 2026.
 
 ---
 
