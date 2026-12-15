@@ -9,6 +9,7 @@ pub mod template;
 pub mod ts;
 
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -68,6 +69,13 @@ impl<'a> LineIndex<'a> {
     }
 }
 
+/// Outcome of one inline template inside a `.ts` host file.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TemplateOutcome {
+    pub error: bool,
+    pub failed: bool,
+}
+
 /// What a candidate returns for one file.
 #[derive(Debug, Default)]
 pub struct Output {
@@ -76,6 +84,8 @@ pub struct Output {
     pub error: bool,
     /// The parser gave no tree at all, or the adapter could not run.
     pub failed: bool,
+    /// Template candidates on a `.ts` file: one entry per inline template found.
+    pub templates: Vec<TemplateOutcome>,
 }
 
 /// A candidate parser for one language.
@@ -83,10 +93,9 @@ pub struct Candidate {
     pub language: Language,
     pub name: &'static str,
     pub krate: &'static str,
-    /// Which fact kinds this adapter can produce. Others count as missing.
-    pub note: &'static str,
-    /// False when the adapter cannot report facts (only success and time).
-    pub positions: bool,
+    /// False when the adapter exposes no tree (no facts, no recovery data):
+    /// only acceptance and time are measured.
+    pub tree: bool,
     /// Parse only (used for timing).
     pub parse: fn(&str) -> bool,
     /// Parse and extract facts.
@@ -127,78 +136,117 @@ pub fn candidates() -> Vec<Candidate> {
 }
 
 /// One corpus file with its expected facts.
+#[derive(Clone)]
 pub struct CorpusFile {
     pub path: PathBuf,
     pub rel: String,
     pub src: String,
+    /// False when there is no `.facts` file (e.g. `--corpus` on a real repo).
+    pub has_facts: bool,
     pub expected: Vec<Fact>,
     pub expect_error: bool,
+}
+
+impl CorpusFile {
+    /// Number of inline templates the oracle expects in a `.ts` file.
+    pub fn expected_templates(&self) -> usize {
+        self.expected
+            .iter()
+            .filter(|f| f.kind == "inline-template")
+            .count()
+    }
 }
 
 pub fn corpus_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-pub fn load_corpus(root: &Path, ext: &str) -> Vec<CorpusFile> {
+/// Load every `*.<ext>` file under `root`. Unreadable or non-UTF-8 files are
+/// skipped with a warning; an unreadable root is an error.
+pub fn load_corpus(root: &Path, ext: &str) -> Result<Vec<CorpusFile>, String> {
+    if !root.is_dir() {
+        return Err(format!(
+            "corpus root {} is not a readable folder",
+            root.display()
+        ));
+    }
+    std::fs::read_dir(root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
     let mut paths = Vec::new();
     collect(root, ext, &mut paths);
     paths.sort();
-    paths
-        .into_iter()
-        .map(|path| {
-            let src = std::fs::read_to_string(&path).expect("read corpus file");
-            let facts_path = PathBuf::from(format!("{}.facts", path.display()));
-            // Files outside the synthetic corpus have no facts: success and time only.
-            let facts_src = std::fs::read_to_string(&facts_path).unwrap_or_default();
-            let mut expected = Vec::new();
-            let mut expect_error = false;
-            for line in facts_src
-                .lines()
-                .filter(|l| !l.starts_with('#') && !l.is_empty())
-            {
-                let mut parts = line.rsplitn(2, ' ');
-                let lc = parts.next().unwrap_or_default();
-                let mut kn = parts.next().unwrap_or_default().splitn(2, ' ');
-                let kind = kn.next().unwrap_or_default();
-                let name = kn.next().unwrap_or_default();
-                if kind == "expect-error" {
-                    expect_error = true;
-                    continue;
-                }
-                let (l, c) = lc.split_once(':').expect("line:col");
-                expected.push(Fact::new(
-                    kind,
-                    name,
-                    (l.parse().unwrap(), c.parse().unwrap()),
-                ));
+    let mut files = Vec::new();
+    for path in paths {
+        let src = match std::fs::read(&path).map(String::from_utf8) {
+            Ok(Ok(s)) => s,
+            Ok(Err(_)) => {
+                eprintln!("warning: skipped {} (not UTF-8)", path.display());
+                continue;
             }
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .display()
-                .to_string();
-            CorpusFile {
-                path,
-                rel,
-                src,
-                expected,
-                expect_error,
+            Err(e) => {
+                eprintln!("warning: skipped {} ({e})", path.display());
+                continue;
             }
-        })
-        .collect()
+        };
+        let facts_path = PathBuf::from(format!("{}.facts", path.display()));
+        let facts_src = std::fs::read_to_string(&facts_path).ok();
+        let (expected, expect_error) = parse_facts(facts_src.as_deref().unwrap_or_default());
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        files.push(CorpusFile {
+            path,
+            rel,
+            src,
+            has_facts: facts_src.is_some(),
+            expected,
+            expect_error,
+        });
+    }
+    Ok(files)
+}
+
+fn parse_facts(text: &str) -> (Vec<Fact>, bool) {
+    let mut expected = Vec::new();
+    let mut expect_error = false;
+    for line in text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+    {
+        let Some((head, lc)) = line.rsplit_once(' ') else {
+            continue;
+        };
+        let (kind, name) = head.split_once(' ').unwrap_or((head, ""));
+        if kind == "expect-error" {
+            expect_error = true;
+            continue;
+        }
+        let Some((l, c)) = lc.split_once(':') else {
+            continue;
+        };
+        let (Ok(l), Ok(c)) = (l.parse(), c.parse()) else {
+            continue;
+        };
+        expected.push(Fact::new(kind, name, (l, c)));
+    }
+    (expected, expect_error)
 }
 
 fn collect(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
+    let skip = ["node_modules", "dist", "target", ".git", ".angular", ".nx"];
     for entry in entries.flatten() {
+        // file_type() does not follow symlinks, so link cycles cannot loop.
+        let Ok(ft) = entry.file_type() else { continue };
         let p = entry.path();
-        let name = entry.file_name();
-        let skip = ["node_modules", "dist", "target", ".git", ".angular", ".nx"];
-        if p.is_dir() && !skip.iter().any(|s| name == *s) {
-            collect(&p, ext, out);
-        } else if p.extension().is_some_and(|e| e == ext) {
+        if ft.is_dir() {
+            if !skip.iter().any(|s| entry.file_name() == *s) {
+                collect(&p, ext, out);
+            }
+        } else if ft.is_file() && p.extension().is_some_and(|e| e == ext) {
             out.push(p);
         }
     }
@@ -214,20 +262,33 @@ pub struct Score {
     pub exact: usize,
     pub missing: Vec<Fact>,
     pub wrong_pos: Vec<(Fact, Fact)>,
+    /// Facts the candidate reported that the oracle does not expect.
+    pub extra: Vec<Fact>,
 }
 
-pub fn compare(expected: &[Fact], actual: &[Fact], kinds: Option<&[&str]>) -> Score {
-    let keep = |f: &&Fact| kinds.is_none_or(|k| k.contains(&f.kind.as_str()));
+impl Score {
+    fn add(&mut self, other: Score) {
+        self.expected += other.expected;
+        self.found += other.found;
+        self.exact += other.exact;
+        self.missing.extend(other.missing);
+        self.wrong_pos.extend(other.wrong_pos);
+        self.extra.extend(other.extra);
+    }
+}
+
+pub fn compare(expected: &[Fact], actual: &[Fact]) -> Score {
     let mut pool: BTreeMap<(&str, &str), Vec<&Fact>> = BTreeMap::new();
-    for f in actual.iter().filter(keep) {
+    for f in actual {
         pool.entry(f.key()).or_default().push(f);
     }
-    let mut score = Score::default();
-    let expected: Vec<&Fact> = expected.iter().filter(keep).collect();
-    score.expected = expected.len();
+    let mut score = Score {
+        expected: expected.len(),
+        ..Score::default()
+    };
     let mut unmatched = Vec::new();
     // Exact matches first, then same name at another position.
-    for e in &expected {
+    for e in expected {
         let bucket = pool.entry(e.key()).or_default();
         if let Some(i) = bucket
             .iter()
@@ -237,7 +298,7 @@ pub fn compare(expected: &[Fact], actual: &[Fact], kinds: Option<&[&str]>) -> Sc
             score.exact += 1;
             score.found += 1;
         } else {
-            unmatched.push(*e);
+            unmatched.push(e);
         }
     }
     for e in unmatched {
@@ -250,92 +311,121 @@ pub fn compare(expected: &[Fact], actual: &[Fact], kinds: Option<&[&str]>) -> Sc
             score.wrong_pos.push((e.clone(), a.clone()));
         }
     }
+    score.extra = pool.into_values().flatten().cloned().collect();
+    score.extra.sort();
     score
+}
+
+/// Per fact kind: expected, found, exact, extra.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct KindCount {
+    pub expected: usize,
+    pub found: usize,
+    pub exact: usize,
+    pub extra: usize,
 }
 
 /// Result of one candidate over the corpus.
 #[derive(Debug, Default)]
 pub struct Report {
     pub files: usize,
+    /// Files that have a `.facts` file.
+    pub files_with_facts: usize,
     pub valid_files: usize,
     /// Valid files parsed with no error reported.
     pub valid_ok: usize,
     pub malformed_files: usize,
     /// Malformed files where the parser reported an error and still gave a tree.
     pub malformed_recovered: usize,
+    /// Facts on valid files.
     pub score: Score,
     /// Facts still found (any position) in malformed files.
     pub malformed_score: Score,
-    pub per_kind: BTreeMap<String, (usize, usize, usize)>,
+    pub per_kind: BTreeMap<String, KindCount>,
+    /// Inline templates: expected, parsed with no error, failed (not
+    /// extracted, no tree, or error).
+    pub templates_expected: usize,
+    pub templates_ok: usize,
+    /// Adapter panics (caught), by file.
+    pub panics: Vec<String>,
     pub times: Vec<Duration>,
     pub problems: Vec<String>,
 }
 
 impl Report {
-    pub fn success_pct(&self) -> f64 {
+    pub fn success_pct(&self) -> Option<f64> {
         pct(self.valid_ok, self.valid_files)
     }
-    pub fn found_pct(&self) -> f64 {
+    pub fn found_pct(&self) -> Option<f64> {
         pct(self.score.found, self.score.expected)
     }
-    pub fn exact_pct(&self) -> f64 {
+    pub fn exact_pct(&self) -> Option<f64> {
         pct(self.score.exact, self.score.expected)
     }
-    pub fn malformed_found_pct(&self) -> f64 {
+    pub fn malformed_found_pct(&self) -> Option<f64> {
         pct(self.malformed_score.found, self.malformed_score.expected)
     }
-    pub fn median_ms(&self) -> f64 {
+    pub fn median_ms(&self) -> Option<f64> {
         quantile(&self.times, 0.5)
     }
-    pub fn p95_ms(&self) -> f64 {
+    pub fn p95_ms(&self) -> Option<f64> {
         quantile(&self.times, 0.95)
     }
 }
 
-pub fn pct(a: usize, b: usize) -> f64 {
-    if b == 0 {
-        100.0
-    } else {
-        a as f64 * 100.0 / b as f64
-    }
+/// `None` when there is nothing to measure (render it as `n/a`).
+pub fn pct(a: usize, b: usize) -> Option<f64> {
+    (b > 0).then(|| a as f64 * 100.0 / b as f64)
 }
 
-fn quantile(times: &[Duration], q: f64) -> f64 {
+fn quantile(times: &[Duration], q: f64) -> Option<f64> {
     if times.is_empty() {
-        return 0.0;
+        return None;
     }
     let mut v: Vec<f64> = times.iter().map(|d| d.as_secs_f64() * 1000.0).collect();
     v.sort_by(|a, b| a.total_cmp(b));
     let idx = ((v.len() - 1) as f64 * q).round() as usize;
-    v[idx]
+    Some(v[idx])
 }
 
-/// Run one candidate on its corpus. `kinds` limits which facts count.
-/// `iterations` controls timing: each file is parsed that many times and the
-/// median time of that file is recorded.
+/// Run the candidate's fact adapter, catching panics.
+fn run_facts(c: &Candidate, file: &CorpusFile) -> Result<Output, ()> {
+    catch_unwind(AssertUnwindSafe(|| (c.facts)(&file.path, &file.src))).map_err(|_| ())
+}
+
+/// Run one candidate on its corpus. Each file is parsed `iterations` times
+/// for timing; the file's median counts.
 pub fn evaluate(c: &Candidate, corpus: &[CorpusFile], iterations: usize) -> Report {
     let mut report = Report {
         files: corpus.len(),
         ..Report::default()
     };
-    let mut per_kind: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     for file in corpus {
-        let out =
-            std::panic::catch_unwind(|| (c.facts)(&file.path, &file.src)).unwrap_or_else(|_| {
+        let out = match run_facts(c, file) {
+            Ok(out) => out,
+            Err(()) => {
+                report.panics.push(file.rel.clone());
+                report
+                    .problems
+                    .push(format!("{}: adapter panicked", file.rel));
                 Output {
                     failed: true,
+                    error: true,
                     ..Output::default()
                 }
-            });
+            }
+        };
+        if file.has_facts {
+            report.files_with_facts += 1;
+        }
         if file.expect_error {
             report.malformed_files += 1;
             if out.error && !out.failed {
                 report.malformed_recovered += 1;
             }
-            let s = compare(&file.expected, &out.facts, None);
-            report.malformed_score.expected += s.expected;
-            report.malformed_score.found += s.found;
-            report.malformed_score.exact += s.exact;
+            report
+                .malformed_score
+                .add(compare(&file.expected, &out.facts));
         } else {
             report.valid_files += 1;
             if !out.error && !out.failed {
@@ -345,38 +435,23 @@ pub fn evaluate(c: &Candidate, corpus: &[CorpusFile], iterations: usize) -> Repo
                     .problems
                     .push(format!("{}: parse error on valid file", file.rel));
             }
-            // Facts only count on valid files; malformed files are about recovery.
-            let s = compare(&file.expected, &out.facts, None);
-            for e in &file.expected {
-                per_kind.entry(e.kind.clone()).or_default().0 += 1;
+            if file.has_facts {
+                let s = compare(&file.expected, &out.facts);
+                tally(&mut report.per_kind, &file.expected, &s);
+                for m in &s.missing {
+                    report.problems.push(format!("{}: missing {m}", file.rel));
+                }
+                for (e, a) in &s.wrong_pos {
+                    report.problems.push(format!(
+                        "{}: {e} reported at {}:{}",
+                        file.rel, a.line, a.col
+                    ));
+                }
+                for x in &s.extra {
+                    report.problems.push(format!("{}: extra {x}", file.rel));
+                }
+                report.score.add(s);
             }
-            let mut missing_by_kind: BTreeMap<&str, usize> = BTreeMap::new();
-            for m in &s.missing {
-                *missing_by_kind.entry(m.kind.as_str()).or_default() += 1;
-            }
-            let mut wrong_by_kind: BTreeMap<&str, usize> = BTreeMap::new();
-            for (e, _) in &s.wrong_pos {
-                *wrong_by_kind.entry(e.kind.as_str()).or_default() += 1;
-            }
-            for (kind, entry) in per_kind.iter_mut() {
-                let n = file.expected.iter().filter(|f| &f.kind == kind).count();
-                let miss = missing_by_kind.get(kind.as_str()).copied().unwrap_or(0);
-                let wrong = wrong_by_kind.get(kind.as_str()).copied().unwrap_or(0);
-                entry.1 += n - miss;
-                entry.2 += n - miss - wrong;
-            }
-            for m in &s.missing {
-                report.problems.push(format!("{}: missing {m}", file.rel));
-            }
-            for (e, a) in &s.wrong_pos {
-                report.problems.push(format!(
-                    "{}: {e} reported at {}:{}",
-                    file.rel, a.line, a.col
-                ));
-            }
-            report.score.expected += s.expected;
-            report.score.found += s.found;
-            report.score.exact += s.exact;
         }
         if iterations > 0 {
             let mut t = Vec::with_capacity(iterations);
@@ -389,9 +464,121 @@ pub fn evaluate(c: &Candidate, corpus: &[CorpusFile], iterations: usize) -> Repo
             report.times.push(t[t.len() / 2]);
         }
     }
-    report.per_kind = per_kind;
     report
 }
+
+/// Inline templates in `.ts` hosts. Counts each template, not each host:
+/// a template the oracle expects but the host extraction does not yield is a
+/// failure. Facts are scored on valid hosts only. Hosts without a `.facts`
+/// file use the templates found in the source as the expected count.
+pub fn evaluate_inline(c: &Candidate, hosts: &[CorpusFile]) -> Report {
+    let mut report = Report {
+        files: hosts.len(),
+        ..Report::default()
+    };
+    for host in hosts {
+        let expected = if host.has_facts {
+            host.expected_templates()
+        } else {
+            ts::inline_templates(&host.src).len()
+        };
+        let out = match run_facts(c, host) {
+            Ok(out) => out,
+            Err(()) => {
+                report.panics.push(host.rel.clone());
+                report
+                    .problems
+                    .push(format!("{}: adapter panicked", host.rel));
+                Output::default()
+            }
+        };
+        report.templates_expected += expected;
+        let ok = out
+            .templates
+            .iter()
+            .filter(|t| !t.error && !t.failed)
+            .count();
+        report.templates_ok += ok.min(expected);
+        if out.templates.len() < expected {
+            report.problems.push(format!(
+                "{}: {} of {expected} templates extracted",
+                host.rel,
+                out.templates.len()
+            ));
+        }
+        if ok < out.templates.len() {
+            report.problems.push(format!(
+                "{}: {} template(s) with errors",
+                host.rel,
+                out.templates.len() - ok
+            ));
+        }
+        if host.has_facts && !host.expect_error {
+            report.files_with_facts += 1;
+            let tpl: Vec<Fact> = host
+                .expected
+                .iter()
+                .filter(|f| f.kind.starts_with("tpl-"))
+                .cloned()
+                .collect();
+            let s = compare(&tpl, &out.facts);
+            tally(&mut report.per_kind, &tpl, &s);
+            for m in &s.missing {
+                report.problems.push(format!("{}: missing {m}", host.rel));
+            }
+            for (e, a) in &s.wrong_pos {
+                report.problems.push(format!(
+                    "{}: {e} reported at {}:{}",
+                    host.rel, a.line, a.col
+                ));
+            }
+            for x in &s.extra {
+                report.problems.push(format!("{}: extra {x}", host.rel));
+            }
+            report.score.add(s);
+        }
+    }
+    report
+}
+
+fn tally(per_kind: &mut BTreeMap<String, KindCount>, expected: &[Fact], s: &Score) {
+    for e in expected {
+        let k = per_kind.entry(e.kind.clone()).or_default();
+        k.expected += 1;
+        k.found += 1;
+        k.exact += 1;
+    }
+    for m in &s.missing {
+        let k = per_kind.entry(m.kind.clone()).or_default();
+        k.found -= 1;
+        k.exact -= 1;
+    }
+    for (e, _) in &s.wrong_pos {
+        per_kind.entry(e.kind.clone()).or_default().exact -= 1;
+    }
+    for x in &s.extra {
+        per_kind.entry(x.kind.clone()).or_default().extra += 1;
+    }
+}
+
+/// Template attributes whose static value the v0 rules read.
+const VALUE_ATTRS: &[&str] = &["type", "role"];
+
+/// Fact kinds the oracle accepts as blocks.
+pub const BLOCK_KEYWORDS: &[&str] = &[
+    "if",
+    "else",
+    "for",
+    "empty",
+    "switch",
+    "case",
+    "default",
+    "defer",
+    "placeholder",
+    "loading",
+    "error",
+    "let",
+];
 
 /// Collects facts for an inline or external template, shifting positions by
 /// a base byte offset into the host file.
@@ -418,7 +605,15 @@ impl<'a> Sink<'a> {
             .push(Fact::new(format!("{}{kind}", self.prefix), name, lc));
     }
 
-    /// Adds an `attr` fact, and an `i18n-id` fact when the attribute carries one.
+    /// Adds a block fact if `keyword` is a real block keyword.
+    pub fn block(&mut self, keyword: &str, offset: usize) {
+        if BLOCK_KEYWORDS.contains(&keyword) {
+            self.add("block", keyword, offset);
+        }
+    }
+
+    /// Adds an `attr` fact, an `i18n-id` fact when the attribute carries one,
+    /// and an `attr-value` fact for a static `type` or `role`.
     pub fn attr(&mut self, name: &str, value: Option<&str>, offset: usize) {
         self.add("attr", name, offset);
         if (name == "i18n" || name.starts_with("i18n-"))
@@ -427,6 +622,12 @@ impl<'a> Sink<'a> {
                 .map(|(_, id)| id.trim())
         {
             self.add("i18n-id", id, offset);
+        }
+        let lower = name.to_ascii_lowercase();
+        if VALUE_ATTRS.contains(&lower.as_str())
+            && let Some(v) = value.map(str::trim).filter(|v| !v.is_empty())
+        {
+            self.add("attr-value", &format!("{lower}={v}"), offset);
         }
     }
 }
