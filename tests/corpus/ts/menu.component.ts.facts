@@ -4,14 +4,17 @@ decorator Component 3:1
 inline-template - 6:14
 tpl-element button 7:1
 tpl-attr type 7:9
+tpl-attr-value type=button 7:9
 tpl-attr aria-haspopup 7:23
 tpl-attr (click) 7:44
 tpl-block if 8:1
 tpl-element div 9:3
 tpl-attr role 9:8
+tpl-attr-value role=menu 9:8
 tpl-block for 10:5
 tpl-element a 11:7
 tpl-attr role 11:10
+tpl-attr-value role=menuitem 11:10
 tpl-attr #entry 11:26
 tpl-attr tabindex 11:33
 tpl-attr (click) 11:47

@@ -22,6 +22,7 @@ attr i18n-alt 4:52
 i18n-id logoAlt 4:52
 element button 5:3
 attr type 5:11
+attr-value type=button 5:11
 attr i18n-title 5:25
 attr title 5:36
 attr (click) 5:54

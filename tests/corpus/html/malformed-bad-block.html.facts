@@ -7,3 +7,5 @@ element span 5:17
 element div 6:3
 attr [broken 6:8
 attr (click) 6:20
+element footer 8:3
+attr class 8:11

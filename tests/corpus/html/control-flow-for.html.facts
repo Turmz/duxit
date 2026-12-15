@@ -2,6 +2,7 @@
 element ul 1:1
 attr class 1:5
 attr role 1:23
+attr-value role=list 1:23
 block for 2:3
 element li 3:5
 attr class 3:9

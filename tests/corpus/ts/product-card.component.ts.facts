@@ -17,5 +17,6 @@ tpl-i18n-id saleBadge 14:29
 tpl-element p 16:7
 tpl-element button 17:7
 tpl-attr type 17:15
+tpl-attr-value type=button 17:15
 tpl-attr (click) 17:29
 class ProductCardComponent 22:14

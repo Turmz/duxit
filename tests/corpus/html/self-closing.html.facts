@@ -16,9 +16,11 @@ attr alt 6:34
 element br 7:3
 element input 8:3
 attr type 8:10
+attr-value type=checkbox 8:10
 attr [checked] 8:26
 attr (change) 8:49
 element input 9:3
 attr type 9:10
+attr-value type=radio 9:10
 attr name 9:23
 attr value 9:39
