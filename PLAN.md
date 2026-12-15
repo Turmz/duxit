@@ -55,7 +55,7 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 | 9 | How agents/editors get results | **v0: fast CLI (`duxit check <files>`) + a Claude Code hook calling it. v1: LSP** (editor squiggles and quick fixes). **Later: MCP server** so agents can *pull* ("which rules apply to this file?", "explain rule X"). | CLI is the base for all others. |
 | 10 | License | **MIT** (same as ESLint, Stylelint, Prettier). | Already in repo. |
 | 11 | First rules | **About 10 rules that prove TS, templates, SCSS *and* cross-file checks** (list in §5). Generic rules need **exceptions**. Opticaal-specific rules go in a **separate pack**. | No native checkbox and `--op-*` tokens only apply to Opticaal. |
-| 11a | Exception mechanisms | **All three:** rule options in `duxit.json` (e.g. `allow: ["1px"]`), per-rule path ignores, inline comment with a required reason (`/* duxit-allow no-px: hairline border */`). | Owner's pick. |
+| 11a | Exception mechanisms | **All three:** rule options in `duxit.json` (e.g. `allow: ["1px"]`), per-rule path ignores, inline comment with a required reason (`/* duxit-ignore duxit/no-px: hairline border */`). | Owner's pick. |
 | 12 | Config format | **`duxit.json`** (JSON; no TS config). | Fast to load, no JS engine at startup, familiar. Owner does not know TOML. |
 | 13 | Sharing rules | **Rule packs via npm**, e.g. `@duxit/angular`, `@opticaal/duxit-rules`. | Installs like ESLint configs. |
 | 14 | Audience | **Public repo `Turmz/duxit`, but v0 is for the owner first.** Polish comes after dogfooding. | Owner wants it public; v0 doesn't need to be polished. |
@@ -69,6 +69,10 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 | 22 | Where project rules live | **`.duxit/rules/*.md`**, one Markdown file per rule, next to `duxit.json`. | Prose-first, easy to review. |
 | 23 | CI | **Plain CLI step:** `npx duxit check`. Works in any CI. A GitHub Action wrapper comes later. | |
 | 24 | SCSS imports | **Yes, resolve `@use` / `@forward` / `@import` in v0** so token and variable checks are correct across files. | This is the cross-file value. |
+| 25 | Rule ids | **`duxit/<name>` for core rules, `<scope>/<name>` for pack rules** (e.g. `opticaal/no-native-checkbox`). | No name clashes between packs; like ESLint plugins. |
+| 26 | Inline exception syntax | **`/* duxit-ignore <rule-id>: <reason> */`** (and `// duxit-ignore ...` / `<!-- duxit-ignore ... -->`). The reason is required. | Owner's pick; familiar word. |
+| 27 | Parser corpus | **Synthetic only** in the repo. The agent writes realistic Angular/TS/SCSS samples. Checks against the owner's real repo run locally only and are never committed. | No customer code in a public repo. |
+| 28 | Versioning | **Semver from `0.1.0`.** Rule-format version in the `$schema` URL (`duxit.dev/schema/v0.json`). | 0.x while the design still changes. |
 
 ---
 
@@ -190,8 +194,8 @@ check passes. Work on a branch, open small PRs into `master`, and keep `master` 
 Goal: prove Rust can parse real code correctly and fast.
 1. Set up a Cargo workspace (`crates/duxit-cli`, `crates/duxit-core`, `crates/duxit-parsers`),
    with `cargo fmt`, `clippy` and a GitHub Actions CI on Ubuntu + macOS.
-2. Build a corpus: ~50 real `.ts`, `.html` and `.scss` files (get them from the owner;
-   anonymize anything sensitive), plus synthetic edge cases: `@if/@for/@switch/@defer/@let`,
+2. Build a **synthetic** corpus (decision 27): ~50 realistic `.ts`, `.html` and `.scss`
+   files written for duxit, never copied from customer code, covering: `@if/@for/@switch/@defer/@let`,
    `*ngIf`, `ng-container`, ICU messages, `i18n-*` attributes, inline templates in `.ts`,
    SCSS `@use/@forward/@each`, maps, `light-dark()`.
 3. Try candidate parsers:
@@ -221,7 +225,7 @@ Goal: prove Rust can parse real code correctly and fast.
 2. Cap (config, default 5) with "and N more", sorted by severity.
 3. `mode: advisory|strict`; `--phase edit|done|push|ci`.
 4. `duxit baseline` + fingerprinting.
-5. Exceptions: rule options, path ignores, inline `duxit-allow <rule>: <reason>` (no reason
+5. Exceptions: rule options, path ignores, inline `duxit-ignore <rule>: <reason>` (no reason
    means it is itself a problem).
 6. **Acceptance:** tests for each mode × phase combination; a baselined problem stays a warning
    in strict mode; a new one blocks; an inline allow with no reason is reported.
@@ -277,12 +281,10 @@ site.
 
 ## 8. Open questions for the owner (ask with selectable options)
 
-1. Rule id naming: `duxit/<name>` for core and `<scope>/<name>` for packs. OK?
-2. Inline exception syntax: `duxit-allow <rule>: <reason>`. OK, or another word?
-3. Which ~50 real files can go in the parser corpus, and must they be anonymized?
-4. Is `duxit` free on npm, and is `duxit.dev` registered? (Owner to check; the planning
+1. Is `duxit` free on npm, and is `duxit.dev` registered? (Owner to check; the planning
    session could not reach those sites.)
-5. Versioning: semver from `0.1.0`, rule-format version in the `$schema` URL. OK?
+
+Questions 25–28 in §2 were answered on 15 December 2026.
 
 ---
 
