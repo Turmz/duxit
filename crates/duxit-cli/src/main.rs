@@ -1,5 +1,141 @@
-//! duxit command line. Phase 0 has no commands yet; Phase 1 adds `duxit check`.
+//! duxit command line.
+//!
+//! Exit codes: 0 = clean, 1 = blocking problems (or failing rule tests),
+//! 2 = duxit error (bad config, bad rule file, bad arguments).
 
-fn main() {
-    println!("duxit {} (Phase 0: parser spike only)", duxit_core::VERSION);
+use clap::{Parser, Subcommand, ValueEnum};
+use duxit_core::engine::{Project, find_root};
+use duxit_core::report::{self, plural};
+use duxit_core::{CONFIG_FILE, Error, RULES_DIR, config, testing};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(
+    name = "duxit",
+    version,
+    about = "Fast code checks for TypeScript, Angular templates and SCSS"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Check files. With no paths, check the whole project.
+    Check {
+        /// Files or folders to check (relative to the current folder).
+        paths: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+    /// Create duxit.json and .duxit/rules/ in the current folder.
+    Init,
+    /// Run every rule's `fail` and `pass` fixtures.
+    TestRules {
+        #[arg(long, value_enum, default_value_t = Format::Text)]
+        format: Format,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Format {
+    Text,
+    Json,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let cwd = match std::env::current_dir() {
+        Ok(d) => d,
+        Err(e) => return fail(Error::new(format!("current folder: {e}"))),
+    };
+    let result = match cli.command {
+        Command::Check { paths, format } => check(&cwd, &paths, format),
+        Command::Init => init(&cwd),
+        Command::TestRules { format } => test_rules(&cwd, format),
+    };
+    match result {
+        Ok(code) => ExitCode::from(code),
+        Err(e) => fail(e),
+    }
+}
+
+fn fail(e: Error) -> ExitCode {
+    eprintln!("duxit: {e}");
+    ExitCode::from(2)
+}
+
+fn check(cwd: &Path, paths: &[PathBuf], format: Format) -> Result<u8, Error> {
+    let root = find_root(cwd)?;
+    let project = Project::load(&root)?;
+    for note in &project.notes {
+        eprintln!("duxit: note: {note}");
+    }
+    let files = project.files(paths, cwd)?;
+    let outcome = project.check_files(&files)?;
+    print!(
+        "{}",
+        match format {
+            Format::Text => report::text(&outcome),
+            Format::Json => report::json(&outcome),
+        }
+    );
+    Ok(if outcome.errors() > 0 { 1 } else { 0 })
+}
+
+fn init(cwd: &Path) -> Result<u8, Error> {
+    let config = cwd.join(CONFIG_FILE);
+    if config.exists() {
+        return Err(Error::new(format!("{} already exists", config.display())));
+    }
+    // Check our own template before writing it.
+    config::Config::parse(config::INIT_CONFIG, CONFIG_FILE)?;
+    let rules = cwd.join(RULES_DIR);
+    std::fs::create_dir_all(&rules).map_err(|e| Error::new(format!("{}: {e}", rules.display())))?;
+    std::fs::write(&config, config::INIT_CONFIG)
+        .map_err(|e| Error::new(format!("{}: {e}", config.display())))?;
+    println!("Created {CONFIG_FILE} and {RULES_DIR}/.");
+    Ok(0)
+}
+
+fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
+    let root = find_root(cwd)?;
+    let results = testing::test_project(&root)?;
+    let failed = results.iter().filter(|r| !r.ok()).count();
+    match format {
+        Format::Json => {
+            let v = serde_json::json!({
+                "rules": results,
+                "summary": { "rules": results.len(), "failed": failed },
+            });
+            println!("{}", serde_json::to_string_pretty(&v).expect("serializes"));
+        }
+        Format::Text => {
+            for r in &results {
+                if r.ok() {
+                    println!(
+                        "ok    {}  ({}, {})",
+                        r.rule,
+                        plural(r.fail_fixtures, "fail fixture"),
+                        plural(r.pass_fixtures, "pass fixture")
+                    );
+                } else {
+                    println!("FAIL  {}  ({})", r.rule, r.path);
+                    for f in &r.failures {
+                        println!("      {f}");
+                    }
+                }
+            }
+            if results.is_empty() {
+                println!("No rules in {RULES_DIR}/.");
+            } else if failed == 0 {
+                println!("All {} passed.", plural(results.len(), "rule"));
+            } else {
+                println!("{failed} of {} failed.", plural(results.len(), "rule"));
+            }
+        }
+    }
+    Ok(if failed > 0 { 1 } else { 0 })
 }
