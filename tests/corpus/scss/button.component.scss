@@ -1,5 +1,5 @@
-@use '../abstracts/mixins' as m;
-@use '../tokens' as t;
+@use "./abstracts/mixins" as m;
+@use './tokens' as t;
 
 :host {
   display: inline-flex;

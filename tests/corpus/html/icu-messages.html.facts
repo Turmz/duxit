@@ -14,3 +14,8 @@ attr i18n 7:7
 i18n-id minutesAgo 7:7
 icu plural 7:35
 icu select 7:121
+element p 8:1
+attr i18n 8:4
+i18n-id selectWithPlural 8:4
+icu select 8:30
+icu plural 8:60

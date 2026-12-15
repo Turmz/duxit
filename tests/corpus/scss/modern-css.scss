@@ -28,3 +28,18 @@
     translate: 0 -2px;
   }
 }
+
+// Boolean media feature, and a feature query that is not a media feature.
+@media (hover) {
+  .grid__item {
+    cursor: pointer;
+  }
+}
+
+@media screen {
+  .grid {
+    @supports (hover: hover) {
+      outline-offset: 0;
+    }
+  }
+}

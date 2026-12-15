@@ -1,5 +1,6 @@
 <button type="button" class="icon-button" (click)="close()" aria-label="Close">
   <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+    <title>@if (closing()) { <tspan>Closing</tspan> } @else { Close }</title>
     <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" />
     <circle cx="12" cy="12" r="10" fill="none" [attr.stroke]="ringColor()" />
   </svg>
