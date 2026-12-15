@@ -1,9 +1,11 @@
 //! `duxit test-rules`: run each rule's `fail` and `pass` fixtures.
 
-use crate::engine::{ActiveRule, SYNTAX_ERROR_RULE, check_source};
+use crate::builtin::SYNTAX_ERROR_RULE;
+use crate::engine::{ActiveRule, check_source};
 use crate::rule::{self, Expect, Rule, Severity};
 use crate::{RULES_DIR, Result};
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The result for one rule file.
@@ -89,7 +91,9 @@ pub fn test_rule(rule: Rule, path: String) -> RuleTest {
     };
     for f in &active.rule.fixtures {
         let file = format!("fixture.{}", f.lang);
-        let problems = check_source(&[&active], &file, &f.code, Some(Severity::Warning));
+        let known = BTreeSet::from([active.rule.id.clone(), SYNTAX_ERROR_RULE.to_string()]);
+        let problems =
+            check_source(&[&active], &known, &file, &f.code, Some(Severity::Warning)).problems;
         let kind = match f.expect {
             Expect::Fail => "fail",
             Expect::Pass => "pass",

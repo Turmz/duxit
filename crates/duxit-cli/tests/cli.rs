@@ -53,7 +53,7 @@ const ID: &str = "opticaal/no-native-checkbox";
 /// A temporary project with the corpus rule and the given files.
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    write(dir.path(), "duxit.json", "{\"mode\": \"advisory\"}\n");
+    write(dir.path(), "duxit.json", "{\"mode\": \"strict\"}\n");
     write(dir.path(), ".duxit/rules/no-native-checkbox.md", RULE);
     for (path, text) in files {
         write(dir.path(), path, text);
@@ -69,7 +69,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 
 #[test]
 fn corpus_flags_exactly_the_expected_files() {
-    let out = duxit(&corpus(), &["check", "--format", "json"]);
+    let out = duxit(&corpus(), &["check", "--format", "json", "--cap", "0"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     let v = json(&out);
     let errors: Vec<_> = problems(&v).into_iter().filter(|p| p.0 == ID).collect();
@@ -106,18 +106,24 @@ fn text_format_and_single_file() {
     let text = stdout(&out);
     assert!(
         text.starts_with(&format!(
-            "html/self-closing.html:8:3  error  {ID}  Use `ui-checkbox`"
+            "html/self-closing.html:8:3  error  {ID}\n  Use `ui-checkbox`"
         )),
         "{text}"
     );
+    assert!(text.contains("\n  why: Use `ui-checkbox` (or `ui-radio-list`, `ui-switch`), never a native checkbox or radio, so styling and accessibility stay consistent across the app.\n  see: .duxit/rules/no-native-checkbox.md\nhtml/self-closing.html:9:3"), "{text}");
     assert!(
-        text.ends_with("2 problems (2 errors, 0 warnings) in 1 file.\n"),
+        text.ends_with(
+            "2 problems (2 errors, 0 warnings) in 1 file. Mode strict, phase ci: 2 blocking.\n"
+        ),
         "{text}"
     );
 
     let out = duxit(&corpus(), &["check", "html/pipes.html", "ts/routes.ts"]);
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out), "No problems in 2 files.\n");
+    assert_eq!(
+        stdout(&out),
+        "No problems in 2 files. Mode strict, phase ci.\n"
+    );
 }
 
 #[test]
@@ -186,7 +192,7 @@ fn ignore_globs_and_inline_templates() {
         ("node_modules/x/y.html", checkbox),
         (".gitignore", "node_modules/\n"),
     ]);
-    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     let got = problems(&json(&out));
     assert_eq!(
@@ -205,7 +211,7 @@ fn escaped_inline_templates_and_let_strings_are_checked() {
     let ts = "@Component({\n  selector: 'app-a',\n  template: \"<p>\\n</p>\\n<input type=\\\"checkbox\\\">\",\n})\nexport class A {}\n";
     let html = "@let label = 'It\\'s';\n<p>{{ label }}</p>\n<input type=\"radio\">\n";
     let dir = project(&[("a.component.ts", ts), ("b.html", html)]);
-    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
     assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
     let col = ts.lines().nth(2).unwrap().find("<input").unwrap() as u64 + 1;
     assert_eq!(
@@ -221,7 +227,7 @@ fn escaped_inline_templates_and_let_strings_are_checked() {
 fn non_utf8_file_is_a_warning_and_others_are_still_checked() {
     let dir = project(&[("good.html", "<input type=\"checkbox\">")]);
     std::fs::write(dir.path().join("latin1.html"), b"<p>caf\xe9</p>").unwrap();
-    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     let got = problems(&json(&out));
     assert_eq!(
@@ -266,7 +272,7 @@ fn syntax_error_rule_can_be_configured() {
     let dir = project(&[("broken/a.html", "<div><p></div>"), ("b.html", "<span>")]);
     let check = |config: &str| {
         write(dir.path(), "duxit.json", config);
-        let out = duxit(dir.path(), &["check", "--format", "json"]);
+        let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
         let v = json(&out);
         (
             out.status.code(),
@@ -274,18 +280,20 @@ fn syntax_error_rule_can_be_configured() {
             stderr(&out),
         )
     };
-    let (code, paths, _) = check("{}");
+    let (code, paths, _) = check(r#"{"mode": "strict"}"#);
     assert_eq!(
         (code, paths),
         (Some(0), vec!["b.html".to_string(), "broken/a.html".into()])
     );
     let (code, paths, err) =
-        check(r#"{"rules": {"duxit/syntax-error": {"ignore": ["broken/**"]}}}"#);
+        check(r#"{"mode": "strict", "rules": {"duxit/syntax-error": {"ignore": ["broken/**"]}}}"#);
     assert_eq!((code, paths), (Some(0), vec!["b.html".to_string()]));
     assert!(!err.contains("not loaded"), "{err}");
-    let (code, paths, _) = check(r#"{"rules": {"duxit/syntax-error": {"severity": "off"}}}"#);
+    let (code, paths, _) =
+        check(r#"{"mode": "strict", "rules": {"duxit/syntax-error": {"severity": "off"}}}"#);
     assert_eq!((code, paths), (Some(0), Vec::<String>::new()));
-    let (code, _, _) = check(r#"{"rules": {"duxit/syntax-error": {"severity": "error"}}}"#);
+    let (code, _, _) =
+        check(r#"{"mode": "strict", "rules": {"duxit/syntax-error": {"severity": "error"}}}"#);
     assert_eq!(code, Some(1));
 }
 
@@ -295,7 +303,9 @@ fn duxit_json_settings_change_severity() {
     write(
         dir.path(),
         "duxit.json",
-        &format!("{{\"rules\": {{\"{ID}\": {{\"severity\": \"warning\"}}}}}}"),
+        &format!(
+            "{{\"mode\": \"strict\", \"rules\": {{\"{ID}\": {{\"severity\": \"warning\"}}}}}}"
+        ),
     );
     let out = duxit(dir.path(), &["check"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
@@ -359,7 +369,10 @@ fn init_creates_a_valid_project_once() {
     assert!(dir.path().join(".duxit/rules").is_dir());
     let out = duxit(dir.path(), &["check"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stdout(&out), "No problems in 0 files.\n");
+    assert_eq!(
+        stdout(&out),
+        "No problems in 0 files. Mode advisory, phase ci.\n"
+    );
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
     let out = duxit(dir.path(), &["init"]);
@@ -383,4 +396,295 @@ fn one_file_checks_well_under_100_ms() {
         .min()
         .unwrap();
     assert!(best.as_millis() < 100, "{best:?}");
+}
+
+// ---------------------------------------------------------------- Phase 2
+
+/// A rule with severity `warning`, for ordering tests.
+const WARN_RULE: &str = "---\nid: acme/no-marquee\nseverity: warning\n---\nNo marquee.\n\n\
+    ```check\ntemplate.element: marquee\n```\n\n```fail\n<marquee></marquee>\n```\n\n\
+    ```pass\n<p></p>\n```\n";
+
+fn set_config_mode(dir: &Path, mode: &str) {
+    write(dir, "duxit.json", &format!("{{\"mode\": \"{mode}\"}}"));
+}
+
+/// `(exit code, [(severity, blocking, baselined)])` of `check --phase`.
+fn run_phase(dir: &Path, phase: &str) -> (Option<i32>, Vec<(String, bool, bool)>) {
+    let out = duxit(
+        dir,
+        &["check", "--format", "json", "--cap", "0", "--phase", phase],
+    );
+    let v = json(&out);
+    let ps = v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["severity"].as_str().unwrap().to_string(),
+                p["blocking"].as_bool().unwrap(),
+                p["baselined"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    (out.status.code(), ps)
+}
+
+#[test]
+fn every_mode_and_phase_combination() {
+    let dir = project(&[
+        ("old.html", "<input type=\"checkbox\">\n"),
+        ("warn.html", "<marquee></marquee>\n"),
+    ]);
+    write(dir.path(), ".duxit/rules/no-marquee.md", WARN_RULE);
+    // Baseline only old.html's problem: record, then add the new one.
+    set_config_mode(dir.path(), "strict");
+    std::fs::rename(dir.path().join("warn.html"), dir.path().join("warn.tmp")).unwrap();
+    assert_eq!(duxit(dir.path(), &["baseline"]).status.code(), Some(0));
+    std::fs::rename(dir.path().join("warn.tmp"), dir.path().join("warn.html")).unwrap();
+    write(dir.path(), "new.html", "<input type=\"radio\">\n");
+
+    let s = |sev: &str, blocking, baselined| (sev.to_string(), blocking, baselined);
+    for phase in ["edit", "done", "push", "ci"] {
+        let blocks = phase != "edit";
+        set_config_mode(dir.path(), "advisory");
+        assert_eq!(
+            run_phase(dir.path(), phase),
+            (
+                Some(0),
+                vec![
+                    s("warning", false, false), // new.html
+                    s("warning", false, true),  // old.html (baselined)
+                    s("warning", false, false), // warn.html
+                ]
+            ),
+            "advisory {phase}"
+        );
+        set_config_mode(dir.path(), "strict");
+        let new = s("error", blocks, false);
+        let (code, got) = run_phase(dir.path(), phase);
+        assert_eq!(code, Some(if blocks { 1 } else { 0 }), "strict {phase}");
+        assert_eq!(
+            got,
+            vec![new, s("warning", false, true), s("warning", false, false)],
+            "strict {phase}"
+        );
+    }
+}
+
+#[test]
+fn baseline_survives_unrelated_edits_and_counts_duplicates() {
+    let dir = project(&[("a.html", "<p>x</p>\n<input type=\"checkbox\">\n")]);
+    let out = duxit(dir.path(), &["baseline"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("Recorded 1 problem in 1 entries"),
+        "{}",
+        stdout(&out)
+    );
+    let b: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join(".duxit/baseline.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(b["problems"][0]["rule"], ID);
+    assert_eq!(b["problems"][0]["count"], 1);
+    assert!(
+        b["problems"][0].get("line").is_none(),
+        "no line numbers: {b}"
+    );
+    assert_eq!(duxit(dir.path(), &["check"]).status.code(), Some(0));
+
+    // Lines added above and new whitespace inside the tag: still baselined.
+    write(
+        dir.path(),
+        "a.html",
+        "<h1>New</h1>\n<p>x</p>\n\n<input   type=\"checkbox\">\n",
+    );
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("a.html:4:1  warning (baseline)"),
+        "{}",
+        stdout(&out)
+    );
+
+    // A second identical problem is new and blocks.
+    write(
+        dir.path(),
+        "a.html",
+        "<input type=\"checkbox\">\n<input type=\"checkbox\">\n",
+    );
+    let (code, got) = run_phase(dir.path(), "ci");
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        got,
+        vec![
+            ("error".into(), true, false),
+            ("warning".into(), false, true)
+        ]
+    );
+}
+
+#[test]
+fn bad_baseline_is_an_error() {
+    let dir = project(&[]);
+    write(
+        dir.path(),
+        ".duxit/baseline.json",
+        "{\"version\": 1, \"problems\": [{}]}",
+    );
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("baseline.json"), "{}", stderr(&out));
+}
+
+#[test]
+fn inline_ignore_needs_a_reason() {
+    let html = "<!-- duxit-ignore opticaal/no-native-checkbox: legacy compare toggle -->\n\
+                <input type=\"checkbox\">\n\
+                <input type=\"radio\"> <!-- duxit-ignore opticaal/no-native-checkbox -->\n\
+                <!-- duxit-ignore acme/typo: wrong id -->\n<p></p>\n";
+    let ts = "@Component({\n  template: `\n    <!-- duxit-ignore opticaal/no-native-checkbox: design review 12 -->\n    <input type=\"checkbox\">`,\n})\nexport class A {}\n";
+    let dir = project(&[("a.html", html), ("b.component.ts", ts)]);
+    let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let v = json(&out);
+    assert_eq!(
+        problems(&v),
+        [
+            // Without a reason the comment does not apply.
+            (ID.into(), "a.html".into(), 3, 1),
+            ("duxit/invalid-ignore".into(), "a.html".into(), 3, 22),
+            ("duxit/invalid-ignore".into(), "a.html".into(), 4, 1),
+        ]
+    );
+    assert!(
+        v["problems"][1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("has no reason"),
+        "{v}"
+    );
+    // Suppressed problems appear in the report, with their reason.
+    let sup: Vec<_> = v["suppressed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["path"].as_str().unwrap(),
+                s["line"].as_u64().unwrap(),
+                s["reason"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sup,
+        [
+            ("a.html", 2, "legacy compare toggle"),
+            ("b.component.ts", 4, "design review 12")
+        ]
+    );
+    assert_eq!(v["summary"]["suppressed"], 2);
+    assert!(
+        v["rules"]["duxit/invalid-ignore"]["why"]
+            .as_str()
+            .unwrap()
+            .contains("must say why")
+    );
+
+    let text = stdout(&duxit(dir.path(), &["check"]));
+    assert!(
+        text.contains("Suppressed by duxit-ignore (2):\n  a.html:2  opticaal/no-native-checkbox: legacy compare toggle\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn cap_shows_the_most_severe_first() {
+    let many: String = (0..6).map(|_| "<input type=\"checkbox\">\n").collect();
+    let dir = project(&[("a.html", &many), ("b.html", "<marquee></marquee>\n")]);
+    write(dir.path(), ".duxit/rules/no-marquee.md", WARN_RULE);
+    write(
+        dir.path(),
+        "duxit.json",
+        "{\"mode\": \"strict\", \"cap\": 5}",
+    );
+
+    // b.html sorts first by path, but its warning comes after the errors.
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let v = json(&out);
+    assert_eq!(v["summary"]["problems"], 7);
+    assert_eq!(v["summary"]["shown"], 5);
+    assert_eq!(v["summary"]["omitted"], 2);
+    assert!(problems(&v).iter().all(|p| p.0 == ID));
+    let text = stdout(&duxit(dir.path(), &["check"]));
+    assert!(
+        text.contains("...and 2 more (showing 5 of 7; use --cap 0 to see all)\n"),
+        "{text}"
+    );
+    // `why` is shown once per rule.
+    assert_eq!(text.matches("  why: ").count(), 1, "{text}");
+
+    let v = json(&duxit(
+        dir.path(),
+        &["check", "--format", "json", "--cap", "0"],
+    ));
+    let rules: Vec<_> = problems(&v).into_iter().map(|p| p.0).collect();
+    assert_eq!(rules.len(), 7);
+    assert_eq!(rules[6], "acme/no-marquee");
+    let v = json(&duxit(
+        dir.path(),
+        &["check", "--format", "json", "--cap", "2"],
+    ));
+    assert_eq!(v["summary"]["shown"], 2);
+}
+
+#[test]
+fn rule_options_are_declared_and_typed() {
+    let with_options = RULE.replace(
+        "fix: none\n",
+        "fix: none\noptions:\n  allow: []\n  maxDepth: 3\n",
+    );
+    let dir = project(&[("a.html", "<b></b>")]);
+    write(
+        dir.path(),
+        ".duxit/rules/no-native-checkbox.md",
+        &with_options,
+    );
+    let cfg = |rules: &str| {
+        write(
+            dir.path(),
+            "duxit.json",
+            &format!("{{\"rules\": {{\"{ID}\": {rules}}}}}"),
+        );
+        duxit(dir.path(), &["check"])
+    };
+    assert_eq!(
+        cfg(r#"{"allow": ["1px"], "maxDepth": 5}"#).status.code(),
+        Some(0)
+    );
+    let out = cfg(r#"{"alow": ["1px"]}"#);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("unknown option `alow` (options: allow, maxDepth)"),
+        "{}",
+        stderr(&out)
+    );
+    let out = cfg(r#"{"maxDepth": "deep"}"#);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("expected a number, found a string"),
+        "{}",
+        stderr(&out)
+    );
+    // A rule with no options rejects any.
+    write(dir.path(), ".duxit/rules/no-native-checkbox.md", RULE);
+    let out = cfg(r#"{"allow": []}"#);
+    assert!(
+        stderr(&out).contains("unknown option `allow` (it has none)"),
+        "{}",
+        stderr(&out)
+    );
 }

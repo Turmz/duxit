@@ -1,10 +1,14 @@
 //! duxit core: project config (`duxit.json`), rule files
 //! (`.duxit/rules/*.md`), the pattern engine, checks and reports.
 
+pub mod baseline;
+pub mod builtin;
 pub mod config;
+pub mod directives;
 pub mod engine;
 pub mod lines;
 pub mod pattern;
+pub mod policy;
 pub mod report;
 pub mod rule;
 pub mod schema;

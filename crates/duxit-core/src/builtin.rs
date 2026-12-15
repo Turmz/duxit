@@ -1,0 +1,34 @@
+//! Built-in rules: problems duxit itself reports. Their "why" text and link
+//! live here; project and pack rules take theirs from the rule file.
+
+/// A file has a syntax error or is not valid UTF-8.
+pub const SYNTAX_ERROR_RULE: &str = "duxit/syntax-error";
+/// A `duxit-ignore` comment with no reason, no rule id or an unknown rule id.
+pub const INVALID_IGNORE_RULE: &str = "duxit/invalid-ignore";
+
+pub struct Builtin {
+    pub id: &'static str,
+    pub why: &'static str,
+    pub link: &'static str,
+}
+
+pub const BUILTINS: &[Builtin] = &[
+    Builtin {
+        id: SYNTAX_ERROR_RULE,
+        why: "duxit could not fully parse this file, so rules may miss problems in it. Fix the \
+              syntax error first. Set the severity or ignore paths with \
+              `rules.\"duxit/syntax-error\"` in duxit.json.",
+        link: "https://github.com/Turmz/duxit/blob/master/docs/rules.md#duxitsyntax-error",
+    },
+    Builtin {
+        id: INVALID_IGNORE_RULE,
+        why: "Every exception must say why, so reviewers and agents can judge it. Write \
+              `duxit-ignore <rule-id>: <reason>` and name a rule that is loaded. Without a \
+              reason the comment does not apply.",
+        link: "https://github.com/Turmz/duxit/blob/master/docs/rules.md#duxitinvalid-ignore",
+    },
+];
+
+pub fn get(id: &str) -> Option<&'static Builtin> {
+    BUILTINS.iter().find(|b| b.id == id)
+}

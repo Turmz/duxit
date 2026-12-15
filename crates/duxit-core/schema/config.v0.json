@@ -8,13 +8,13 @@
   "properties": {
     "$schema": { "type": "string" },
     "mode": {
-      "description": "advisory: every problem is a warning; strict: new problems block. Not applied yet: until Phase 2, any problem with severity error blocks (exit 1).",
+      "description": "advisory (default): every problem is a warning and nothing blocks. strict: a new problem from an error rule blocks in the done, push and ci phases; baselined problems stay warnings.",
       "enum": ["advisory", "strict"]
     },
     "cap": {
-      "description": "Maximum problems shown per check, then 'and N more'. Not applied yet (Phase 2).",
+      "description": "Maximum problems shown per run, most severe first, then 'and N more'. 0 shows all. Default 5; --cap overrides it.",
       "type": "integer",
-      "minimum": 1
+      "minimum": 0
     },
     "packs": {
       "description": "npm rule packs (Phase 5).",
@@ -23,7 +23,7 @@
       "uniqueItems": true
     },
     "rules": {
-      "description": "Per-rule settings, keyed by rule id. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",
+      "description": "Per-rule settings, keyed by rule id: severity, ignore, and the options the rule declares. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",
       "type": "object",
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$" },
       "additionalProperties": {

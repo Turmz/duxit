@@ -1,10 +1,13 @@
 //! duxit command line.
 //!
-//! Exit codes: 0 = clean, 1 = blocking problems (or failing rule tests),
-//! 2 = duxit error (bad config, bad rule file, bad arguments).
+//! Exit codes: 0 = nothing blocks, 1 = blocking problems (or failing rule
+//! tests), 2 = duxit error (bad config, rule file or baseline, bad
+//! arguments, unreadable folder).
 
 use clap::{Parser, Subcommand, ValueEnum};
+use duxit_core::baseline::{BASELINE_FILE, Baseline};
 use duxit_core::engine::{Project, find_root};
+use duxit_core::policy::Phase;
 use duxit_core::report::{self, plural};
 use duxit_core::{CONFIG_FILE, Error, RULES_DIR, config, testing};
 use std::path::{Path, PathBuf};
@@ -29,7 +32,18 @@ enum Command {
         paths: Vec<PathBuf>,
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
+        /// Where the run happens. `edit` only advises; `done`, `push` and
+        /// `ci` block in strict mode.
+        #[arg(long, value_enum, default_value_t = PhaseArg::Ci)]
+        phase: PhaseArg,
+        /// Show at most this many problems (0 = all). Default: `cap` in
+        /// duxit.json, else 5.
+        #[arg(long)]
+        cap: Option<usize>,
     },
+    /// Record every current problem in .duxit/baseline.json. In strict mode,
+    /// recorded problems stay warnings; new ones block.
+    Baseline,
     /// Create duxit.json and .duxit/rules/ in the current folder.
     Init,
     /// Run every rule's `fail` and `pass` fixtures.
@@ -45,6 +59,25 @@ enum Format {
     Json,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum PhaseArg {
+    Edit,
+    Done,
+    Push,
+    Ci,
+}
+
+impl From<PhaseArg> for Phase {
+    fn from(p: PhaseArg) -> Self {
+        match p {
+            PhaseArg::Edit => Phase::Edit,
+            PhaseArg::Done => Phase::Done,
+            PhaseArg::Push => Phase::Push,
+            PhaseArg::Ci => Phase::Ci,
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let cwd = match std::env::current_dir() {
@@ -52,7 +85,13 @@ fn main() -> ExitCode {
         Err(e) => return fail(Error::new(format!("current folder: {e}"))),
     };
     let result = match cli.command {
-        Command::Check { paths, format } => check(&cwd, &paths, format),
+        Command::Check {
+            paths,
+            format,
+            phase,
+            cap,
+        } => check(&cwd, &paths, format, phase.into(), cap),
+        Command::Baseline => baseline(&cwd),
         Command::Init => init(&cwd),
         Command::TestRules { format } => test_rules(&cwd, format),
     };
@@ -67,22 +106,51 @@ fn fail(e: Error) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn check(cwd: &Path, paths: &[PathBuf], format: Format) -> Result<u8, Error> {
+fn load(cwd: &Path) -> Result<Project, Error> {
     let root = find_root(cwd)?;
     let project = Project::load(&root)?;
     for note in &project.notes {
         eprintln!("duxit: note: {note}");
     }
+    Ok(project)
+}
+
+fn check(
+    cwd: &Path,
+    paths: &[PathBuf],
+    format: Format,
+    phase: Phase,
+    cap: Option<usize>,
+) -> Result<u8, Error> {
+    let project = load(cwd)?;
     let files = project.files(paths, cwd)?;
-    let outcome = project.check_files(&files)?;
+    let outcome = project.check_files(&files, Some(phase))?;
+    let cap = cap.unwrap_or(project.config.cap as usize);
+    let rules = report::rule_info(&project);
     print!(
         "{}",
         match format {
-            Format::Text => report::text(&outcome),
-            Format::Json => report::json(&outcome),
+            Format::Text => report::text(&outcome, &rules, cap),
+            Format::Json => report::json(&outcome, &rules, cap),
         }
     );
-    Ok(if outcome.errors() > 0 { 1 } else { 0 })
+    Ok(if outcome.blocking() > 0 { 1 } else { 0 })
+}
+
+fn baseline(cwd: &Path) -> Result<u8, Error> {
+    let project = load(cwd)?;
+    let files = project.files(&[], cwd)?;
+    // No phase: rule severities, no old baseline, nothing suppressed counts.
+    let outcome = project.check_files(&files, None)?;
+    let b = Baseline::from_problems(&outcome.problems);
+    b.write(&project.root)?;
+    println!(
+        "Recorded {} in {} entries in {BASELINE_FILE} ({}).",
+        plural(outcome.problems.len(), "problem"),
+        b.problems.len(),
+        plural(outcome.files, "file")
+    );
+    Ok(0)
 }
 
 fn init(cwd: &Path) -> Result<u8, Error> {
