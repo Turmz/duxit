@@ -1,6 +1,16 @@
 # Phase 0: parser spike
 
-Status: **done, waiting for the owner's parser choice.** Date: 15 December 2026.
+Status: **done.** Date: 15 December 2026.
+
+## Owner's decision (15 December 2026)
+
+| Language | Chosen |
+|---|---|
+| TypeScript | **oxc_parser** |
+| Angular templates | **biome_html_parser (Angular mode) + our own layer** for blocks (`@if/@for/@switch/@defer/@let`), ICU and binding expressions (estimate 3.5–4.5 weeks; see "Hybrid option" below) |
+| SCSS | **biome_css_parser** (exact version pinned) |
+
+The tables and recommendations below are the spike's evidence, kept as they were.
 
 Goal (PLAN.md §6, Phase 0): prove that Rust can parse TypeScript, Angular templates and SCSS
 correctly and fast, and pick one parser per language.
