@@ -8,11 +8,11 @@
   "properties": {
     "$schema": { "type": "string" },
     "mode": {
-      "description": "advisory: every problem is a warning. strict: new problems block (Phase 2).",
+      "description": "advisory: every problem is a warning; strict: new problems block. Not applied yet: until Phase 2, any problem with severity error blocks (exit 1).",
       "enum": ["advisory", "strict"]
     },
     "cap": {
-      "description": "Maximum problems shown per check, then 'and N more' (Phase 2).",
+      "description": "Maximum problems shown per check, then 'and N more'. Not applied yet (Phase 2).",
       "type": "integer",
       "minimum": 1
     },
@@ -23,7 +23,7 @@
       "uniqueItems": true
     },
     "rules": {
-      "description": "Per-rule settings, keyed by rule id.",
+      "description": "Per-rule settings, keyed by rule id. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",
       "type": "object",
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$" },
       "additionalProperties": {

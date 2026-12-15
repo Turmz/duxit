@@ -82,12 +82,38 @@ fn globs(patterns: &[String], what: &str) -> Result<GlobSet> {
     b.build().map_err(|e| Error::new(format!("{what}: {e}")))
 }
 
+/// How syntax errors are reported: the `duxit/syntax-error` entry in
+/// `duxit.json` (`severity`, `ignore`). Default: warning everywhere.
+#[derive(Debug)]
+pub struct SyntaxSetting {
+    /// `None` when the entry has `"severity": "off"`.
+    pub severity: Option<Severity>,
+    ignore: GlobSet,
+}
+
+impl Default for SyntaxSetting {
+    fn default() -> Self {
+        Self {
+            severity: Some(Severity::Warning),
+            ignore: GlobSet::empty(),
+        }
+    }
+}
+
+impl SyntaxSetting {
+    /// The severity for a file, or `None` if syntax errors are off there.
+    pub fn for_file(&self, rel: &str) -> Option<Severity> {
+        self.severity.filter(|_| !self.ignore.is_match(rel))
+    }
+}
+
 /// A loaded project.
 #[derive(Debug)]
 pub struct Project {
     pub root: PathBuf,
     pub config: Config,
     pub rules: Vec<ActiveRule>,
+    pub syntax: SyntaxSetting,
     /// Non-fatal notes for stderr (unknown rule ids in `duxit.json`, ...).
     pub notes: Vec<String>,
 }
@@ -146,7 +172,7 @@ impl Project {
             ));
         }
         for id in config.rules.keys() {
-            if !rules.iter().any(|r| &r.id == id) {
+            if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
                 notes.push(format!(
                     "{CONFIG_FILE}: rule `{id}` is not loaded; its settings are ignored"
                 ));
@@ -177,10 +203,20 @@ impl Project {
             let ignore = settings.map(|s| s.ignore.clone()).unwrap_or_default();
             active.push(ActiveRule::new(r, severity, &ignore)?);
         }
+        let mut syntax = SyntaxSetting::default();
+        if let Some(settings) = config.rules.get(SYNTAX_ERROR_RULE) {
+            syntax.severity = match settings.severity {
+                Some(SeverityOverride::Off) => None,
+                Some(SeverityOverride::Error) => Some(Severity::Error),
+                Some(SeverityOverride::Warning) | None => Some(Severity::Warning),
+            };
+            syntax.ignore = globs(&settings.ignore, CONFIG_FILE)?;
+        }
         Ok(Self {
             root,
             config,
             rules: active,
+            syntax,
             notes,
         })
     }
@@ -191,7 +227,7 @@ impl Project {
     pub fn files(&self, args: &[PathBuf], cwd: &Path) -> Result<Vec<PathBuf>> {
         let mut out = Vec::new();
         if args.is_empty() {
-            walk(&self.root, &mut out);
+            walk(&self.root, &mut out)?;
         }
         for arg in args {
             let path = cwd.join(arg);
@@ -206,7 +242,7 @@ impl Project {
                 )));
             }
             if path.is_dir() {
-                walk(&path, &mut out);
+                walk(&path, &mut out)?;
             } else {
                 out.push(path);
             }
@@ -235,9 +271,24 @@ impl Project {
             if rules.is_empty() {
                 continue;
             }
-            let src =
-                std::fs::read_to_string(path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
-            outcome.problems.extend(check_source(&rules, &rel, &src));
+            let syntax = self.syntax.for_file(&rel);
+            let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
+            match String::from_utf8(bytes) {
+                Ok(src) => outcome
+                    .problems
+                    .extend(check_source(&rules, &rel, &src, syntax)),
+                // One bad file must not hide the report for the others.
+                Err(_) => outcome.problems.extend(syntax.map(|severity| Problem {
+                    rule: SYNTAX_ERROR_RULE.into(),
+                    severity: severity.as_str(),
+                    path: rel.clone(),
+                    line: 1,
+                    column: 1,
+                    end_line: 1,
+                    end_column: 1,
+                    message: "file is not valid UTF-8; it was not checked".into(),
+                })),
+            }
         }
         outcome.problems.sort_by(|a, b| {
             (&a.path, a.line, a.column, &a.rule).cmp(&(&b.path, b.line, b.column, &b.rule))
@@ -246,9 +297,12 @@ impl Project {
     }
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+/// Collect checkable files under `dir`. A folder that cannot be read is an
+/// error: skipping it would report "No problems" for files never checked.
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     let walker = ignore::WalkBuilder::new(dir).require_git(false).build();
-    for entry in walker.flatten() {
+    for entry in walker {
+        let entry = entry.map_err(|e| Error::new(format!("cannot read {}: {e}", dir.display())))?;
         let path = entry.path();
         if entry.file_type().is_some_and(|t| t.is_file())
             && path
@@ -259,25 +313,41 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path.to_path_buf());
         }
     }
+    Ok(())
 }
 
-/// A template and where its text starts in the file.
+/// A template, and for an inline template the map back to the `.ts` file.
 struct Parsed {
-    base: usize,
+    inline: Option<typescript::InlineTemplate>,
     template: template::Template,
 }
 
+impl Parsed {
+    /// Source offset of a template offset.
+    fn pos(&self, offset: usize) -> usize {
+        self.inline
+            .as_ref()
+            .map_or(offset, |t| t.source_offset(offset))
+    }
+}
+
 /// Parse a file's templates: the whole file for `.html`, each inline
-/// template for `.ts`. Syntax errors become warnings.
-fn templates(rel: &str, src: &str, index: &LineIndex, problems: &mut Vec<Problem>) -> Vec<Parsed> {
+/// template for `.ts`. With `syntax` set, syntax errors become problems of
+/// that severity.
+fn templates(
+    rel: &str,
+    src: &str,
+    index: &LineIndex,
+    syntax: Option<Severity>,
+    problems: &mut Vec<Problem>,
+) -> Vec<Parsed> {
     let mut out = Vec::new();
+    let mut errors = Vec::new();
     if rel.ends_with(".ts") {
         let found = typescript::inline_templates(src);
         if let Some(err) = found.syntax_error {
             let span = err.span.unwrap_or_default();
-            problems.push(syntax_problem(
-                rel,
-                index,
+            errors.push((
                 span.start,
                 span.end,
                 format!(
@@ -288,13 +358,13 @@ fn templates(rel: &str, src: &str, index: &LineIndex, problems: &mut Vec<Problem
         }
         for tpl in found.templates {
             out.push(Parsed {
-                base: tpl.span.start,
-                template: template::parse(tpl.text(src)),
+                template: template::parse(tpl.text()),
+                inline: Some(tpl),
             });
         }
     } else if rel.ends_with(".html") {
         out.push(Parsed {
-            base: 0,
+            inline: None,
             template: template::parse(src),
         });
     }
@@ -307,43 +377,41 @@ fn templates(rel: &str, src: &str, index: &LineIndex, problems: &mut Vec<Problem
             } else {
                 String::new()
             };
-            problems.push(syntax_problem(
-                rel,
-                index,
-                p.base + span.start,
-                p.base + span.end,
+            errors.push((
+                p.pos(span.start),
+                p.pos(span.end),
                 format!("template syntax error: {}{more}", first.message),
             ));
+        }
+    }
+    if let Some(severity) = syntax {
+        for (start, end, message) in errors {
+            let (line, column) = index.line_col(start);
+            let (end_line, end_column) = index.line_col(end);
+            problems.push(Problem {
+                rule: SYNTAX_ERROR_RULE.into(),
+                severity: severity.as_str(),
+                path: rel.into(),
+                line,
+                column,
+                end_line,
+                end_column,
+                message,
+            });
         }
     }
     out
 }
 
-fn syntax_problem(
-    rel: &str,
-    index: &LineIndex,
-    start: usize,
-    end: usize,
-    message: String,
-) -> Problem {
-    let (line, column) = index.line_col(start);
-    let (end_line, end_column) = index.line_col(end);
-    Problem {
-        rule: SYNTAX_ERROR_RULE.into(),
-        severity: Severity::Warning.as_str(),
-        path: rel.into(),
-        line,
-        column,
-        end_line,
-        end_column,
-        message,
-    }
-}
-
 /// Run `rules` on one file's source. `rel` decides how the file is parsed
 /// (`.html`, `.ts`); the rules' `files` and `ignore` globs are not applied
-/// here.
-pub fn check_source(rules: &[&ActiveRule], rel: &str, src: &str) -> Vec<Problem> {
+/// here. `syntax` is the severity for syntax errors (`None`: not reported).
+pub fn check_source(
+    rules: &[&ActiveRule],
+    rel: &str,
+    src: &str,
+    syntax: Option<Severity>,
+) -> Vec<Problem> {
     let index = LineIndex::new(src);
     let mut problems = Vec::new();
     let needs_templates = rules.iter().any(|r| {
@@ -356,7 +424,7 @@ pub fn check_source(rules: &[&ActiveRule], rel: &str, src: &str) -> Vec<Problem>
     if !needs_templates {
         return problems;
     }
-    let parsed = templates(rel, src, &index, &mut problems);
+    let parsed = templates(rel, src, &index, syntax, &mut problems);
     for r in rules {
         for p in &parsed {
             for el in &p.template.elements {
@@ -364,8 +432,8 @@ pub fn check_source(rules: &[&ActiveRule], rel: &str, src: &str) -> Vec<Problem>
                     Pattern::TemplateElement(sels) => sels.iter().find(|s| s.matches(el)),
                 });
                 let Some(sel) = hit else { continue };
-                let (line, column) = index.line_col(p.base + el.span.start);
-                let (end_line, end_column) = index.line_col(p.base + el.span.end);
+                let (line, column) = index.line_col(p.pos(el.span.start));
+                let (end_line, end_column) = index.line_col(p.pos(el.span.end));
                 let message = r
                     .rule
                     .message

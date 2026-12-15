@@ -37,7 +37,12 @@ fn expected(path: &Path, kinds: &[&str]) -> Vec<String> {
     v
 }
 
-fn actual(src: &str, base: usize, t: &template::Template, prefix: &str) -> Vec<String> {
+fn actual(
+    src: &str,
+    pos: impl Fn(usize) -> usize,
+    t: &template::Template,
+    prefix: &str,
+) -> Vec<String> {
     let mut v: Vec<String> = t
         .elements
         .iter()
@@ -45,14 +50,14 @@ fn actual(src: &str, base: usize, t: &template::Template, prefix: &str) -> Vec<S
             format!(
                 "{prefix}element {} {}",
                 e.name,
-                line_col(src, base + e.span.start)
+                line_col(src, pos(e.span.start))
             )
         })
         .chain(t.blocks.iter().map(|b| {
             format!(
                 "{prefix}block {} {}",
                 b.name,
-                line_col(src, base + b.span.start)
+                line_col(src, pos(b.span.start))
             )
         }))
         .collect();
@@ -75,7 +80,7 @@ fn templates_match_oracle_elements_and_blocks() {
             continue;
         }
         assert_eq!(
-            actual(&src, 0, &t, ""),
+            actual(&src, |o| o, &t, ""),
             expected(&path, &["element", "block"]),
             "{name}"
         );
@@ -96,9 +101,9 @@ fn inline_templates_map_back_to_the_ts_file() {
         let mut got = Vec::new();
         for tpl in &found.templates {
             templates += 1;
-            let t = template::parse(tpl.text(&src));
+            let t = template::parse(tpl.text());
             assert!(t.errors.is_empty(), "{name}: {:?}", t.errors);
-            got.extend(actual(&src, tpl.span.start, &t, "tpl-"));
+            got.extend(actual(&src, |o| tpl.source_offset(o), &t, "tpl-"));
         }
         got.sort();
         assert_eq!(

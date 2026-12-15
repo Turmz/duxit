@@ -102,6 +102,9 @@ fn init(cwd: &Path) -> Result<u8, Error> {
 
 fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
     let root = find_root(cwd)?;
+    // A bad duxit.json is a duxit error here too, even though fixtures
+    // ignore its settings.
+    config::Config::load(&root.join(CONFIG_FILE))?;
     let results = testing::test_project(&root)?;
     let failed = results.iter().filter(|r| !r.ok()).count();
     match format {

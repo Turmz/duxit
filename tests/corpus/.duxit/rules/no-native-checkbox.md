@@ -31,6 +31,16 @@ template.element: input[type=checkbox], input[type=radio]
 export class ConsentComponent {}
 ```
 
+```fail ts
+@Component({ selector: 'app-escaped', template: "<p>Terms\n</p><input type=\"radio\">" })
+export class EscapedComponent {}
+```
+
+```fail
+@let label = 'It\'s';
+<input type="checkbox" [attr.aria-label]="label">
+```
+
 ```pass
 <ui-checkbox [(checked)]="remember" />
 <input type="text" name="q">

@@ -124,7 +124,7 @@ fn text_format_and_single_file() {
 fn corpus_rule_fixtures_pass() {
     let out = duxit(&corpus(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
-    assert!(stdout(&out).contains(&format!("ok    {ID}  (3 fail fixtures, 3 pass fixtures)")));
+    assert!(stdout(&out).contains(&format!("ok    {ID}  (5 fail fixtures, 3 pass fixtures)")));
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn failing_fixture_fails_test_rules_with_json() {
     let v = json(&out);
     assert_eq!(v["summary"]["failed"], 1);
     let failures = v["rules"][0]["failures"].as_array().unwrap();
-    assert_eq!(failures.len(), 2, "{failures:?}");
+    assert_eq!(failures.len(), 3, "{failures:?}");
     assert!(
         failures[0]
             .as_str()
@@ -196,6 +196,97 @@ fn ignore_globs_and_inline_templates() {
             (ID.into(), "apps/shop/a.html".into(), 1, 1),
         ]
     );
+}
+
+#[test]
+fn escaped_inline_templates_and_let_strings_are_checked() {
+    // Escaped quotes in a TS string, after a `\n` escape: Angular sees
+    // type="checkbox". The position points at `<input` in the .ts file.
+    let ts = "@Component({\n  selector: 'app-a',\n  template: \"<p>\\n</p>\\n<input type=\\\"checkbox\\\">\",\n})\nexport class A {}\n";
+    let html = "@let label = 'It\\'s';\n<p>{{ label }}</p>\n<input type=\"radio\">\n";
+    let dir = project(&[("a.component.ts", ts), ("b.html", html)]);
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let col = ts.lines().nth(2).unwrap().find("<input").unwrap() as u64 + 1;
+    assert_eq!(
+        problems(&json(&out)),
+        [
+            (ID.into(), "a.component.ts".into(), 3, col),
+            (ID.into(), "b.html".into(), 3, 1),
+        ]
+    );
+}
+
+#[test]
+fn non_utf8_file_is_a_warning_and_others_are_still_checked() {
+    let dir = project(&[("good.html", "<input type=\"checkbox\">")]);
+    std::fs::write(dir.path().join("latin1.html"), b"<p>caf\xe9</p>").unwrap();
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let got = problems(&json(&out));
+    assert_eq!(
+        got,
+        [
+            (ID.into(), "good.html".into(), 1, 1),
+            ("duxit/syntax-error".into(), "latin1.html".into(), 1, 1),
+        ]
+    );
+}
+
+#[test]
+fn unreadable_folder_is_an_error() {
+    let dir = project(&[
+        ("a.html", "<b></b>"),
+        ("locked/b.html", "<input type=checkbox>"),
+    ]);
+    let locked = dir.path().join("locked");
+    set_mode(&locked, 0o000);
+    let readable = std::fs::read_dir(&locked).is_ok(); // true when run as root
+    let out = duxit(dir.path(), &["check"]);
+    set_mode(&locked, 0o755);
+    if readable {
+        eprintln!("skipped: running as root, the folder is still readable");
+        return;
+    }
+    assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    assert!(stderr(&out).contains("cannot read"), "{}", stderr(&out));
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn set_mode(_: &Path, _: u32) {}
+
+#[test]
+fn syntax_error_rule_can_be_configured() {
+    let dir = project(&[("broken/a.html", "<div><p></div>"), ("b.html", "<span>")]);
+    let check = |config: &str| {
+        write(dir.path(), "duxit.json", config);
+        let out = duxit(dir.path(), &["check", "--format", "json"]);
+        let v = json(&out);
+        (
+            out.status.code(),
+            problems(&v).into_iter().map(|p| p.1).collect::<Vec<_>>(),
+            stderr(&out),
+        )
+    };
+    let (code, paths, _) = check("{}");
+    assert_eq!(
+        (code, paths),
+        (Some(0), vec!["b.html".to_string(), "broken/a.html".into()])
+    );
+    let (code, paths, err) =
+        check(r#"{"rules": {"duxit/syntax-error": {"ignore": ["broken/**"]}}}"#);
+    assert_eq!((code, paths), (Some(0), vec!["b.html".to_string()]));
+    assert!(!err.contains("not loaded"), "{err}");
+    let (code, paths, _) = check(r#"{"rules": {"duxit/syntax-error": {"severity": "off"}}}"#);
+    assert_eq!((code, paths), (Some(0), Vec::<String>::new()));
+    let (code, _, _) = check(r#"{"rules": {"duxit/syntax-error": {"severity": "error"}}}"#);
+    assert_eq!(code, Some(1));
 }
 
 #[test]
@@ -252,6 +343,12 @@ fn errors_exit_with_2() {
     );
     let out = duxit(dir.path(), &["check", "--format", "xml"]);
     assert_eq!(out.status.code(), Some(2));
+
+    // test-rules validates duxit.json too.
+    write(dir.path(), "duxit.json", "{\"mode\": \"loud\"}");
+    let out = duxit(dir.path(), &["test-rules"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("/mode"), "{}", stderr(&out));
 }
 
 #[test]
@@ -271,9 +368,11 @@ fn init_creates_a_valid_project_once() {
 }
 
 #[test]
+#[ignore = "timing: run in the perf CI job (cargo test --release -- --ignored)"]
 fn one_file_checks_well_under_100_ms() {
-    // The fastest of 5 runs, process start included. Debug build: ~8 ms on
-    // the dev container; release: ~3 ms (docs/phase-1.md).
+    // The fastest of 5 runs, process start included. Release: ~3 ms on the
+    // dev container (docs/phase-1.md). Ignored by default so a loaded
+    // runner cannot fail unrelated PRs.
     let best = (0..5)
         .map(|_| {
             let start = std::time::Instant::now();

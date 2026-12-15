@@ -1,7 +1,7 @@
 //! `duxit test-rules`: run each rule's `fail` and `pass` fixtures.
 
 use crate::engine::{ActiveRule, SYNTAX_ERROR_RULE, check_source};
-use crate::rule::{self, Expect, Rule};
+use crate::rule::{self, Expect, Rule, Severity};
 use crate::{RULES_DIR, Result};
 use serde::Serialize;
 use std::path::Path;
@@ -25,9 +25,10 @@ impl RuleTest {
     }
 }
 
-/// Test every rule file in `<root>/.duxit/rules`.
+/// Test every rule file in `<root>/.duxit/rules`. Two files with the same
+/// rule id both fail, because `duxit check` refuses to load them.
 pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
-    let mut out = Vec::new();
+    let mut out: Vec<RuleTest> = Vec::new();
     for (path, loaded) in rule::load_dir(&root.join(RULES_DIR))? {
         let rel = path
             .strip_prefix(root)
@@ -48,6 +49,22 @@ pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
                 failures: vec![e.0],
             },
         });
+    }
+    for i in 0..out.len() {
+        let dups: Vec<String> = out
+            .iter()
+            .enumerate()
+            .filter(|(j, o)| *j != i && o.rule == out[i].rule)
+            .map(|(_, o)| o.path.clone())
+            .collect();
+        if !dups.is_empty() {
+            let msg = format!(
+                "rule id `{}` is also defined in {}",
+                out[i].rule,
+                dups.join(", ")
+            );
+            out[i].failures.push(msg);
+        }
     }
     Ok(out)
 }
@@ -72,7 +89,7 @@ pub fn test_rule(rule: Rule, path: String) -> RuleTest {
     };
     for f in &active.rule.fixtures {
         let file = format!("fixture.{}", f.lang);
-        let problems = check_source(&[&active], &file, &f.code);
+        let problems = check_source(&[&active], &file, &f.code, Some(Severity::Warning));
         let kind = match f.expect {
             Expect::Fail => "fail",
             Expect::Pass => "pass",
@@ -129,6 +146,27 @@ mod tests {
 
     const HEAD: &str = "---\nid: acme/no-checkbox\nseverity: error\n---\nWhy.\n\n\
                         ```check\ntemplate.element: input[type=checkbox]\n```\n";
+
+    #[test]
+    fn duplicate_ids_fail_both_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let rules = dir.path().join(RULES_DIR);
+        std::fs::create_dir_all(&rules).unwrap();
+        let text =
+            format!("{HEAD}```fail\n<input type=\"checkbox\">\n```\n```pass\n<b></b>\n```\n");
+        std::fs::write(rules.join("a.md"), &text).unwrap();
+        std::fs::write(rules.join("b.md"), &text).unwrap();
+        let results = test_project(dir.path()).unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(
+            results[0].failures,
+            ["rule id `acme/no-checkbox` is also defined in .duxit/rules/b.md"]
+        );
+        assert_eq!(
+            results[1].failures,
+            ["rule id `acme/no-checkbox` is also defined in .duxit/rules/a.md"]
+        );
+    }
 
     #[test]
     fn passing_rule() {

@@ -9,6 +9,7 @@
 //!
 //! Selectors are a small subset of CSS: an element name or `*`, then zero
 //! or more attribute tests: `[name]`, `[name=value]`, `[name="value"]`, and
+//! binding names in brackets (`[[checked]]`, `[[(ngModel)]]`),
 //! an optional `i` (ignore case) or `s` (exact case) flag before `]`. Names
 //! match ASCII case-insensitively, as in HTML. Values match exactly, except
 //! for the attributes that HTML lists as case-insensitive (`type`, `dir`,
@@ -223,8 +224,20 @@ fn parse_selector(text: &str) -> std::result::Result<Selector, String> {
         };
         skip_ws(&mut i);
         let start = i;
-        while i < chars.len() && is_attr_name_char(chars[i]) {
+        if chars.get(i) == Some(&'[') {
+            // A property binding name: `[checked]`, `[(ngModel)]`, `[attr.x]`.
             i += 1;
+            while i < chars.len() && is_attr_name_char(chars[i]) {
+                i += 1;
+            }
+            if chars.get(i) != Some(&']') {
+                return Err(format!("expected `]` after a binding name in `{text}`"));
+            }
+            i += 1;
+        } else {
+            while i < chars.len() && is_attr_name_char(chars[i]) {
+                i += 1;
+            }
         }
         let name: String = chars[start..i].iter().collect();
         if name.is_empty() {
@@ -321,6 +334,18 @@ mod tests {
             2
         );
         assert_eq!(matching("template.element: input[type]", html).len(), 3);
+        assert_eq!(
+            matching("template.element: input[[type]]", html),
+            ["<input [type]=\"t\">"]
+        );
+        assert_eq!(
+            matching(
+                "template.element: [[(ngModel)]], [[attr.aria-label]=x]",
+                "<a [(ngModel)]=\"v\"></a><b [attr.aria-label]=\"x\"></b><c></c>"
+            )
+            .len(),
+            2
+        );
     }
 
     #[test]
@@ -357,6 +382,10 @@ mod tests {
             ("template.element: input[type", "expected `]`"),
             ("template.element: input, ", "empty selector"),
             ("template.element: input > b", "unexpected"),
+            (
+                "template.element: input[[type",
+                "expected `]` after a binding name",
+            ),
         ] {
             let err = Check::parse(check).unwrap_err().0;
             assert!(err.contains(want), "{check:?}: {err}");
