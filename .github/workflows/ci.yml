@@ -35,3 +35,15 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo test
         run: cargo test --workspace --locked
+
+  perf:
+    # Timing checks run apart from the main job, in a release build, so a
+    # loaded runner cannot fail the correctness checks.
+    name: perf (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: One file checks well under 100 ms
+        run: cargo test --release -p duxit-cli --locked -- --ignored
