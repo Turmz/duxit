@@ -4,7 +4,7 @@
 //! runs on every inline `template:` string (found with oxc) and shifts the
 //! positions back into the `.ts` file, with a `tpl-` prefix on each kind.
 
-use super::{Candidate, Language, LineIndex, Output, Sink};
+use super::{Candidate, Language, LineIndex, Output, Sink, TemplateOutcome};
 use std::path::Path;
 
 pub fn candidates() -> Vec<Candidate> {
@@ -13,8 +13,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Template,
             name: "tree-sitter-angular",
             krate: "tree-sitter-angular",
-            note: "tree-sitter grammar (tree-sitter org), C parser via tree-sitter 0.25",
-            positions: true,
+            tree: true,
             parse: |s| ts_parse_only(tree_sitter_angular::language(), s),
             facts: |p, s| {
                 run(p, s, |src, sink| {
@@ -26,8 +25,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Template,
             name: "tree-sitter-angular-html",
             krate: "tree-sitter-angular-html",
-            note: "tree-sitter grammar (new, single maintainer)",
-            positions: true,
+            tree: true,
             parse: |s| ts_parse_only(tree_sitter_angular_html::LANGUAGE.into(), s),
             facts: |p, s| {
                 run(p, s, |src, sink| {
@@ -39,8 +37,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Template,
             name: "biome_html_parser (angular)",
             krate: "biome_html_parser",
-            note: "HTML + Angular bindings; blocks and ICU stay text",
-            positions: true,
+            tree: true,
             parse: biome_parse_only,
             facts: |p, s| run(p, s, biome_template),
         },
@@ -48,8 +45,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Template,
             name: "swc_html_parser",
             krate: "swc_html_parser",
-            note: "spec HTML parser; Angular syntax would be our own layer",
-            positions: true,
+            tree: true,
             parse: swc_parse_only,
             facts: |p, s| run(p, s, swc_template),
         },
@@ -57,40 +53,41 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Template,
             name: "markup_fmt (angular)",
             krate: "markup_fmt",
-            note: "formatter; AST is private, so success and time only",
-            positions: false,
+            tree: false,
             parse: markup_parse_only,
+            // No tree (`tree: false`): the harness shows n/a for facts and
+            // recovery, and uses this result only for acceptance.
             facts: |p, s| run(p, s, |src, _| (!markup_parse_only(src), false)),
         },
     ]
 }
 
-/// Fact kinds of a template (without the `tpl-` prefix).
-pub const KINDS: &[&str] = &["element", "attr", "block", "i18n-id", "icu"];
-
 /// Run a template adapter on an `.html` file, or on every inline template of
-/// a `.ts` file. The adapter returns `(error, failed)`.
+/// a `.ts` file (one [`TemplateOutcome`] each). The adapter returns
+/// `(error, failed)`.
 fn run(path: &Path, src: &str, f: impl Fn(&str, &mut Sink) -> (bool, bool)) -> Output {
     let index = LineIndex::new(src);
-    let mut out = Output::default();
     if path.extension().is_some_and(|e| e == "ts") {
+        let mut out = Output::default();
         for tpl in super::ts::inline_templates(src) {
             let mut sink = Sink::new(&index, tpl.start, "tpl-");
             let (error, failed) = f(&tpl.text, &mut sink);
             out.error |= error;
             out.failed |= failed;
+            out.templates.push(TemplateOutcome { error, failed });
             out.facts.extend(sink.facts);
         }
+        out
     } else {
         let mut sink = Sink::new(&index, 0, "");
         let (error, failed) = f(src, &mut sink);
-        out = Output {
+        Output {
             facts: sink.facts,
             error,
             failed,
-        };
+            templates: Vec::new(),
+        }
     }
-    out
 }
 
 fn split_attr(text: &str) -> (&str, Option<&str>) {
@@ -125,9 +122,8 @@ fn ts_template(lang: tree_sitter::Language, src: &str, sink: &mut Sink) -> (bool
     let mut cursor = root.walk();
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
-        let kind = node.kind();
         let text = &src[node.byte_range()];
-        match kind {
+        match node.kind() {
             "start_tag" | "self_closing_tag" => {
                 let mut name = None;
                 for child in node.named_children(&mut cursor) {
@@ -144,22 +140,26 @@ fn ts_template(lang: tree_sitter::Language, src: &str, sink: &mut Sink) -> (bool
                 }
             }
             "icu_expression" => {
-                let kind = if text.contains("plural") {
-                    "plural"
-                } else {
-                    "select"
-                };
-                sink.add("icu", kind, node.start_byte());
+                // The type is the ICU's own child token, not any nested text.
+                let mut c = node.walk();
+                let ty = node
+                    .named_children(&mut c)
+                    .find(|n| matches!(n.kind(), "icu_clause" | "icu_type"))
+                    .map(|n| src[n.byte_range()].trim());
+                if let Some(ty) = ty {
+                    sink.add("icu", ty, node.start_byte());
+                }
             }
             _ if !node.is_named() && text.starts_with('@') => {
                 // "@if" as one token, or "@" followed by a keyword token.
+                // Sink::block accepts only real block keywords.
                 let kw = if text.len() > 1 {
                     Some(&text[1..])
                 } else {
                     node.next_sibling().map(|n| &src[n.byte_range()])
                 };
-                if let Some(kw) = kw.filter(|k| k.chars().all(|c| c.is_ascii_lowercase())) {
-                    sink.add("block", kw, node.start_byte());
+                if let Some(kw) = kw {
+                    sink.block(kw, node.start_byte());
                 }
             }
             _ => {}
@@ -217,8 +217,11 @@ fn biome_template(src: &str, sink: &mut Sink) -> (bool, bool) {
 
 // ------------------------------------------------------------ swc_html
 
-fn swc_parse(src: &str) -> (Option<swc_html_ast::Document>, bool) {
-    use swc_common::{BytePos, input::StringInput};
+/// Parse as an HTML fragment in a `<body>` context: a template is a
+/// fragment, not a document, so there is no doctype error.
+fn swc_parse(src: &str) -> (Option<swc_html_ast::DocumentFragment>, bool) {
+    use swc_common::{BytePos, DUMMY_SP, input::StringInput};
+    use swc_html_ast::{DocumentMode, Element, Namespace};
     let input = StringInput::new(src, BytePos(1), BytePos(1 + src.len() as u32));
     let lexer = swc_html_parser::lexer::Lexer::new(input);
     let config = swc_html_parser::parser::ParserConfig {
@@ -226,9 +229,18 @@ fn swc_parse(src: &str) -> (Option<swc_html_ast::Document>, bool) {
         ..Default::default()
     };
     let mut parser = swc_html_parser::parser::Parser::new(lexer, config);
-    let doc = parser.parse_document();
+    let body = Element {
+        span: DUMMY_SP,
+        tag_name: "body".into(),
+        namespace: Namespace::HTML,
+        attributes: vec![],
+        children: vec![],
+        content: None,
+        is_self_closing: false,
+    };
+    let fragment = parser.parse_document_fragment(body, DocumentMode::NoQuirks, None);
     let errors = !parser.take_errors().is_empty();
-    match doc {
+    match fragment {
         Ok(d) => (Some(d), errors),
         Err(_) => (None, true),
     }
@@ -243,27 +255,31 @@ fn swc_template(src: &str, sink: &mut Sink) -> (bool, bool) {
     use swc_html_ast::Child;
     let (doc, error) = swc_parse(src);
     let Some(doc) = doc else { return (true, true) };
-    fn walk(children: &[Child], src: &str, sink: &mut Sink) {
+    // Spans start at BytePos(1); 0 is swc's dummy span (inserted nodes).
+    fn walk(children: &[Child], sink: &mut Sink) {
         for child in children {
             if let Child::Element(el) = child {
-                let lo = el.span.lo.0 as usize;
-                // Skip elements the HTML algorithm inserted (html/head/body).
-                if lo > 0 && src[lo - 1..].starts_with('<') {
-                    sink.add("element", &el.tag_name, lo - 1);
-                    for a in &el.attributes {
+                if el.span.lo.0 > 0 {
+                    sink.add("element", &el.tag_name, el.span.lo.0 as usize - 1);
+                    for a in el.attributes.iter().filter(|a| a.span.lo.0 > 0) {
                         let name = a.raw_name.as_ref().unwrap_or(&a.name);
                         sink.attr(name, a.value.as_deref(), a.span.lo.0 as usize - 1);
                     }
                 }
-                walk(&el.children, src, sink);
+                walk(&el.children, sink);
                 if let Some(content) = &el.content {
-                    walk(&content.children, src, sink);
+                    walk(&content.children, sink);
                 }
             }
         }
     }
-    walk(&doc.children, src, sink);
+    walk(&doc.children, sink);
     (error, false)
+}
+
+/// Control: plain HTML must parse with no error.
+pub fn swc_accepts_plain_html() -> bool {
+    swc_parse_only("<p>Hello</p>")
 }
 
 // ------------------------------------------------------------ markup_fmt

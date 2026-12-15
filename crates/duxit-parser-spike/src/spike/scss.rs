@@ -8,8 +8,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Scss,
             name: "raffia",
             krate: "raffia",
-            note: "typed AST with spans; stops at the first error",
-            positions: true,
+            tree: true,
             parse: raffia_parse_only,
             facts: |_, s| raffia_facts(s),
         },
@@ -17,8 +16,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Scss,
             name: "biome_css_parser (scss)",
             krate: "biome_css_parser",
-            note: "lossless CST (rowan) with error recovery",
-            positions: true,
+            tree: true,
             parse: biome_parse_only,
             facts: |_, s| biome_facts(s),
         },
@@ -26,8 +24,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::Scss,
             name: "tree-sitter-scss-modern",
             krate: "tree-sitter-scss-modern",
-            note: "tree-sitter grammar (new, single maintainer)",
-            positions: true,
+            tree: true,
             parse: ts_parse_only,
             facts: |_, s| ts_facts(s),
         },
@@ -57,15 +54,15 @@ impl<'s> Facts<'s> {
     /// `var(<first arg>, ...)`: record the first argument as written.
     fn var_use(&mut self, args_start: usize, args_end: usize) {
         let text = &self.src[args_start..args_end];
-        let trimmed = text.trim_start_matches(['(', ' ', '\n', '\t']);
+        let trimmed = text.trim_start_matches(|c: char| c == '(' || c.is_whitespace());
         let start = args_start + (text.len() - trimmed.len());
-        // Stop at a top-level ',' or ')' or space; `#{...}` may hold any of them.
+        // Stop at a top-level ',' or ')' or whitespace; `#{...}` may hold any of them.
         let mut depth = 0usize;
         let mut prev = ' ';
         let len = trimmed
             .char_indices()
             .find(|&(_, c)| {
-                let stop = depth == 0 && matches!(c, ',' | ')' | ' ' | '\n');
+                let stop = depth == 0 && (c == ',' || c == ')' || c.is_whitespace());
                 match c {
                     '{' if prev == '#' => depth += 1,
                     '}' if depth > 0 => depth -= 1,
@@ -81,10 +78,33 @@ impl<'s> Facts<'s> {
         }
     }
 
+    /// A `px` dimension. A `-` right before the number is its sign (the fact
+    /// starts at the sign), unless it is part of a name (`$s-2px`), as in
+    /// the oracle.
     fn px(&mut self, text: &str, offset: usize) {
-        if text.ends_with("px") && text.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
-            self.add("px", text, offset);
+        let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+        if !text.ends_with("px") || !digits.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            return;
         }
+        let name_char = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#' | '.' | '-');
+        let before = self.src[..offset].chars().next_back();
+        let (start, name) = if text.len() == digits.len() && before == Some('-') {
+            let sign_at = offset - 1;
+            if self.src[..sign_at]
+                .chars()
+                .next_back()
+                .is_some_and(name_char)
+            {
+                return; // `-` belongs to a name
+            }
+            (sign_at, format!("-{text}"))
+        } else {
+            if before.is_some_and(name_char) {
+                return;
+            }
+            (offset, text.to_string())
+        };
+        self.add("px", &name, start);
     }
 
     fn prop_def(&mut self, decl_text: &str, offset: usize) {
@@ -101,16 +121,24 @@ fn unquote(s: &str) -> &str {
 
 // ------------------------------------------------------------ raffia
 
-fn raffia_parse(src: &str) -> raffia::error::PResult<raffia::ast::Stylesheet<'_>> {
-    raffia::Parser::new(src, raffia::Syntax::Scss).parse::<raffia::ast::Stylesheet>()
+/// Parse with raffia. Returns the tree (if any) and whether raffia reported
+/// errors, including the ones it recovered from.
+fn raffia_parse(src: &str) -> (Option<raffia::ast::Stylesheet<'_>>, bool) {
+    let mut parser = raffia::Parser::new(src, raffia::Syntax::Scss);
+    let result = parser.parse::<raffia::ast::Stylesheet>();
+    let recovered = !parser.recoverable_errors().is_empty();
+    match result {
+        Ok(ast) => (Some(ast), recovered),
+        Err(_) => (None, true),
+    }
 }
 
 fn raffia_parse_only(src: &str) -> bool {
-    raffia_parse(src).is_ok()
+    matches!(raffia_parse(src), (Some(_), false))
 }
 
 fn raffia_facts(src: &str) -> Output {
-    let Ok(ast) = raffia_parse(src) else {
+    let (Some(ast), error) = raffia_parse(src) else {
         return Output {
             error: true,
             failed: true,
@@ -120,11 +148,12 @@ fn raffia_facts(src: &str) -> Output {
     // raffia has no visitor; walk its serde form, which keeps every span.
     let json = serde_json::to_value(&ast).expect("serialize raffia AST");
     let mut f = Facts::new(src);
-    raffia_walk(&json, None, &mut f);
+    raffia_walk(&json, None, false, &mut f);
     Output {
         facts: f.facts,
-        error: false,
+        error,
         failed: false,
+        templates: Vec::new(),
     }
 }
 
@@ -139,7 +168,12 @@ fn span(v: &serde_json::Value) -> Option<(usize, usize)> {
 fn strings(v: &serde_json::Value, out: &mut Vec<String>) {
     match v {
         serde_json::Value::Object(m) => {
-            if m.get("type").and_then(|t| t.as_str()) == Some("Str") {
+            let ty = m.get("type").and_then(|t| t.as_str());
+            // `url('...')` is a plain CSS import, not a Sass module.
+            if ty == Some("Url") {
+                return;
+            }
+            if ty == Some("Str") {
                 if let Some(s) = m.get("value").and_then(|s| s.as_str()) {
                     out.push(s.to_string());
                 }
@@ -152,11 +186,14 @@ fn strings(v: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
-fn raffia_walk(v: &serde_json::Value, media_at: Option<usize>, f: &mut Facts) {
+/// `in_prelude`: inside an at-rule's prelude (e.g. `@container style(--x: 1)`),
+/// where a declaration is a query, not a definition.
+fn raffia_walk(v: &serde_json::Value, media_at: Option<usize>, in_prelude: bool, f: &mut Facts) {
     let mut media_at = media_at;
     match v {
         serde_json::Value::Array(a) => {
-            a.iter().for_each(|x| raffia_walk(x, media_at, f));
+            a.iter()
+                .for_each(|x| raffia_walk(x, media_at, in_prelude, f));
             return;
         }
         serde_json::Value::Object(_) => {}
@@ -174,14 +211,14 @@ fn raffia_walk(v: &serde_json::Value, media_at: Option<usize>, f: &mut Facts) {
             let prelude = v.get("prelude").cloned().unwrap_or_default();
             match name {
                 "use" | "forward" | "import" => {
-                    // serde_json sorts keys, so read `path` first when it exists.
+                    // `@use`/`@forward`: only the `path` field (not `with (...)`
+                    // strings). `@import`: every quoted target in the prelude.
                     let mut targets = Vec::new();
-                    strings(prelude.get("path").unwrap_or(&prelude), &mut targets);
-                    let targets = if name == "import" {
-                        targets
-                    } else {
-                        targets.into_iter().take(1).collect()
-                    };
+                    if name == "import" {
+                        strings(&prelude, &mut targets);
+                    } else if let Some(path) = prelude.get("path") {
+                        strings(path, &mut targets);
+                    }
                     for t in targets {
                         f.add(name, &t, at);
                     }
@@ -198,8 +235,9 @@ fn raffia_walk(v: &serde_json::Value, media_at: Option<usize>, f: &mut Facts) {
                         f.add("include", &n, at);
                     }
                 }
+                // A feature counts only when its nearest at-rule is @media.
                 "media" => media_at = Some(at),
-                _ => {}
+                _ => media_at = None,
             }
         }
         "MediaFeaturePlain" | "MediaFeatureBoolean" => {
@@ -210,7 +248,7 @@ fn raffia_walk(v: &serde_json::Value, media_at: Option<usize>, f: &mut Facts) {
                 f.add("media-feature", n, at);
             }
         }
-        "Declaration" => {
+        "Declaration" if !in_prelude => {
             if let Some((s, _)) = v.get("name").and_then(span) {
                 let (ds, de) = span(v).unwrap_or((s, s));
                 let t = f.src[ds..de].to_string();
@@ -237,7 +275,8 @@ fn raffia_walk(v: &serde_json::Value, media_at: Option<usize>, f: &mut Facts) {
     if let serde_json::Value::Object(m) = v {
         for (k, x) in m {
             if k != "span" {
-                raffia_walk(x, media_at, f);
+                let in_prelude = in_prelude || (ty == "AtRule" && k == "prelude");
+                raffia_walk(x, media_at, in_prelude, f);
             }
         }
     }
@@ -306,12 +345,25 @@ fn biome_facts(src: &str) -> Output {
                 }
             }
             K::CSS_QUERY_FEATURE_PLAIN | K::CSS_QUERY_FEATURE_BOOLEAN => {
+                // Only when the nearest at-rule is @media (not @container etc.).
+                let nearest = node.ancestors().find(|a| a.kind() == K::CSS_AT_RULE);
+                let is_media = nearest
+                    .as_ref()
+                    .is_some_and(|a| a.children().any(|c| c.kind() == K::CSS_MEDIA_AT_RULE));
                 let name = node.children().next().map(|c| c.text_trimmed().to_string());
-                if let Some(n) = name.filter(|n| n == "hover" || n == "prefers-reduced-motion") {
+                if is_media
+                    && let Some(n) = name.filter(|n| n == "hover" || n == "prefers-reduced-motion")
+                {
                     f.add("media-feature", &n, at_rule_start(&node));
                 }
             }
-            K::CSS_GENERIC_PROPERTY => {
+            // A declaration inside a query (`@container style(--x: 1)`) is
+            // a test, not a definition.
+            K::CSS_GENERIC_PROPERTY
+                if !node
+                    .ancestors()
+                    .any(|a| format!("{:?}", a.kind()).contains("QUERY")) =>
+            {
                 let t = node.text_trimmed().to_string();
                 f.prop_def(&t, start(&node));
             }
@@ -334,6 +386,7 @@ fn biome_facts(src: &str) -> Output {
         facts: f.facts,
         error: parse.has_errors(),
         failed: false,
+        templates: Vec::new(),
     }
 }
 
@@ -395,9 +448,14 @@ fn ts_facts(src: &str) -> Output {
                     f.add(kind, &src[n.byte_range()], node.start_byte());
                 }
             }
+            // A feature counts only when its nearest at-rule is @media.
             "media_statement" => media_at = Some(node.start_byte()),
-            "feature_query" => {
-                if let (Some(at), Some(n)) = (media_at, first_named("feature_name")) {
+            k if k.ends_with("_statement") => media_at = None,
+            // `(hover: none)` is a feature_query; boolean `(hover)` is a
+            // keyword_query in a parenthesized_query.
+            "feature_query" | "parenthesized_query" => {
+                let name = first_named("feature_name").or_else(|| first_named("keyword_query"));
+                if let (Some(at), Some(n)) = (media_at, name) {
                     let n = &src[n.byte_range()];
                     if n == "hover" || n == "prefers-reduced-motion" {
                         f.add("media-feature", n, at);
@@ -423,5 +481,6 @@ fn ts_facts(src: &str) -> Output {
         facts: f.facts,
         error: root.has_error(),
         failed: false,
+        templates: Vec::new(),
     }
 }

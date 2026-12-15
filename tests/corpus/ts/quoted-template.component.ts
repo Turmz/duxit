@@ -11,8 +11,8 @@ export class ConsentComponent {
 @Component({
   selector: 'app-snippet',
   template: `<pre class="code">
-import { A } from 'a';
-class Shown {}
+import &#123; A &#125; from 'a';
+class Shown &#123;&#125;
 </pre>`,
 })
 export class SnippetComponent {}

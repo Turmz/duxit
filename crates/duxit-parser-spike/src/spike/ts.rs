@@ -9,8 +9,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::TypeScript,
             name: "oxc_parser",
             krate: "oxc_parser",
-            note: "",
-            positions: true,
+            tree: true,
             parse: oxc_parse_only,
             facts: oxc_facts,
         },
@@ -18,8 +17,7 @@ pub fn candidates() -> Vec<Candidate> {
             language: Language::TypeScript,
             name: "swc_ecma_parser",
             krate: "swc_ecma_parser",
-            note: "",
-            positions: true,
+            tree: true,
             parse: swc_parse_only,
             facts: swc_facts,
         },
@@ -55,7 +53,7 @@ fn oxc_parse_only(src: &str) -> bool {
 /// An inline `template:` string found in a component decorator.
 #[derive(Debug, Clone)]
 pub struct InlineTemplate {
-    /// Byte offset of the first char after the opening backtick.
+    /// Byte offset of the first char after the opening quote or backtick.
     pub start: usize,
     /// Raw template text (escapes not processed, so offsets stay exact).
     pub text: String,
@@ -72,6 +70,14 @@ impl<'s> OxcFacts<'s> {
     fn add(&mut self, kind: &str, name: &str, offset: u32) {
         let lc = self.index.line_col(offset as usize);
         self.facts.push(Fact::new(kind, name, lc));
+    }
+
+    fn template(&mut self, start: usize, end: usize) {
+        self.add("inline-template", "-", start as u32);
+        self.templates.push(InlineTemplate {
+            start,
+            text: self.src[start..end].to_string(),
+        });
     }
 }
 
@@ -125,15 +131,13 @@ impl<'a> oxc::Visit<'a> for OxcFacts<'_> {
                         s.span.start,
                     );
                 }
+                // A backtick string with no `${}`, or a quoted string. The span
+                // includes the delimiters; content starts after the first one.
                 ("template", oxc::Expression::TemplateLiteral(t)) if t.quasis.len() == 1 => {
-                    // The literal span includes the backticks; content starts after.
-                    let start = t.span.start as usize + 1;
-                    let end = t.span.end as usize - 1;
-                    self.add("inline-template", "-", start as u32);
-                    self.templates.push(InlineTemplate {
-                        start,
-                        text: self.src[start..end].to_string(),
-                    });
+                    self.template(t.span.start as usize + 1, t.span.end as usize - 1);
+                }
+                ("template", oxc::Expression::StringLiteral(s)) => {
+                    self.template(s.span.start as usize + 1, s.span.end as usize - 1);
                 }
                 _ => {}
             }
@@ -155,6 +159,7 @@ fn oxc_facts(_: &Path, src: &str) -> Output {
         facts: v.facts,
         error: ret.diagnostics.has_errors(),
         failed: ret.fatal_error,
+        templates: Vec::new(),
     }
 }
 
@@ -231,6 +236,14 @@ impl swc::Visit for SwcFacts<'_> {
         swc::VisitWith::visit_children_with(it, self);
     }
 
+    /// `export default class X {}` and `const E = class X {}`.
+    fn visit_class_expr(&mut self, it: &swc::ClassExpr) {
+        if let Some(id) = &it.ident {
+            self.add("class", &id.sym, id.span.lo);
+        }
+        swc::VisitWith::visit_children_with(it, self);
+    }
+
     fn visit_decorator(&mut self, it: &swc::Decorator) {
         let swc::Expr::Call(call) = &*it.expr else {
             return;
@@ -266,6 +279,9 @@ impl swc::Visit for SwcFacts<'_> {
                 ("template", swc::Expr::Tpl(t)) if t.quasis.len() == 1 => {
                     self.add("inline-template", "-", t.span.lo + swc::BytePos(1));
                 }
+                ("template", swc::Expr::Lit(swc::Lit::Str(s))) => {
+                    self.add("inline-template", "-", s.span.lo + swc::BytePos(1));
+                }
                 _ => {}
             }
         }
@@ -290,5 +306,6 @@ fn swc_facts(_: &Path, src: &str) -> Output {
         facts: v.facts,
         error,
         failed: false,
+        templates: Vec::new(),
     }
 }
