@@ -80,6 +80,14 @@ pub struct Block {
 /// Parse an Angular template.
 pub fn parse(src: &str) -> Template {
     let (masked, blocks) = mask_blocks(src);
+    let let_errors = blocks
+        .iter()
+        .filter(|b| b.name == "let" && !src[b.span.start..b.span.end].ends_with(';'))
+        .map(|b| SyntaxError {
+            message: "`@let` declaration has no closing `;`".into(),
+            span: Some(b.span),
+        });
+    let mut errors: Vec<SyntaxError> = let_errors.collect();
     let source = biome_languages::html::HtmlFileSource::angular();
     let parse =
         biome_html_parser::parse_html(&masked, biome_html_parser::HtmlParserOptions::from(&source));
@@ -120,14 +128,10 @@ pub fn parse(src: &str) -> Template {
             });
         }
     }
-    let errors = parse
-        .diagnostics()
-        .iter()
-        .map(|d| SyntaxError {
-            message: d.message.to_string(),
-            span: d.span().map(span),
-        })
-        .collect();
+    errors.extend(parse.diagnostics().iter().map(|d| SyntaxError {
+        message: d.message.to_string(),
+        span: d.span().map(span),
+    }));
     Template {
         elements,
         blocks,
@@ -243,7 +247,12 @@ fn block_opener(b: &[u8], at: usize) -> Option<(&'static str, usize, bool)> {
         return None;
     }
     if keyword == "let" {
-        let end = skip_to(b, word_end, b';').map_or(b.len(), |e| e + 1);
+        // A `@let` with no `;` (or an unclosed string) is a syntax error;
+        // mask only to the end of its line so the rest of the file stays.
+        let end = match skip_to(b, word_end, b';') {
+            Some(e) => e + 1,
+            None => find(b, word_end, b"\n").unwrap_or(b.len()),
+        };
         return Some((keyword, end, false));
     }
     let mut j = skip_ws(b, word_end);
@@ -313,9 +322,7 @@ fn close_paren(b: &[u8], open: usize) -> Option<usize> {
                     return Some(i + 1);
                 }
             }
-            q @ (b'"' | b'\'' | b'`') => {
-                i = find(b, i + 1, &[q])?;
-            }
+            q @ (b'"' | b'\'' | b'`') => i = string_end(b, i + 1, q)?,
             _ => {}
         }
         i += 1;
@@ -329,10 +336,24 @@ fn skip_to(b: &[u8], from: usize, target: u8) -> Option<usize> {
     while i < b.len() {
         match b[i] {
             c if c == target => return Some(i),
-            q @ (b'"' | b'\'' | b'`') => i = find(b, i + 1, &[q])?,
+            q @ (b'"' | b'\'' | b'`') => i = string_end(b, i + 1, q)?,
             _ => {}
         }
         i += 1;
+    }
+    None
+}
+
+/// Index of the quote `q` that ends a string whose text starts at `from`.
+/// A backslash escapes the next byte (`'It\'s'`).
+fn string_end(b: &[u8], from: usize, q: u8) -> Option<usize> {
+    let mut i = from;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 2,
+            c if c == q => return Some(i),
+            _ => i += 1,
+        }
     }
     None
 }
@@ -410,6 +431,37 @@ mod tests {
         assert_eq!(masked, src);
         assert!(blocks.is_empty());
         assert_eq!(names(&parse(src)), ["p", "b", "div", "textarea"]);
+    }
+
+    #[test]
+    fn escaped_quotes_in_let_and_headers_do_not_mask_the_rest() {
+        for src in [
+            "@let label = 'It\\'s';\n<input type=\"checkbox\">",
+            "@let q = \"a \\\" b\";\n<input type=\"checkbox\">",
+            "@if (name === 'O\\'Hara') {\n<b></b>\n}\n<input type=\"checkbox\">",
+        ] {
+            let (masked, _) = mask_blocks(src);
+            assert!(
+                masked.contains("<input type=\"checkbox\">"),
+                "{src:?} -> {masked:?}"
+            );
+            let t = parse(src);
+            assert!(t.errors.is_empty(), "{src:?}: {:?}", t.errors);
+            assert!(t.elements.iter().any(|e| e.name == "input"), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn let_without_semicolon_masks_only_its_line() {
+        let src = "@let x = 'open\n<input type=\"checkbox\">\n@let y = 1\n<b></b>";
+        let t = parse(src);
+        assert_eq!(names(&t), ["input", "b"]);
+        let msgs: Vec<_> = t.errors.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(msgs, ["`@let` declaration has no closing `;`"; 2]);
+        // A multi-line `@let` with its `;` is fine.
+        let t = parse("@let total = a +\n  b;\n<i></i>");
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        assert_eq!(names(&t), ["i"]);
     }
 
     #[test]
