@@ -215,6 +215,16 @@ pub struct Outcome {
     pub files: usize,
     pub mode: Mode,
     pub phase: Option<Phase>,
+    /// A hash of each checked file's text, so `apply_fixes` can tell that a
+    /// file changed after the check.
+    pub hashes: BTreeMap<String, u64>,
+}
+
+fn hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }
 
 impl Outcome {
@@ -328,6 +338,17 @@ impl Project {
                 None => r.severity,
             };
             let ignore = settings.map(|s| s.ignore.clone()).unwrap_or_default();
+            // Glob options (`files` of i18n-id-exists, `sources` of
+            // custom-property-defined): a typo must fail, not match nothing.
+            for key in ["files", "sources"] {
+                if let Some(list) = options.get(key).and_then(|v| v.as_array()) {
+                    let list: Vec<String> = list
+                        .iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect();
+                    globs(&list, &format!("rule `{}` option `{key}`", r.id))?;
+                }
+            }
             let mut a = ActiveRule::new(r, severity, &ignore)?;
             a.options = options;
             active.push(a);
@@ -422,6 +443,7 @@ impl Project {
             let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
             match String::from_utf8(bytes) {
                 Ok(src) => {
+                    outcome.hashes.insert(rel.clone(), hash(&src));
                     let r = check_source(&rules, &self.known, &self.index, &rel, &src, syntax);
                     outcome.problems.extend(r.problems);
                     outcome.suppressed.extend(r.suppressed);
@@ -476,18 +498,23 @@ impl Project {
     }
 
     /// Apply the safe fixes of `outcome` to the files. Fixes that overlap
-    /// an earlier one in the same file are skipped. Returns the number of
-    /// fixes applied and of files changed.
-    pub fn apply_fixes(&self, outcome: &Outcome) -> Result<(usize, usize)> {
+    /// an earlier one in the same file are skipped, and so is a file that
+    /// changed after the check (its offsets are stale). Returns the number
+    /// of fixes applied, of files changed, and the files skipped.
+    pub fn apply_fixes(&self, outcome: &Outcome) -> Result<(usize, usize, Vec<String>)> {
         let mut by_file: BTreeMap<&str, Vec<&Problem>> = BTreeMap::new();
         for p in outcome.problems.iter().filter(|p| p.fix.is_some()) {
             by_file.entry(&p.path).or_default().push(p);
         }
-        let (mut fixes, mut files) = (0, 0);
+        let (mut fixes, mut files, mut stale) = (0, 0, Vec::new());
         for (rel, mut problems) in by_file {
             let path = self.root.join(rel);
             let mut src =
                 std::fs::read_to_string(&path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
+            if outcome.hashes.get(rel) != Some(&hash(&src)) {
+                stale.push(rel.to_string());
+                continue;
+            }
             problems.sort_by_key(|p| std::cmp::Reverse((p.start, p.end)));
             let mut limit = usize::MAX;
             let mut applied = 0;
@@ -509,7 +536,7 @@ impl Project {
                 files += 1;
             }
         }
-        Ok((fixes, files))
+        Ok((fixes, files, stale))
     }
 }
 
@@ -807,8 +834,13 @@ fn run_rules(
         sheet: sheet.as_ref(),
     };
     for r in rules {
+        // One problem per rule and range, even if several patterns match.
+        let mut seen = BTreeSet::new();
         for pattern in &r.rule.check.patterns {
             for h in pattern_hits(pattern, r, &file, index) {
+                if !seen.insert((h.start, h.end)) {
+                    continue;
+                }
                 let mut p = Problem::new(
                     &r.rule.id,
                     r.severity,
@@ -931,4 +963,29 @@ fn apply_directives(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixes_skip_a_file_that_changed_after_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(CONFIG_FILE), r#"{"plugins": ["@duxit/angular"]}"#).unwrap();
+        std::fs::write(root.join("a.scss"), ".a { margin: 8px; }\n").unwrap();
+        std::fs::write(root.join("b.scss"), ".b { margin: 8px; }\n").unwrap();
+        let project = Project::load(&root).unwrap();
+        let files = project.files(&[], &root).unwrap();
+        let outcome = project.check_files(&files, Some(Phase::Ci)).unwrap();
+        // An editor changes a.scss before the fix runs.
+        std::fs::write(root.join("a.scss"), ".a { margin: 2em; }\n").unwrap();
+        let (fixes, changed, stale) = project.apply_fixes(&outcome).unwrap();
+        assert_eq!((fixes, changed), (1, 1));
+        assert_eq!(stale, ["a.scss"]);
+        let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap();
+        assert_eq!(read("a.scss"), ".a { margin: 2em; }\n");
+        assert_eq!(read("b.scss"), ".b { margin: 0.5rem; }\n");
+    }
 }

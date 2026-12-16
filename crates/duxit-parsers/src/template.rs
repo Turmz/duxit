@@ -155,14 +155,11 @@ pub fn parse(src: &str) -> Template {
         let bytes = src.as_bytes();
         let (from, to) = (b.span.start, b.span.end);
         let found = match b.name.as_str() {
-            "let" => src[from..to].find('=').map(|eq| {
-                expression(
-                    bytes,
-                    from + eq + 1,
-                    to.saturating_sub(1).max(from + eq + 1),
-                    Shape::Plain,
-                )
-            }),
+            // An unterminated `@let` is a syntax error: no expression.
+            "let" => src[from..to]
+                .strip_suffix(';')
+                .and_then(|head| head.find('='))
+                .map(|eq| expression(bytes, from + eq + 1, to - 1, Shape::Plain)),
             "if" | "else" | "switch" | "case" | "for" => {
                 let open = src[from..to].find('(').map(|p| from + p);
                 open.and_then(|o| close_paren(bytes, o).map(|c| (o + 1, c - 1)))
@@ -528,6 +525,13 @@ fn find_ci(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unterminated_let_has_no_expression() {
+        let t = parse("<p></p>\n@let x = café");
+        assert!(t.expressions.is_empty());
+        assert_eq!(t.errors.len(), 1);
+    }
 
     #[test]
     fn finds_expressions_without_pipes() {

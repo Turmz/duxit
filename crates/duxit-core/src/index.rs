@@ -15,7 +15,25 @@ use std::path::{Component, Path, PathBuf};
 
 /// The cache file, relative to the project root.
 pub const CACHE_FILE: &str = ".duxit/cache/index.json";
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
+
+/// One `@use`, `@forward` or `@import`: the kind decides which file Sass
+/// loads (`@import` prefers `x.import.scss`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SassImport {
+    /// `use`, `forward` or `import`.
+    pub kind: String,
+    pub url: String,
+}
+
+impl From<&scss::Import> for SassImport {
+    fn from(i: &scss::Import) -> Self {
+        Self {
+            kind: i.kind.to_string(),
+            url: i.url.clone(),
+        }
+    }
+}
 
 /// What the index keeps of one file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,8 +41,8 @@ const CACHE_VERSION: u32 = 1;
 pub struct Facts {
     /// SCSS/CSS: custom properties defined (`--x: ...`).
     pub defines: Vec<String>,
-    /// SCSS/CSS: `@use`, `@forward` and `@import` URLs, as written.
-    pub imports: Vec<String>,
+    /// SCSS/CSS: `@use`, `@forward` and `@import` rules.
+    pub imports: Vec<SassImport>,
     /// XLF: message ids.
     pub ids: Vec<String>,
     /// TS: `templateUrl` values.
@@ -68,36 +86,70 @@ pub fn handles_keys(src: &str) -> bool {
         .any(|k| src.contains(k))
 }
 
-/// The ids of `<trans-unit id>` (XLIFF 1.2) and `<unit id>` (XLIFF 2) elements.
+/// The ids of `<trans-unit id>` (XLIFF 1.2) and `<unit id>` (XLIFF 2)
+/// elements. Comments and CDATA sections are skipped.
 ///
-/// shortcut: a text scan, not an XML parse; ids with entities (`&amp;`)
-/// are kept as written. Use an XML parser if real files need it.
+/// shortcut: a small scanner, not an XML parser; ids with entities
+/// (`&amp;`) are kept as written. Use an XML parser if real files need it.
 pub fn xlf_ids(src: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for tag in ["<trans-unit", "<unit"] {
-        for (at, _) in src.match_indices(tag) {
-            let rest = &src[at + tag.len()..];
-            if !rest.starts_with(|c: char| c.is_whitespace()) {
-                continue;
-            }
-            let head = &rest[..rest.find('>').unwrap_or(rest.len())];
-            let Some(p) = head
-                .find(" id=")
-                .or_else(|| head.find("\tid="))
-                .or_else(|| head.find("\nid="))
-            else {
-                continue;
-            };
-            let v = &head[p + 4..];
-            let Some(q) = v.chars().next().filter(|c| *c == '"' || *c == '\'') else {
-                continue;
-            };
-            if let Some(end) = v[1..].find(q) {
-                out.push(v[1..1 + end].to_string());
-            }
+    let mut rest = src;
+    while let Some(lt) = rest.find('<') {
+        rest = &rest[lt..];
+        let skip_to = |end: &str| rest.find(end).map_or(rest.len(), |p| p + end.len());
+        if rest.starts_with("<!--") {
+            rest = &rest[skip_to("-->")..];
+            continue;
         }
+        if rest.starts_with("<![CDATA[") {
+            rest = &rest[skip_to("]]>")..];
+            continue;
+        }
+        let name_end = rest[1..]
+            .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+            .map_or(rest.len(), |p| p + 1);
+        let name = &rest[1..name_end];
+        let tag_end = tag_end(rest);
+        if (name == "trans-unit" || name == "unit")
+            && let Some(id) = attribute(&rest[name_end..tag_end], "id")
+        {
+            out.push(id.to_string());
+        }
+        rest = &rest[tag_end.max(1)..];
     }
     out
+}
+
+/// The end of the tag that starts `text` (after `>`), skipping quoted values.
+fn tag_end(text: &str) -> usize {
+    let mut quote = None;
+    for (i, c) in text.char_indices() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '>') => return i + 1,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// The value of attribute `name` in a tag's attribute text
+/// (`id = "x"`, `id='x'`).
+fn attribute<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = attrs;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/' || c == '>');
+        let n_end = rest.find(|c: char| c.is_whitespace() || c == '=')?;
+        let (n, after) = rest.split_at(n_end);
+        let after = after.trim_start().strip_prefix('=')?.trim_start();
+        let q = after.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        let v_end = after[1..].find(q)? + 1;
+        if n == name {
+            return Some(&after[1..v_end]);
+        }
+        rest = &after[v_end + 1..];
+    }
 }
 
 impl Index {
@@ -139,6 +191,11 @@ impl Index {
             && std::fs::create_dir_all(dir).is_ok()
             && let Ok(json) = serde_json::to_vec(&*cache)
         {
+            // The folder ignores itself, so git never shows the cache.
+            let ignore = dir.join(".gitignore");
+            if !ignore.exists() {
+                let _ = std::fs::write(ignore, "*\n");
+            }
             let _ = std::fs::write(path, json);
         }
     }
@@ -225,9 +282,10 @@ impl Index {
     /// Resolve a Sass URL imported from `from` (a file) the way Sass does:
     /// relative to the file, then the load paths, `node_modules` (also with
     /// a `~` prefix) and tsconfig `paths`. Partials (`_x.scss`) and index
-    /// files (`x/_index.scss`) count. `None` for built-in modules
-    /// (`sass:math`), URLs and files that do not exist.
-    pub fn resolve_scss(&self, from: &Path, url: &str) -> Option<PathBuf> {
+    /// files (`x/_index.scss`) count, and for `@import` (`kind` `import`)
+    /// first the import-only files (`_x.import.scss`). `None` for built-in
+    /// modules (`sass:math`), URLs and files that do not exist.
+    pub fn resolve_scss(&self, from: &Path, url: &str, kind: &str) -> Option<PathBuf> {
         if url.starts_with("sass:") || url.contains("://") || url.starts_with("//") {
             return None;
         }
@@ -254,10 +312,13 @@ impl Index {
                     }
                 }
             } else if let Some(rest) = bare.strip_prefix(alias.as_str()) {
-                // An exact alias maps to an entry file (`index.ts`): look
-                // next to it for the rest of the URL.
+                // An exact alias maps to a stylesheet (used as is) or an
+                // entry file (`index.ts`: look next to it for the rest).
                 if rest.is_empty() || rest.starts_with('/') {
                     for t in targets {
+                        if rest.is_empty() {
+                            bases.push(t.clone());
+                        }
                         let base = if t.is_file() {
                             t.parent().unwrap_or(t)
                         } else {
@@ -268,7 +329,9 @@ impl Index {
                 }
             }
         }
-        bases.iter().find_map(|b| sass_file(&normalize(b)))
+        bases
+            .iter()
+            .find_map(|b| sass_file(&normalize(b), kind == "import"))
     }
 
     /// Custom properties defined in `file` (whose own facts are given)
@@ -277,13 +340,13 @@ impl Index {
     pub fn defined_with_imports(&self, file: &Path, own: &Facts) -> BTreeSet<String> {
         let mut out: BTreeSet<String> = own.defines.iter().map(|d| wildcard(d)).collect();
         let mut seen = BTreeSet::from([file.to_path_buf()]);
-        let mut todo: Vec<(PathBuf, String)> = own
+        let mut todo: Vec<(PathBuf, SassImport)> = own
             .imports
             .iter()
-            .map(|u| (file.to_path_buf(), u.clone()))
+            .map(|i| (file.to_path_buf(), i.clone()))
             .collect();
-        while let Some((from, url)) = todo.pop() {
-            let Some(path) = self.resolve_scss(&from, &url) else {
+        while let Some((from, i)) = todo.pop() {
+            let Some(path) = self.resolve_scss(&from, &i.url, &i.kind) else {
                 continue;
             };
             if !seen.insert(path.clone()) {
@@ -328,12 +391,15 @@ fn wildcard(name: &str) -> String {
     }
 }
 
-/// Is `name` in `defined` (as is, or by a `prefix*` entry)?
-pub fn is_defined(defined: &BTreeSet<String>, name: &str) -> bool {
+/// Is `name` in `defined` (as is, or by a `prefix*` entry)? A `prefix*`
+/// entry counts only if it is longer than `rule_prefix`: a token loop
+/// that defines `--op-#{$name}` must not make every `--op-` name valid.
+pub fn is_defined(defined: &BTreeSet<String>, name: &str, rule_prefix: &str) -> bool {
     defined.contains(name)
-        || defined
-            .iter()
-            .any(|d| d.strip_suffix('*').is_some_and(|p| name.starts_with(p)))
+        || defined.iter().any(|d| {
+            d.strip_suffix('*')
+                .is_some_and(|p| p.len() > rule_prefix.len() && name.starts_with(p))
+        })
 }
 
 fn facts_of(path: &Path, src: &str) -> Facts {
@@ -342,7 +408,7 @@ fn facts_of(path: &Path, src: &str) -> Facts {
             let s = scss::stylesheet(src);
             Facts {
                 defines: s.defines.into_iter().map(|d| d.name).collect(),
-                imports: s.imports.into_iter().map(|i| i.url).collect(),
+                imports: s.imports.iter().map(SassImport::from).collect(),
                 ..Facts::default()
             }
         }
@@ -361,24 +427,39 @@ fn facts_of(path: &Path, src: &str) -> Facts {
 
 /// The file Sass loads for `base`: the file itself, its partial, `.scss` /
 /// `.css` added, or an index file in the folder.
-fn sass_file(base: &Path) -> Option<PathBuf> {
+fn sass_file(base: &Path, import: bool) -> Option<PathBuf> {
     let name = base.file_name()?.to_str()?;
     let dir = base.parent()?;
     let has_ext = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
-    let candidates: Vec<PathBuf> = if has_ext {
-        vec![base.to_path_buf(), dir.join(format!("_{name}"))]
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if has_ext {
+        candidates.extend([base.to_path_buf(), dir.join(format!("_{name}"))]);
     } else {
-        vec![
+        if import {
+            candidates.extend([
+                dir.join(format!("{name}.import.scss")),
+                dir.join(format!("_{name}.import.scss")),
+            ]);
+        }
+        candidates.extend([
             dir.join(format!("{name}.scss")),
             dir.join(format!("_{name}.scss")),
             dir.join(format!("{name}.css")),
             dir.join(format!("_{name}.css")),
+        ]);
+        if import {
+            candidates.extend([
+                base.join("_index.import.scss"),
+                base.join("index.import.scss"),
+            ]);
+        }
+        candidates.extend([
             base.join("_index.scss"),
             base.join("index.scss"),
             base.join("_index.css"),
             base.join("index.css"),
-        ]
-    };
+        ]);
+    }
     candidates.into_iter().find(|c| c.is_file())
 }
 
@@ -499,14 +580,17 @@ mod tests {
         write(root, "libs/ui/src/index.ts", "");
         write(root, "libs/ui/src/styles/_ui.scss", "");
         write(root, "libs/kit/styles/x.css", "");
+        write(root, "styles/tokens.scss", "");
+        write(root, "app/_skin.scss", "");
+        write(root, "app/_skin.import.scss", "");
         write(
             root,
             "tsconfig.base.json",
-            "{\n // Nx\n \"compilerOptions\": { \"paths\": {\n  \"@acme/ui\": [\"libs/ui/src/index.ts\"],\n  \"@acme/kit/*\": [\"libs/kit/*\"], /* c */\n } }\n}\n",
+            "{\n // Nx\n \"compilerOptions\": { \"paths\": {\n  \"@acme/ui\": [\"libs/ui/src/index.ts\"],\n  \"@acme/kit/*\": [\"libs/kit/*\"], /* c */\n  \"@theme\": [\"styles/tokens.scss\"],\n } }\n}\n",
         );
         let index = Index::new(root, &["styles".into()]);
         let from = root.join("app/a.component.scss");
-        let r = |u: &str| index.resolve_scss(&from, u).map(|p| index.rel(&p));
+        let r = |u: &str| index.resolve_scss(&from, u, "use").map(|p| index.rel(&p));
         assert_eq!(r("./mixins").as_deref(), Some("app/_mixins.scss"));
         assert_eq!(r("tokens").as_deref(), Some("app/tokens/_index.scss"));
         assert_eq!(r("theme").as_deref(), Some("styles/_theme.scss"));
@@ -526,6 +610,13 @@ mod tests {
             r("@acme/kit/styles/x").as_deref(),
             Some("libs/kit/styles/x.css")
         );
+        assert_eq!(r("@theme").as_deref(), Some("styles/tokens.scss"));
+        // `@import` prefers the import-only file; `@use` never loads it.
+        assert_eq!(r("skin").as_deref(), Some("app/_skin.scss"));
+        let imported = index
+            .resolve_scss(&from, "skin", "import")
+            .map(|p| index.rel(&p));
+        assert_eq!(imported.as_deref(), Some("app/_skin.import.scss"));
         assert_eq!(r("sass:math"), None);
         assert_eq!(r("missing"), None);
     }
@@ -543,14 +634,26 @@ mod tests {
         );
         let index = Index::new(root, &[]);
         let own = index.facts(&root.join("a.scss")).unwrap();
-        assert_eq!(own.imports, ["b"]);
+        assert_eq!(
+            own.imports,
+            [SassImport {
+                kind: "use".into(),
+                url: "b".into()
+            }]
+        );
         let defined = index.defined_with_imports(&root.join("a.scss"), &own);
         assert_eq!(
             defined,
             BTreeSet::from(["--b".into(), "--c".into(), "--s-*".into()])
         );
-        assert!(is_defined(&defined, "--s-4") && !is_defined(&defined, "--x"));
+        assert!(is_defined(&defined, "--s-4", "--") && !is_defined(&defined, "--x", "--"));
+        // A wildcard no longer than the rule's prefix proves nothing.
+        assert!(!is_defined(&defined, "--s-4", "--s-"));
         index.save();
+        assert_eq!(
+            std::fs::read_to_string(root.join(".duxit/cache/.gitignore")).unwrap(),
+            "*\n"
+        );
         let cached = Index::new(root, &[]);
         assert_eq!(cached.cache.borrow().entries.len(), 3);
         assert!(!*cached.dirty.borrow());
@@ -567,8 +670,11 @@ mod tests {
     #[test]
     fn xlf_ids_and_templates() {
         let xlf = "<xliff><file><body>\n<trans-unit id=\"cart.title\" datatype=\"html\">\n\
-                   <unit id='x2'>\n<trans-units id=\"no\">\n</body></file></xliff>";
-        assert_eq!(xlf_ids(xlf), ["cart.title", "x2"]);
+                   <unit id='x2'>\n<trans-units id=\"no\">\n\
+                   <!-- <trans-unit id=\"old\"></trans-unit> -->\n\
+                   <trans-unit datatype=\"a>b\"\n  id = \"live\"/>\n\
+                   <source><![CDATA[<trans-unit id=\"cdata\">]]></source>\n</body></file></xliff>";
+        assert_eq!(xlf_ids(xlf), ["cart.title", "x2", "live"]);
         let dir = tempfile::tempdir().unwrap();
         write(
             dir.path(),

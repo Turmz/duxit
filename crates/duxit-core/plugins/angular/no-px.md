@@ -12,9 +12,13 @@ text and spacing grow together when someone zooms text for readability.
 
 Options: `allow` lists values that may stay in px (for example `["1px"]` for hairline
 borders). `base` is the root font size in px; the safe fix (`duxit check --fix`) turns
-`24px` into `1.5rem` with it. The fix only runs in declarations, and only when the rem
-value is exact. In `@media` queries `rem` ignores the root font size, so duxit reports but
-does not fix them there.
+`24px` into `1.5rem` (and `0px` into `0rem`) with it. The fix runs only where `rem` means
+the same thing, and only when the rem value is exact. duxit reports but does not fix px:
+
+- in `@media` queries, and in the `font-size` of `html` or `:root`, where `rem` is the
+  browser's initial size, not the root size;
+- in Sass arithmetic (`$gap + 8px`), whose units must match;
+- in Sass or unknown functions (`math.div(8px, 2)`, `rem(4px)`).
 
 ```check
 builtin: no-px
@@ -26,6 +30,10 @@ builtin: no-px
 
 ```fail scss
 @media (min-width: 768px) { .card { padding: 1.5rem; } }
+```
+
+```fail scss
+.card { width: calc(100% - 0px); margin: $gap + 8px; }
 ```
 
 ```pass scss

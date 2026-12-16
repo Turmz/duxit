@@ -57,8 +57,9 @@ pub struct Px {
     pub span: Span,
     /// The number before `px`, as written (`-2`, `0.5`).
     pub number: String,
-    /// In a declaration value (not an at-rule prelude such as `@media`).
-    pub in_declaration: bool,
+    /// Replacing it with a `rem` value keeps the CSS valid and the meaning
+    /// the same (see [`convertible`]).
+    pub convertible: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +80,104 @@ fn is_media_feature(n: &CssSyntaxNode, feature: &str, value: Option<&str>) -> bo
     kids.next().is_some_and(|k| k.text_trimmed() == feature)
         && value.is_none_or(|v| kids.next().is_some_and(|k| k.text_trimmed() == v))
         && n.ancestors().any(|a| a.kind() == K::CSS_MEDIA_AT_RULE)
+}
+
+/// CSS functions that take any length, so `px` → `rem` inside them is safe.
+const LENGTH_FUNCTIONS: &[&str] = &[
+    "calc",
+    "min",
+    "max",
+    "clamp",
+    "var",
+    "env",
+    "minmax",
+    "fit-content",
+    "repeat",
+    "translate",
+    "translatex",
+    "translatey",
+    "translatez",
+    "translate3d",
+    "drop-shadow",
+    "blur",
+    "inset",
+    "circle",
+    "ellipse",
+    "polygon",
+    "rect",
+    "linear-gradient",
+    "radial-gradient",
+    "conic-gradient",
+    "repeating-linear-gradient",
+    "repeating-radial-gradient",
+    "repeating-conic-gradient",
+];
+const MATH_FUNCTIONS: &[&str] = &["calc", "min", "max", "clamp"];
+
+/// Can the `px` dimension `n` become `rem` without changing the result?
+/// Only in a declaration (not an `@media` prelude, where `rem` ignores the
+/// root font size), not in Sass arithmetic outside a CSS math function
+/// (`$gap + 8px` needs matching units), not in a Sass or unknown function
+/// (`math.div`, `rem(4px)`), and not in the root's own `font-size`.
+fn convertible(n: &CssSyntaxNode) -> bool {
+    let function_name = |f: &CssSyntaxNode| {
+        f.children()
+            .next()
+            .map(|c| c.text_trimmed().to_string().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    // The nodes between the dimension and its declaration, innermost first.
+    let mut path = Vec::new();
+    for a in n.ancestors() {
+        if a.kind() == K::CSS_DECLARATION {
+            if root_font_size(&a) {
+                return false;
+            }
+            return path
+                .iter()
+                .enumerate()
+                .all(|(i, p): (usize, &CssSyntaxNode)| match p.kind() {
+                    K::CSS_FUNCTION => LENGTH_FUNCTIONS.contains(&function_name(p).as_str()),
+                    // Sass arithmetic, unless a CSS math function holds it.
+                    K::SCSS_BINARY_EXPRESSION => path[i..].iter().any(|f| {
+                        f.kind() == K::CSS_FUNCTION
+                            && MATH_FUNCTIONS.contains(&function_name(f).as_str())
+                    }),
+                    _ => true,
+                });
+        }
+        path.push(a);
+    }
+    false
+}
+
+/// `font-size` in a rule for `html` or `:root`: there `rem` means the
+/// browser's initial size, not the page's root size.
+fn root_font_size(declaration: &CssSyntaxNode) -> bool {
+    let property = declaration
+        .descendants()
+        .find(|d| d.kind() == K::CSS_GENERIC_PROPERTY)
+        .and_then(|p| p.children().next())
+        .is_some_and(|name| {
+            name.text_trimmed()
+                .to_string()
+                .eq_ignore_ascii_case("font-size")
+        });
+    property
+        && declaration
+            .ancestors()
+            .find(|a| {
+                matches!(
+                    a.kind(),
+                    K::CSS_QUALIFIED_RULE | K::CSS_NESTED_QUALIFIED_RULE
+                )
+            })
+            .and_then(|rule| rule.children().next())
+            .is_some_and(|selector| {
+                let text = selector.text_trimmed().to_string().to_ascii_lowercase();
+                text.split(',')
+                    .any(|s| matches!(s.trim(), "html" | ":root"))
+            })
 }
 
 /// Parse `src` and collect its [`Stylesheet`] facts.
@@ -125,7 +224,7 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                     out.px.push(Px {
                         span: span(&n),
                         number: text[..text.len() - 2].to_string(),
-                        in_declaration: n.ancestors().any(|a| a.kind() == K::CSS_DECLARATION),
+                        convertible: convertible(&n),
                     });
                 }
             }
@@ -243,7 +342,7 @@ mod tests {
         assert_eq!(imports, [("use", "./a"), ("import", "c"), ("import", "d")]);
         let px: Vec<_> =
             s.px.iter()
-                .map(|p| (text(p.span), p.number.as_str(), p.in_declaration))
+                .map(|p| (text(p.span), p.number.as_str(), p.convertible))
                 .collect();
         assert_eq!(
             px,
@@ -263,5 +362,37 @@ mod tests {
         assert_eq!(s.motion[0].name, "transition");
         assert!(s.media_hover_none && s.media_reduced_motion);
         assert!(!stylesheet("@media (hover: hover) { a { b: c } }").media_hover_none);
+    }
+
+    #[test]
+    fn px_is_convertible_only_where_rem_means_the_same() {
+        let src = ".b { w: $a + 8px; h: calc(100% - 8px); m: math.div(8px, 2); p: rem(4px) 2px;\n\
+                   t: translateY(-2px); x: min(0px, 1vw); --g: 0px; font-size: 12px; }\n\
+                   html { font-size: 10px; } :root, .x { font-size: 10px; } .y { font-size: 10px; }\n\
+                   @media (min-width: 600px) { .c { top: 1px; } }\n";
+        let s = stylesheet(src);
+        let got: Vec<_> =
+            s.px.iter()
+                .map(|p| (&src[p.span.start..p.span.end], p.convertible))
+                .collect();
+        assert_eq!(
+            got,
+            [
+                ("8px", false),
+                ("8px", true),
+                ("8px", false),
+                ("4px", false),
+                ("2px", true),
+                ("-2px", true),
+                ("0px", true),
+                ("0px", true),
+                ("12px", true),
+                ("10px", false),
+                ("10px", false),
+                ("10px", true),
+                ("600px", false),
+                ("1px", true),
+            ]
+        );
     }
 }

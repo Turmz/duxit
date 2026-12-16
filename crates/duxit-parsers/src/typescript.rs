@@ -253,8 +253,12 @@ impl<'a> Visit<'a> for Finder<'_> {
     }
 
     fn visit_import_expression(&mut self, it: &ast::ImportExpression<'a>) {
-        if let ast::Expression::StringLiteral(s) = &it.source {
-            self.import(s);
+        // `import('x')` and ``import(`x`)``; an interpolated path is dynamic.
+        if let Some(source) = static_string(&it.source) {
+            self.out.imports.push(Import {
+                source,
+                span: span_of(oxc_span::GetSpan::span(&it.source)),
+            });
         }
         oxc_ast_visit::walk::walk_import_expression(self, it);
     }
@@ -337,12 +341,12 @@ mod tests {
     #[test]
     fn collects_imports_calls_and_template_urls() {
         let src = "import { a } from '@angular/router';\nimport type { B } from './b';\n\
-                   export * from 'c';\nexport { d } from \"d\";\nconst e = import('e');\n\
+                   export * from 'c';\nexport { d } from \"d\";\nconst e = import('e');\nimport(`f`); import(`g/${x}`);\n\
                    @Component({ templateUrl: './x.html' })\nclass X { f() { return xs?.join(', ') + join(`;`, y(z)); } }\n";
         let m = module(src);
         assert_eq!(m.syntax_error, None);
         let imports: Vec<_> = m.imports.iter().map(|i| i.source.as_str()).collect();
-        assert_eq!(imports, ["@angular/router", "./b", "c", "d", "e"]);
+        assert_eq!(imports, ["@angular/router", "./b", "c", "d", "e", "f"]);
         assert_eq!(
             &src[m.imports[0].span.start..m.imports[0].span.end],
             "'@angular/router'"

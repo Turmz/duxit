@@ -133,7 +133,10 @@ fn check(
     let files = project.files(paths, cwd)?;
     let mut outcome = project.check_files(&files, Some(phase))?;
     if fix {
-        let (fixes, changed) = project.apply_fixes(&outcome)?;
+        let (fixes, changed, stale) = project.apply_fixes(&outcome)?;
+        for rel in &stale {
+            eprintln!("duxit: note: {rel} changed during the check; not fixed (run again)");
+        }
         eprintln!(
             "duxit: fixed {} in {}.",
             plural(fixes, "problem"),
@@ -190,12 +193,6 @@ fn init(cwd: &Path) -> Result<u8, Error> {
     std::fs::create_dir_all(&rules).map_err(|e| Error::new(format!("{}: {e}", rules.display())))?;
     std::fs::write(&config, config::INIT_CONFIG)
         .map_err(|e| Error::new(format!("{}: {e}", config.display())))?;
-    // The index cache is local, like a build folder.
-    let ignore = cwd.join(".duxit/.gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, "cache/\n")
-            .map_err(|e| Error::new(format!("{}: {e}", ignore.display())))?;
-    }
     println!("Created {CONFIG_FILE} and {RULES_DIR}/.");
     Ok(0)
 }

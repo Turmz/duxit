@@ -86,7 +86,7 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
                 return None;
             }
             let rem = base
-                .filter(|_| px.in_declaration)
+                .filter(|_| px.convertible)
                 .and_then(|b| to_rem(&px.number, b));
             let message = match &rem {
                 Some(r) => format!("`{text}` uses px; use `{r}`"),
@@ -105,7 +105,8 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
 fn to_rem(number: &str, base: f64) -> Option<String> {
     let n: f64 = number.parse().ok()?;
     if n == 0.0 {
-        return Some("0".into());
+        // Not `0`: in `calc()` and custom properties a bare 0 is a number.
+        return Some("0rem".into());
     }
     let rem = n / base;
     let text = format!("{rem:.4}");
@@ -195,12 +196,16 @@ fn menu_keys(file: &FileCtx, index: &Index) -> Vec<Hit> {
             .iter()
             .filter_map(|el| {
                 let attr = el.attrs.iter().find_map(|a| {
-                    let v = a.value.as_deref()?.trim();
+                    let raw = a.value.as_deref()?.trim();
                     let name = a.name.to_ascii_lowercase();
-                    let hit = (name == "role" && MENU_ROLES.contains(&v))
-                        || ((name == "aria-haspopup" || name == "[attr.aria-haspopup]")
-                            && v.trim_matches('\'') == "menu");
-                    hit.then(|| format!("{}=\"{v}\"", a.name))
+                    // A bound value is an expression: `[attr.role]="'menu'"`.
+                    let bound = name.starts_with("[attr.");
+                    let v = if bound { raw.trim_matches(['\'', '"']) } else { raw };
+                    let plain = name.trim_start_matches("[attr.").trim_end_matches(']');
+                    // `aria-haspopup="true"` means a menu.
+                    let hit = (plain == "role" && MENU_ROLES.contains(&v))
+                        || (plain == "aria-haspopup" && matches!(v, "menu" | "true"));
+                    hit.then(|| format!("{}=\"{raw}\"", a.name))
                 })?;
                 Some(Hit::new(
                     p.pos(el.span.start),
@@ -351,7 +356,7 @@ fn custom_property_defined(file: &FileCtx, options: &Options, index: &Index) -> 
     }
     let own = index::Facts {
         defines: sheet.defines.iter().map(|d| d.name.clone()).collect(),
-        imports: sheet.imports.iter().map(|i| i.url.clone()).collect(),
+        imports: sheet.imports.iter().map(index::SassImport::from).collect(),
         ..Default::default()
     };
     let mut defined = index.defined_with_imports(&file.path, &own);
@@ -361,7 +366,7 @@ fn custom_property_defined(file: &FileCtx, options: &Options, index: &Index) -> 
         }
     }
     uses.into_iter()
-        .filter(|u| !index::is_defined(&defined, &u.name))
+        .filter(|u| !index::is_defined(&defined, &u.name, prefix))
         .map(|u| {
             Hit::new(
                 u.span.start,
@@ -381,7 +386,7 @@ mod tests {
         assert_eq!(to_rem("4", 16.0).as_deref(), Some("0.25rem"));
         assert_eq!(to_rem("-24", 16.0).as_deref(), Some("-1.5rem"));
         assert_eq!(to_rem("16", 16.0).as_deref(), Some("1rem"));
-        assert_eq!(to_rem("0", 16.0).as_deref(), Some("0"));
+        assert_eq!(to_rem("0", 16.0).as_deref(), Some("0rem"));
         assert_eq!(to_rem("1", 14.0), None);
         assert_eq!(to_rem("0.5", 16.0), None, "0.03125 needs 5 decimals");
     }

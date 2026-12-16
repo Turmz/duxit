@@ -79,6 +79,35 @@ impl CallPattern {
         if call.span.start != 0 || call.span.end != code.trim_end_matches(';').len() {
             return Err(bad());
         }
+        let open = rest.find('(').ok_or_else(bad)?;
+        // `console.log(*)` would match no call: only `*.log(*)` can.
+        if rest[..open].trim() != call.name {
+            return Err(format!(
+                "`{text}`: name a function (`log(...)`) or any method (`*.log(...)`), not an object"
+            ));
+        }
+        // oxc reads every non-string argument as "any": only `*` may mean that.
+        let inner = &rest[open + 1..rest.rfind(')').ok_or_else(bad)?];
+        let written: Vec<&str> = if inner.trim().is_empty() {
+            Vec::new()
+        } else {
+            split_top_level_commas(inner)
+                .into_iter()
+                .map(str::trim)
+                .collect()
+        };
+        if written.len() != call.args.len() {
+            return Err(bad());
+        }
+        if let Some((arg, _)) = written
+            .iter()
+            .zip(&call.args)
+            .find(|(w, v)| v.is_none() && **w != "*")
+        {
+            return Err(format!(
+                "`{text}`: argument `{arg}` must be a string literal or `*`"
+            ));
+        }
         Ok(Self {
             text: text.to_string(),
             name: call.name.clone(),
@@ -526,6 +555,11 @@ mod tests {
         assert!(import_matches("a/b", "a/b") && import_matches("a/b", "a/b/c"));
         assert!(!import_matches("a/b", "a/bc") && !import_matches("a/b", "a"));
         for bad in [
+            "ts.call: console.log(*)",
+            "ts.call: *.a.b(*)",
+            "ts.call: f(42)",
+            "ts.call: f(*, 0)",
+            "ts.call: f(x)",
             "ts.call: join",
             "ts.call: a(); b()",
             "ts.call: x.y.z(1",

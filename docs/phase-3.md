@@ -73,13 +73,21 @@ builtin: no-px                               # a Rust check, set up by the rule'
   that maps to `index.ts` resolves next to that file. `sass:` modules and URLs are skipped.
 - Custom properties: defined in the file, in every file it imports (directly or not), and in
   the rule's `sources`. A definition with an interpolation (`--op-space-#{$i}`) covers every
-  name with that prefix.
-- XLF: `<trans-unit id>` (XLIFF 1.2) and `<unit id>` (XLIFF 2).
+  name with that prefix, if the prefix is longer than the rule's `prefix`: `--op-#{$name}`
+  proves nothing, so the uses are still checked (and reported if no file defines them).
+- `@import` loads import-only files first (`_x.import.scss`), as Sass does; `@use` and
+  `@forward` never do. An exact tsconfig alias to a stylesheet (`"@theme": ["styles/tokens.scss"]`)
+  loads that file.
+- XLF: `<trans-unit id>` (XLIFF 1.2) and `<unit id>` (XLIFF 2). Comments and CDATA are skipped;
+  `id = "x"` with spaces counts.
+- Glob options (`files` of `i18n-id-exists`, `sources` of `custom-property-defined`) are
+  checked when the rule loads: a bad glob is an error (exit 2), not a silent pass.
 - Template ↔ component: for an `.html` file, the `.ts` files in the same folder whose
   `templateUrl` points at it.
 - Cache: `.duxit/cache/index.json` keeps each file's facts with its size and modification time.
-  A changed file is read again; entries of deleted files are dropped. `duxit init` writes
-  `.duxit/.gitignore` with `cache/`. Delete the folder at any time.
+  A changed file is read again; entries of deleted files are dropped. The folder holds its own
+  `.gitignore` (`*`), so git never shows it, also in projects made before Phase 3. Delete the
+  folder at any time.
 
 ## Fixes
 
@@ -87,11 +95,15 @@ builtin: no-px                               # a Rust check, set up by the rule'
 the files, checks again and reports what is left. Without `--fix`, each fixable problem shows
 `fix: replace with `1.5rem` (duxit check --fix)`, and JSON has a `fix` field. The px fix:
 
-- `24px` → `1.5rem` with `base` 16; `0px` → `0`.
+- `24px` → `1.5rem` with `base` 16; `0px` → `0rem` (a bare `0` is a number in `calc()` and
+  custom properties).
 - Only when the rem value is exact in at most 4 decimals (`7px` → `0.4375rem`; with base 14,
   `1px` is not fixed).
-- Only in declarations. In `@media (min-width: 768px)` rem ignores the root font size, so duxit
-  reports but does not fix it.
+- Only where rem means the same: not in `@media` queries or the `font-size` of `html` /
+  `:root` (rem is the browser's initial size there), not in Sass arithmetic (`$gap + 8px`;
+  `calc(100% - 8px)` is fine) and not in Sass or unknown functions (`math.div`, `rem(4px)`).
+  duxit still reports these.
+- `--fix` skips a file that changed after it was checked.
 
 ## Acceptance (PLAN.md §6, Phase 3)
 
@@ -159,6 +171,6 @@ Run this on your own machine, in your repo. Nothing from your repo goes into dux
   `ArrowUp`) in the template's component, and the component only in the same folder.
 - An import that does not resolve is skipped, so `known-op-token` may report a token that is
   defined in it. Add the folder to `scss.loadPaths`.
-- XLF ids are read by text, not by an XML parser.
+- XLF ids are read by a small scanner, not an XML parser (entities stay as written).
 - Only safe fixes exist; `fix: patch` output comes later.
 - The SCSS indented syntax (`.sass`) is not supported.

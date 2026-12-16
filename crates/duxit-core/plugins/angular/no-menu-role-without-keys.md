@@ -2,7 +2,8 @@
 id: duxit/no-menu-role-without-keys
 severity: warning
 ---
-`role="menu"`, `role="menuitem"` (and the other menu roles) and `aria-haspopup="menu"`
+`role="menu"`, `role="menuitem"` (and the other menu roles) and `aria-haspopup="menu"` (or
+`"true"`, which means the same; bound as `[attr.role]` too)
 promise the keyboard behavior of a menu: arrow keys move between items. Without key
 handling, screen reader users hear "menu" but cannot use it as one. Handle `keydown` in the
 template or the component, or use a plain list of buttons or links without menu roles.
@@ -16,6 +17,14 @@ builtin: menu-keys
 
 ```fail
 <ul role="menu"><li role="menuitem">Edit</li></ul>
+```
+
+```fail
+<button aria-haspopup="true">Open</button>
+```
+
+```fail
+<ul [attr.role]="'menu'"><li>Edit</li></ul>
 ```
 
 ```file fixture.component.ts

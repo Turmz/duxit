@@ -396,10 +396,6 @@ fn init_creates_a_valid_project_once() {
         stdout(&out),
         "No problems in 0 files. Mode advisory, phase ci.\n"
     );
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join(".duxit/.gitignore")).unwrap(),
-        "cache/\n"
-    );
     // `init` turns on the built-in plugin: its 8 rules pass their fixtures.
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
@@ -979,7 +975,7 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
             "-0.5rem",
             "0.3125rem",
             "-",
-            "0",
+            "0rem",
             "0.4375rem"
         ]
     );
@@ -995,7 +991,7 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
     assert_eq!(
         std::fs::read_to_string(dir.path().join("a.scss")).unwrap(),
         ".a { padding: 1.5rem 0.1875rem; margin: -0.5rem; border: 1px solid; gap: 0.3125rem; }\n\
-         @media (min-width: 768px) { .a { top: 0; } }\n"
+         @media (min-width: 768px) { .a { top: 0rem; } }\n"
     );
     // Only the files checked are fixed.
     assert_eq!(
@@ -1005,7 +1001,7 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
 }
 
 #[test]
-fn packs_load_and_unknown_packs_are_noted() {
+fn plugins_load_and_unknown_plugins_are_noted() {
     let dir = pack_project(
         &[("a.html", "<p *ngIf=\"x\">{{ xs.join(', ') }}</p>\n")],
         r#"{"plugins": ["@duxit/angular", "@acme/rules"]}"#,
@@ -1061,4 +1057,61 @@ fn scss_imports_resolve_through_load_paths_and_cache() {
     );
     let out = duxit(dir.path(), &["check"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}
+
+#[test]
+fn fix_keeps_css_math_and_sass_arithmetic_valid() {
+    let scss = ".a { width: calc(100% - 0px); margin: max(0px, 1vw); --gap: 0px; }\n\
+                .b { width: $gap + 8px; height: math.div(8px, 2); }\n\
+                html { font-size: 10px; }\n";
+    let dir = pack_project(
+        &[("a.scss", scss)],
+        r#"{"plugins": ["@duxit/angular"], "rules": {"duxit/no-px": {"base": 10}}}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--fix"]);
+    assert_eq!(stderr(&out), "duxit: fixed 3 problems in 1 file.\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.scss")).unwrap(),
+        ".a { width: calc(100% - 0rem); margin: max(0rem, 1vw); --gap: 0rem; }\n\
+         .b { width: $gap + 8px; height: math.div(8px, 2); }\n\
+         html { font-size: 10px; }\n"
+    );
+    // Not fixed, still reported.
+    let left: Vec<_> = problems(&json(&duxit(dir.path(), &["check", "--format", "json"])))
+        .into_iter()
+        .map(|p| (p.2, p.3))
+        .collect();
+    assert_eq!(left, [(2, 20), (2, 42), (3, 19)]);
+}
+
+#[test]
+fn overlapping_patterns_report_an_element_once() {
+    let rule = RULE.replace(
+        "template.element: input[type=checkbox], input[type=radio]",
+        "template.element: input\ntemplate.element: *[disabled]",
+    );
+    let dir = project(&[("a.html", "<input disabled>\n")]);
+    write(dir.path(), ".duxit/rules/no-native-checkbox.md", &rule);
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(
+        problems(&json(&out)),
+        [(ID.to_string(), "a.html".to_string(), 1, 1)]
+    );
+}
+
+#[test]
+fn bad_glob_options_are_errors() {
+    let dir = pack_project(
+        &[("a.html", "<h1 i18n=\"@@x\">x</h1>\n")],
+        r#"{"plugins": ["@duxit/angular"],
+            "rules": {"duxit/i18n-id-exists": {"files": ["locale/[en.xlf"]}}}"#,
+    );
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out)
+            .contains("rule `duxit/i18n-id-exists` option `files`: bad glob `locale/[en.xlf`"),
+        "{}",
+        stderr(&out)
+    );
 }
