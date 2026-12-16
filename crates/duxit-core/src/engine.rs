@@ -203,6 +203,8 @@ pub struct Project {
     pub notes: Vec<String>,
     /// Cross-file facts, cached in `.duxit/cache/`.
     pub index: Index,
+    /// `duxit.json` `ignore`: files never checked.
+    pub ignore: GlobSet,
 }
 
 /// The result of a check run.
@@ -369,6 +371,7 @@ impl Project {
         }
         Ok(Self {
             index: Index::new(&root, &config.scss.load_paths),
+            ignore: globs(&config.ignore, CONFIG_FILE)?,
             root,
             config,
             rules: active,
@@ -379,9 +382,10 @@ impl Project {
         })
     }
 
-    /// The files to check. With no `args`, every `.html` and `.ts` file under
-    /// the root (respecting `.gitignore`, skipping hidden folders). Each arg
-    /// is a file or folder, relative to `cwd`.
+    /// The files to check. With no `args`, every checkable file under the
+    /// root (respecting `.gitignore`, skipping hidden folders). Each arg is a
+    /// file or folder, relative to `cwd`. Files matching `duxit.json`
+    /// `ignore` are left out.
     pub fn files(&self, args: &[PathBuf], cwd: &Path) -> Result<Vec<PathBuf>> {
         let mut out = Vec::new();
         if args.is_empty() {
@@ -405,6 +409,7 @@ impl Project {
                 out.push(path);
             }
         }
+        out.retain(|p| !self.ignore.is_match(self.rel(p)));
         out.sort();
         out.dedup();
         Ok(out)

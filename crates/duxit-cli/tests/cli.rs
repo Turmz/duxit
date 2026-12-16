@@ -1144,3 +1144,30 @@ fn i18n_ids_are_checked_against_the_nearest_project_translations() {
         "`@@a.title` is missing in apps/a/src/locale/messages.da.xlf"
     );
 }
+
+#[test]
+fn top_level_ignore_skips_files_for_every_rule() {
+    let dir = project(&[
+        (
+            "apps/website/index.html",
+            "---\ntitle: x\n---\n<input type=\"checkbox\">\n",
+        ),
+        ("apps/app/a.html", "<input type=\"checkbox\">\n"),
+    ]);
+    write(
+        dir.path(),
+        "duxit.json",
+        r#"{"mode": "strict", "ignore": ["apps/website/**"]}"#,
+    );
+    for args in [
+        &["check", "--format", "json"][..],
+        &["check", "--format", "json", "apps"],
+    ] {
+        let out = duxit(dir.path(), args);
+        assert_eq!(
+            problems(&json(&out)),
+            [(ID.to_string(), "apps/app/a.html".to_string(), 1, 1)],
+            "{args:?}"
+        );
+    }
+}

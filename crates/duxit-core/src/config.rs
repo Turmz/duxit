@@ -16,6 +16,9 @@ pub struct Config {
     pub cap: u32,
     #[serde(default)]
     pub plugins: Vec<String>,
+    /// Globs of files no rule checks (like ESLint `ignores`).
+    #[serde(default)]
+    pub ignore: Vec<String>,
     #[serde(default)]
     pub scss: ScssSettings,
     #[serde(default)]

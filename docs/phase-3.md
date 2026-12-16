@@ -42,6 +42,9 @@ Opticaal rules, so they stay project rules until the plugin loader in Phase 5 (d
 The plugin is compiled into the binary until npm plugins load in Phase 5. `duxit init` adds it.
 Another plugin name gives a note and is skipped.
 
+Top-level `ignore` in `duxit.json`: globs of files that no rule checks, also when you name
+them on the command line. Rule `ignore` lists still add to it per rule.
+
 ## Rule format additions
 
 Check block targets (one per line):
@@ -169,7 +172,7 @@ files for the test and delete them at the end. Do not commit them.
 | `opticaal/no-native-checkbox` | 7 | ~5 | Close. The extra files are in plugins and `apps/website`. |
 | `duxit/i18n-id-exists` | 196 | none | duxit bug: each id was compared with every app's XLF files. Fixed: a template now uses the XLF files of its own project (the nearest folder above it with any). |
 | `opticaal/known-op-token` | 249 | none | Config: `sources` was still the corpus path, so no token was defined. |
-| `duxit/syntax-error` | 7 (all `apps/website`) | none | Not found yet. |
+| `duxit/syntax-error` | 7 (all `apps/website`) | none | Not Angular: the site's HTML has frontmatter and its CSS uses Tailwind. New top-level `"ignore": ["apps/website/**"]` in `duxit.json` skips it (decision 31). |
 
 ## Decisions I made (please confirm or change)
 

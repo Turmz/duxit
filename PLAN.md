@@ -75,6 +75,7 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 | 28 | Versioning | **Semver from `0.1.0`.** Rule-format version in the `$schema` URL (`duxit.dev/schema/v0.json`). | 0.x while the design still changes. |
 | 29 | Name availability | **`duxit` was free on npm and `duxit.dev` was free (owner checked, 15 December 2026).** The owner registers the domain and reserves the npm name. | Grab both before the repo gets attention. |
 | 30 | Name of rule packages | **`plugins`, not `packs`** (owner, 16 December 2026): `"plugins": ["@duxit/angular"]` in `duxit.json`. Loading a plugin also turns its rules on, as in oxlint. | ESLint and Stylelint users know the word. |
+| 31 | Skipping whole folders | **Top-level `ignore` in `duxit.json`** (owner, 16 December 2026): globs of files that no rule checks, like ESLint `ignores`. Per-rule `ignore` still adds to it. | A monorepo can hold non-Angular code (for example a static site). |
 
 ---
 

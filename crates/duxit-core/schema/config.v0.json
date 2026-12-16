@@ -22,6 +22,11 @@
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
     },
+    "ignore": {
+      "description": "Globs, relative to the project root, of files that no rule checks (for example a non-Angular site). Rule `ignore` lists add to this per rule.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "scss": {
       "description": "How SCSS imports resolve.",
       "type": "object",
