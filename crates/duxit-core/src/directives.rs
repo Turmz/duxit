@@ -7,7 +7,11 @@
 //! code applies to its own line. The reason is required.
 //!
 //! Comments are found by text, not by parsing: `/** ... */` counts, and so
-//! does `// duxit-ignore` inside a TypeScript string.
+//! does `// duxit-ignore` inside a TypeScript string. In HTML only
+//! `<!-- -->` is a comment; `//` and `/* */` there are text.
+//!
+//! shortcut: in `.ts` all three forms count everywhere, also `//` inside an
+//! inline template; split code and template regions if that misleads users.
 
 use crate::lines::LineIndex;
 
@@ -25,10 +29,11 @@ pub struct Directive {
     pub target_line: usize,
 }
 
-/// Find every `duxit-ignore` comment in `src`.
-pub fn parse(src: &str) -> Vec<Directive> {
+/// Find every `duxit-ignore` comment in `src`. `html`: only `<!-- -->`
+/// comments exist (an `.html` file); otherwise also `//` and `/* */`.
+pub fn parse(src: &str, html: bool) -> Vec<Directive> {
     let index = LineIndex::new(src);
-    let found = scan(src);
+    let found = scan(src, html);
     let mut out = Vec::new();
     for (start, end, body) in &found {
         let (start_line, _) = index.line_col(*start);
@@ -37,7 +42,7 @@ pub fn parse(src: &str) -> Vec<Directive> {
         let target_line = if trailing {
             start_line
         } else {
-            next_code_line(src, &index, *end)
+            next_code_line(src, &index, *end, html)
         };
         let (ids, reason) = match body.split_once(':') {
             Some((ids, reason)) => (ids, Some(reason.trim())),
@@ -60,45 +65,36 @@ pub fn parse(src: &str) -> Vec<Directive> {
 }
 
 /// The 1-based line of the first code after byte `from` (the end of a
-/// directive), skipping blank lines and comments. Past the last line when
-/// there is no code.
-fn next_code_line(src: &str, index: &LineIndex, from: usize) -> usize {
-    // Start of the line after the one `from` is on.
-    let mut pos = src[from..].find('\n').map_or(src.len(), |p| from + p + 1);
-    while pos < src.len() {
-        let line_end = src[pos..].find('\n').map_or(src.len(), |p| pos + p);
-        let line = &src[pos..line_end];
-        let text = line.trim_start();
-        let at = pos + (line.len() - text.len());
-        let close = if text.starts_with("<!--") {
-            Some("-->")
-        } else if text.starts_with("/*") {
-            Some("*/")
-        } else if text.starts_with("//") || text.trim().is_empty() {
+/// directive), skipping whitespace and comments, also several comments on
+/// one line. Code right after the directive on its own line counts. Past
+/// the last line when there is no code.
+fn next_code_line(src: &str, index: &LineIndex, from: usize, html: bool) -> usize {
+    let mut pos = from;
+    loop {
+        let rest = &src[pos..];
+        let text = rest.trim_start();
+        pos += rest.len() - text.len();
+        let skip = if text.is_empty() {
             None
+        } else if let Some(body) = text.strip_prefix("<!--") {
+            body.find("-->").map(|p| 4 + p + 3)
+        } else if let Some(body) = text.strip_prefix("/*").filter(|_| !html) {
+            body.find("*/").map(|p| 2 + p + 2)
+        } else if !html && text.starts_with("//") {
+            Some(text.find('\n').unwrap_or(text.len()))
         } else {
             return index.line_col(pos).0;
         };
-        if let Some(close) = close {
-            let Some(p) = src[at + 2..].find(close) else {
-                break; // unclosed comment: no code follows
-            };
-            let after = at + 2 + p + close.len();
-            let rest_end = src[after..].find('\n').map_or(src.len(), |p| after + p);
-            if !src[after..rest_end].trim().is_empty() {
-                return index.line_col(after).0; // code after the comment
-            }
-            pos = rest_end;
-        } else {
-            pos = line_end;
+        match skip {
+            Some(n) => pos += n,
+            None => break, // end of file or unclosed comment: no code follows
         }
-        pos += 1;
     }
     index.line_col(src.len()).0 + 1
 }
 
 /// `(comment start, comment end, body after the keyword)`.
-fn scan(src: &str) -> Vec<(usize, usize, String)> {
+fn scan(src: &str, html: bool) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     for (k, _) in src.match_indices(KEYWORD) {
         let after = k + KEYWORD.len();
@@ -108,14 +104,16 @@ fn scan(src: &str) -> Vec<(usize, usize, String)> {
             || rest
                 .chars()
                 .next()
-                .is_none_or(|c| c.is_whitespace() || c == ':' || c == ',');
+                .is_none_or(|c| c.is_whitespace() || c == ':');
         if !boundary {
-            continue; // `duxit-ignored`, `duxit-ignore-x`
+            continue; // `duxit-ignored`, `duxit-ignore-x`, `duxit-ignore,`
         }
         let line_start = src[..k].rfind('\n').map_or(0, |p| p + 1);
         let before = src[line_start..k].trim_end();
         let (opener, close) = if before.ends_with("<!--") {
             ("<!--", Some("-->"))
+        } else if html {
+            continue; // `//` and `/* */` are text in HTML
         } else if before.ends_with("/**") {
             ("/**", Some("*/"))
         } else if before.ends_with("/*") {
@@ -139,6 +137,10 @@ fn scan(src: &str) -> Vec<(usize, usize, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(src: &str) -> Vec<Directive> {
+        super::parse(src, false)
+    }
 
     fn summary(src: &str) -> Vec<(Vec<String>, Option<String>, usize)> {
         parse(src)
@@ -214,6 +216,34 @@ mod tests {
     fn unclosed_comment_has_no_target_code() {
         let d = &parse("// duxit-ignore a/b: x\n<!-- open\n<input>\n")[0];
         assert!(d.target_line > 3, "{}", d.target_line);
+    }
+
+    #[test]
+    fn code_after_a_leading_directive_is_its_target() {
+        let src = "<!-- duxit-ignore a/b: legacy --> <ui-checkbox></ui-checkbox>\n<input>\n";
+        assert_eq!(parse(src)[0].target_line, 1);
+    }
+
+    #[test]
+    fn several_comments_on_one_line_are_skipped() {
+        let src = "<!-- duxit-ignore a/b: x -->\n<!-- owner --> <!-- migration pending -->\n<input>\n\
+                   <!-- duxit-ignore a/b: y -->\n<!-- one --> <!-- two --> <b></b>\n";
+        let targets: Vec<usize> = parse(src).iter().map(|d| d.target_line).collect();
+        assert_eq!(targets, [3, 5]);
+    }
+
+    #[test]
+    fn html_has_only_html_comments() {
+        let src = "<!-- duxit-ignore a/b: x -->\n// not a comment\n<input>\n\
+                   <p>// duxit-ignore a/b: text</p>\n<p>/* duxit-ignore a/b: text */</p>\n";
+        let found = super::parse(src, true);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].target_line, 2);
+    }
+
+    #[test]
+    fn a_comma_is_not_a_keyword_boundary() {
+        assert!(parse("<!-- duxit-ignore, a/b: r -->\n<i></i>\n").is_empty());
     }
 
     #[test]

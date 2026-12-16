@@ -698,7 +698,11 @@ fn apply_directives(
 ) -> FileResult {
     let mut out = FileResult::default();
     let mut active: Vec<(usize, &str, &str)> = Vec::new();
-    let found = directives::parse(src);
+    // Only file types duxit parses have comment syntax we know.
+    let found = match rel.rsplit_once('.').map(|(_, e)| e) {
+        Some(ext) if EXTENSIONS.contains(&ext) => directives::parse(src, ext == "html"),
+        _ => Vec::new(),
+    };
     for d in &found {
         let text = &src[d.start..d.end];
         let mut invalid = |message: String| {

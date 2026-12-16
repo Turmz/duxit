@@ -124,10 +124,15 @@ exit 0. One entry:
      (one-line or multi-line, `duxit-ignore` or not) in between are skipped, so several can
      stack and an explaining comment can sit between.
    - After code on a line, it applies to that line.
-   - It works in `.html` files and in inline templates in `.ts` files.
+   - Several comments on one line are skipped too. Code right after the directive on its
+     own line is its target.
+   - It works in `.html` files and in inline templates in `.ts` files. In `.html` files only
+     `<!-- -->` is a comment. Other file types (`.md`, `.scss`) are not scanned, also when
+     named on the command line.
+   - The keyword must be followed by a space or `:`; `duxit-ignore,` is not a directive.
    - No reason, no rule id, or an unknown rule id gives `duxit/invalid-ignore` (error). With no
      reason, the comment does not apply. See `docs/rules.md`. Comments are checked in every
-     checked file, also where no rule applies.
+     checked `.html` and `.ts` file, also where no rule applies.
    - Comments are found by text, not parsed: `// duxit-ignore` inside a TypeScript string
      counts as a directive.
 

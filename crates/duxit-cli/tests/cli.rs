@@ -869,3 +869,41 @@ fn json_keeps_the_rule_severity_and_caps_suppressed() {
     assert_eq!(v["suppressed"].as_array().unwrap().len(), 1);
     assert_eq!(v["summary"]["suppressed"], 2);
 }
+
+#[test]
+fn explicit_non_template_files_are_not_scanned_for_ignores() {
+    let note = "<!-- duxit-ignore -->\n// duxit-ignore acme/typo\n";
+    let dir = project(&[("README.md", note), ("a.scss", note)]);
+    let out = duxit(dir.path(), &["check", "README.md", "a.scss"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}
+
+#[test]
+fn test_rules_rejects_built_in_ids() {
+    let dir = project(&[]);
+    write(
+        dir.path(),
+        ".duxit/rules/no-native-checkbox.md",
+        &RULE.replace(ID, "duxit/invalid-ignore"),
+    );
+    let out = duxit(dir.path(), &["test-rules"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("reserved for a built-in rule"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn leading_ignore_with_code_after_it_covers_only_its_line() {
+    let html = format!(
+        "<!-- duxit-ignore {ID}: legacy --> <input type=\"checkbox\">\n<input type=\"checkbox\">\n"
+    );
+    let dir = project(&[("a.html", &html)]);
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let v = json(&out);
+    assert_eq!(problems(&v), [(ID.into(), "a.html".into(), 2, 1)]);
+    assert_eq!(v["suppressed"][0]["line"], 1);
+}

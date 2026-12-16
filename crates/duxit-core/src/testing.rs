@@ -52,6 +52,14 @@ pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
             },
         });
     }
+    for t in &mut out {
+        if crate::builtin::get(&t.rule).is_some() {
+            t.failures.push(format!(
+                "rule id `{}` is reserved for a built-in rule",
+                t.rule
+            ));
+        }
+    }
     for i in 0..out.len() {
         let dups: Vec<String> = out
             .iter()
