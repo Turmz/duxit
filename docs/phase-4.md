@@ -1,0 +1,94 @@
+# Phase 4: agent integration
+
+Status: **built, waiting for review.** Branch `phase-4/agent-integration`. PLAN.md §6, Phase 4.
+
+## What is built
+
+| Command | What it does |
+|---|---|
+| `duxit init --agent claude` | Adds duxit's hooks to `.claude/settings.json` and keeps the settings that are there. Creates `duxit.json` first if it is missing. Running it again changes nothing. |
+| `duxit hook claude` | The one command every hook runs. It reads Claude Code's hook JSON on stdin and answers on stdout. |
+| `duxit check --changed` | Checks the files changed in git: commits not pushed yet, staged and unstaged changes, and untracked files. |
+| `duxit propose <file>` | Runs the fixtures of a rule file. Only if they pass, saves it as `.duxit/proposals/<id>.md`. |
+| `duxit accept [<id>]` | Moves a proposal into `.duxit/rules/`, over the rule with the same id. With no id, it lists the proposals. Only works at a terminal. |
+| `duxit explain <rule>` | Prints a rule's severity, text, options and source file. |
+
+### What the hooks do
+
+| Claude Code event | duxit does |
+|---|---|
+| After `Edit`, `Write`, `MultiEdit`, `NotebookEdit` (PostToolUse) | Checks the edited file in phase `edit`. Problems go to the agent as advice. Nothing blocks. |
+| `Stop` (the agent wants to finish) | `check --changed` in phase `done`. In strict mode, a new error keeps the agent working; the reason is the report. |
+| `Bash` with `git push` (PreToolUse) | `check --changed` in phase `push`. A blocking problem refuses the push. |
+| File edits to `duxit.json`, `.duxit/rules/**`, `.duxit/baseline.json` (PreToolUse) | Refused. The reason tells the agent to use `duxit propose`. |
+| `Bash` that runs `duxit accept`, `duxit baseline` or `duxit init`, or that writes those files (PreToolUse) | Refused. |
+
+If duxit itself fails in a hook (bad input, bad `duxit.json`), it exits 1. Claude Code
+shows "hook failed" and does not block the agent.
+
+## Try it with Claude Code (Ubuntu and macOS)
+
+1. Put duxit on your PATH. The hooks run `duxit` by name:
+   ```sh
+   cd ~/GitHub/duxit && git pull && git checkout phase-4/agent-integration
+   cargo install --path crates/duxit-cli
+   ```
+   `cargo install` puts it in `~/.cargo/bin`, which rustup adds to PATH on both systems.
+   Check with `duxit --version`.
+2. Make a demo repo (not your real one):
+   ```sh
+   mkdir -p ~/duxit-demo && cd ~/duxit-demo && git init
+   duxit init --agent claude
+   cp ~/GitHub/duxit/tests/corpus/.duxit/rules/no-native-checkbox.md .duxit/rules/
+   ```
+   In `duxit.json`, set `"mode": "strict"`. Commit it all.
+3. Start `claude` in `~/duxit-demo` and ask: "Add `src/settings.html` with a native
+   checkbox for 'Dark mode'."
+4. Expect:
+   - After the write, Claude gets duxit's advice and may fix it at once.
+   - If it does not, it cannot finish: the Stop hook sends it back with the report.
+   - Ask it to "turn the rule off": it cannot edit the rule; it can run `duxit propose`.
+     You see the proposal with `duxit accept`, and accept it with `duxit accept <id>`.
+5. Delete `~/duxit-demo` when you are done.
+
+## Acceptance (PLAN.md §6, Phase 4)
+
+`crates/duxit-cli/tests/agent.rs` runs the four steps against the real binary in a git demo
+repo, with the hook JSON Claude Code sends:
+
+1. An edit gives advice (`additionalContext`) and never blocks.
+2. `Stop` and `git push` are refused while a strict error remains in a changed file. A file
+   that was already committed is left out.
+3. Edits to the rule, `duxit.json` and baseline are refused, in file tools and in the shell.
+4. `duxit propose` saves a proposal and leaves the rule as it was; `duxit accept` refuses
+   without a terminal. After the fix, `Stop` and `git push` pass.
+
+Not yet checked with a real Claude Code session; step "Try it" above does that.
+
+## Decisions I made (please confirm or change)
+
+1. One hook command, `duxit hook claude`, for all events. It needs `duxit` on PATH until
+   the npm package exists (Phase 5).
+2. The Stop hook does not look at `stop_hook_active`, so the agent cannot finish while a
+   blocking problem remains. Claude Code itself ends the loop after 8 blocks in a row with
+   no tool call in between.
+3. "Changed" means: against the upstream branch if there is one, else against `HEAD`, plus
+   untracked files.
+4. Pre-push is a Claude Code hook on `git push`, not a git `pre-push` hook. A person's own
+   push is not checked; CI does that.
+5. A proposal for a built-in rule (`duxit/...`) is refused: those are set in `duxit.json`,
+   which only a person edits. A proposal is a whole rule file; there is no proposal for a
+   `duxit.json` change yet.
+6. `duxit accept` needs a terminal (agents run commands without one). `duxit baseline` has
+   no such check, so CI can run it; the hook refuses it for agents.
+
+## Known gaps
+
+- The shell check is a text match. It stops an agent that writes a protected file by
+  mistake, not one that hides the write (for example in a script). The `shortcut:` comment
+  in `agent.rs` says when to upgrade.
+- `.claude/settings.json` is not protected, so an agent could remove the hooks. Protecting
+  it would also block every other settings change by the agent.
+- `MultiEdit` and `NotebookEdit` input is read from `file_path` / `notebook_path`; the
+  hook docs do not list their fields, so only `Edit` and `Write` are tested.
+- After `duxit accept`, the new rule's checks are not run on the project; run `duxit check`.

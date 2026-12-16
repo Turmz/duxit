@@ -4,12 +4,16 @@
 //! tests), 2 = duxit error (bad config, rule file or baseline, bad
 //! arguments, unreadable folder).
 
+mod agent;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use duxit_core::baseline::{BASELINE_FILE, Baseline};
 use duxit_core::engine::{Project, find_root};
 use duxit_core::policy::Phase;
+use duxit_core::proposal::{self, PROPOSALS_DIR};
 use duxit_core::report::{self, plural};
 use duxit_core::{CONFIG_FILE, Error, RULES_DIR, config, testing};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -44,17 +48,52 @@ enum Command {
         /// check again and report what is left.
         #[arg(long)]
         fix: bool,
+        /// Also check the files changed in git: commits not pushed yet,
+        /// staged and unstaged changes, and untracked files.
+        #[arg(long)]
+        changed: bool,
     },
     /// Record every current problem in .duxit/baseline.json. In strict mode,
     /// recorded problems stay warnings; new ones block.
     Baseline,
-    /// Create duxit.json and .duxit/rules/ in the current folder.
-    Init,
+    /// Create duxit.json and .duxit/rules/ in the current folder. With
+    /// `--agent claude`, also add duxit's hooks to .claude/settings.json.
+    Init {
+        #[arg(long, value_enum)]
+        agent: Option<Agent>,
+    },
+    /// Run as an agent hook: read the hook's JSON on stdin, answer on stdout.
+    Hook {
+        #[arg(value_enum)]
+        agent: Agent,
+    },
+    /// Test a rule file and, if its fixtures pass, save it as a proposal in
+    /// .duxit/proposals/. Agents use this instead of editing rules.
+    Propose {
+        /// The rule file (Markdown with front matter, check and fixtures).
+        file: PathBuf,
+    },
+    /// Move a proposal into .duxit/rules/. For a person at a terminal.
+    Accept {
+        /// The proposal id (`duxit propose` prints it). Omit to list them.
+        id: Option<String>,
+    },
+    /// Print a rule's text, severity and options.
+    Explain {
+        /// The rule id, for example duxit/no-px.
+        rule: String,
+    },
     /// Run every rule's `fail` and `pass` fixtures.
     TestRules {
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Agent {
+    /// Claude Code.
+    Claude,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -95,9 +134,31 @@ fn main() -> ExitCode {
             phase,
             cap,
             fix,
-        } => check(&cwd, &paths, format, phase.into(), cap, fix),
+            changed,
+        } => check(&cwd, &paths, format, phase.into(), cap, fix, changed),
         Command::Baseline => baseline(&cwd),
-        Command::Init => init(&cwd),
+        Command::Init { agent } => init(&cwd, agent),
+        // A hook error must not block the agent: exit 1 is a non-blocking
+        // hook error in Claude Code; exit 2 would block.
+        Command::Hook {
+            agent: Agent::Claude,
+        } => {
+            return match agent::hook() {
+                Ok(out) => {
+                    if let Some(v) = out {
+                        println!("{v}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("duxit: {e}");
+                    ExitCode::from(1)
+                }
+            };
+        }
+        Command::Propose { file } => propose(&cwd, &file),
+        Command::Accept { id } => accept(&cwd, id.as_deref()),
+        Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
     };
     match result {
@@ -127,10 +188,19 @@ fn check(
     phase: Phase,
     cap: Option<usize>,
     fix: bool,
+    changed: bool,
 ) -> Result<u8, Error> {
     let mut project = load(cwd)?;
     project.load_baseline()?;
-    let files = project.files(paths, cwd)?;
+    let mut paths = paths.to_vec();
+    if changed {
+        paths.extend(agent::changed_files(&project.root)?);
+        if paths.is_empty() {
+            println!("No changed files to check.");
+            return Ok(0);
+        }
+    }
+    let files = project.files(&paths, cwd)?;
     let mut outcome = project.check_files(&files, Some(phase))?;
     if fix {
         let (fixes, changed, stale) = project.apply_fixes(&outcome)?;
@@ -182,8 +252,22 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
     Ok(0)
 }
 
-fn init(cwd: &Path) -> Result<u8, Error> {
+fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
     let config = cwd.join(CONFIG_FILE);
+    if let Some(Agent::Claude) = agent {
+        if !config.exists() {
+            init(cwd, None)?;
+        }
+        if agent::install_claude_hooks(cwd)? {
+            println!(
+                "Added duxit hooks to .claude/settings.json. They run `{}`, so duxit must be on your PATH.",
+                agent::HOOK_COMMAND
+            );
+        } else {
+            println!("The duxit hooks are in .claude/settings.json already.");
+        }
+        return Ok(0);
+    }
     if config.exists() {
         return Err(Error::new(format!("{} already exists", config.display())));
     }
@@ -238,4 +322,87 @@ fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
         }
     }
     Ok(if failed > 0 { 1 } else { 0 })
+}
+
+fn propose(cwd: &Path, file: &Path) -> Result<u8, Error> {
+    let root = find_root(cwd)?;
+    let path = cwd.join(file);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| Error::new(format!("{}: {e}", file.display())))?;
+    let (id, test) = proposal::propose(&root, &text, &file.display().to_string())?;
+    if !test.ok() {
+        println!("Not proposed: the fixtures of {} fail.", test.rule);
+        for f in &test.failures {
+            println!("  {f}");
+        }
+        return Ok(1);
+    }
+    println!(
+        "Proposed {} as {PROPOSALS_DIR}/{id}.md ({}, {}).",
+        test.rule,
+        plural(test.fail_fixtures, "fail fixture"),
+        plural(test.pass_fixtures, "pass fixture")
+    );
+    println!("Tell the person. They accept it with: duxit accept {id}");
+    Ok(0)
+}
+
+fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
+    let root = find_root(cwd)?;
+    let Some(id) = id else {
+        let ids = proposal::pending(&root)?;
+        if ids.is_empty() {
+            println!("No proposals in {PROPOSALS_DIR}/.");
+        }
+        for id in ids {
+            println!("{id}");
+        }
+        return Ok(0);
+    };
+    // Agents run commands without a terminal; the agent hook also refuses
+    // this command (decision 7).
+    if !std::io::stdin().is_terminal() {
+        return Err(Error::new(
+            "`duxit accept` must be run by a person at a terminal",
+        ));
+    }
+    let to = proposal::accept(&root, id)?;
+    let rel = to.strip_prefix(&root).unwrap_or(&to);
+    println!("Accepted {id} into {}.", rel.display());
+    Ok(0)
+}
+
+fn explain(cwd: &Path, id: &str) -> Result<u8, Error> {
+    let project = load(cwd)?;
+    if let Some(r) = project.rules.iter().find(|r| r.rule.id == id) {
+        println!("{}  ({})", r.rule.id, r.severity.as_str());
+        println!();
+        println!("{}", r.rule.prose.trim_end());
+        if !r.options.is_empty() {
+            println!();
+            println!(
+                "Options: {}",
+                serde_json::to_string(&r.options).expect("serializes")
+            );
+        }
+        if let Some(p) = &r.rule.path {
+            println!(
+                "Source: {}",
+                p.strip_prefix(&project.root).unwrap_or(p).display()
+            );
+        }
+        return Ok(0);
+    }
+    let rules = report::rule_info(&project);
+    match rules.get(id) {
+        Some(info) => {
+            println!("{id}");
+            println!();
+            println!("{}", info.why);
+            Ok(0)
+        }
+        None => Err(Error::new(format!(
+            "no rule `{id}` is loaded (it may be off in {CONFIG_FILE})"
+        ))),
+    }
 }

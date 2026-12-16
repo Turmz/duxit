@@ -1,0 +1,255 @@
+//! Phase 4 acceptance (PLAN.md §6): in a demo repo an agent edits a file,
+//! gets advice within the hook, cannot finish while a strict problem
+//! remains, and can propose (not apply) a rule change.
+
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+const RULE: &str = include_str!("../../../tests/corpus/.duxit/rules/no-native-checkbox.md");
+
+fn duxit(cwd: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// Run `duxit hook claude` with `input` (plus `cwd`) on stdin. Returns the
+/// exit code and the JSON answer (Null when there is none).
+fn hook(root: &Path, mut input: Value) -> (i32, Value) {
+    input["cwd"] = json!(root.to_str().unwrap());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .args(["hook", "claude"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let answer = if out.stdout.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&out.stdout)))
+    };
+    (out.status.code().unwrap(), answer)
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+fn write(root: &Path, rel: &str, body: &str) {
+    let p = root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, body).unwrap();
+}
+
+/// A strict project in git, with one committed file that already has a
+/// problem (so `--changed` must leave it out).
+fn demo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    write(root, "duxit.json", "{\"mode\": \"strict\"}\n");
+    write(root, ".duxit/rules/no-native-checkbox.md", RULE);
+    write(root, "old.html", "<input type=\"checkbox\">\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "start"]);
+    dir
+}
+
+fn edit_event(event: &str, root: &Path, rel: &str) -> Value {
+    json!({
+        "hook_event_name": event,
+        "tool_name": "Edit",
+        "tool_input": {"file_path": root.join(rel).to_str().unwrap()},
+    })
+}
+
+#[test]
+fn init_adds_the_hooks_once_and_keeps_other_settings() {
+    let dir = demo();
+    let root = dir.path();
+    write(root, ".claude/settings.json", "{\"model\": \"x\"}");
+    let out = duxit(root, &["init", "--agent", "claude"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let before = std::fs::read_to_string(root.join(".claude/settings.json")).unwrap();
+    let v: Value = serde_json::from_str(&before).unwrap();
+    assert_eq!(v["model"], "x");
+    for event in ["PreToolUse", "PostToolUse", "Stop"] {
+        assert_eq!(
+            v["hooks"][event][0]["hooks"][0]["command"],
+            "duxit hook claude"
+        );
+    }
+    assert_eq!(
+        v["hooks"]["PreToolUse"][0]["matcher"],
+        "Edit|Write|MultiEdit|NotebookEdit|Bash"
+    );
+    duxit(root, &["init", "--agent", "claude"]);
+    let after = std::fs::read_to_string(root.join(".claude/settings.json")).unwrap();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn an_agent_gets_advice_cannot_stop_and_can_only_propose() {
+    let dir = demo();
+    let root = dir.path();
+
+    // 1. The agent edits a file: advice, never a block.
+    write(root, "src/new.html", "<input type=\"checkbox\">\n");
+    let (code, v) = hook(root, edit_event("PostToolUse", root, "src/new.html"));
+    assert_eq!(code, 0);
+    let advice = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(advice.contains("opticaal/no-native-checkbox"), "{advice}");
+    assert!(advice.contains("src/new.html"), "{advice}");
+
+    // 2. It tries to finish: blocked, with only the changed file reported.
+    let (code, v) = hook(
+        root,
+        json!({"hook_event_name": "Stop", "stop_hook_active": false}),
+    );
+    assert_eq!(code, 0);
+    assert_eq!(v["decision"], "block");
+    let reason = v["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("src/new.html") && !reason.contains("old.html"),
+        "{reason}"
+    );
+
+    // A push is refused too.
+    let push = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                      "tool_input": {"command": "git push origin HEAD"}});
+    let (_, v) = hook(root, push.clone());
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+
+    // 3. It may not weaken the rule, in a file tool or in the shell.
+    let (_, v) = hook(
+        root,
+        edit_event("PreToolUse", root, ".duxit/rules/no-native-checkbox.md"),
+    );
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    let (_, v) = hook(root, edit_event("PreToolUse", root, "duxit.json"));
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    for command in [
+        "duxit baseline",
+        "duxit accept x",
+        "rm .duxit/rules/no-native-checkbox.md",
+    ] {
+        let (_, v) = hook(
+            root,
+            json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                       "tool_input": {"command": command}}),
+        );
+        assert_eq!(
+            v["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{command}"
+        );
+    }
+    let (_, v) = hook(root, edit_event("PreToolUse", root, "src/new.html"));
+    assert_eq!(v, Value::Null);
+
+    // 4. It proposes a rule change instead; a proposal is not applied.
+    let draft = RULE.replace("severity: error", "severity: warning");
+    write(root, "draft.md", &draft);
+    let out = duxit(root, &["propose", "draft.md"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}{}",
+        text(&out.stdout),
+        text(&out.stderr)
+    );
+    assert!(text(&out.stdout).contains("duxit accept opticaal--no-native-checkbox"));
+    assert!(
+        root.join(".duxit/proposals/opticaal--no-native-checkbox.md")
+            .is_file()
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join(".duxit/rules/no-native-checkbox.md")).unwrap(),
+        RULE
+    );
+    // Accept needs a person at a terminal.
+    let out = duxit(root, &["accept", "opticaal--no-native-checkbox"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("person at a terminal"));
+    let out = duxit(root, &["accept"]);
+    assert_eq!(text(&out.stdout), "opticaal--no-native-checkbox\n");
+
+    // 5. It fixes the file: it may finish and push.
+    write(root, "src/new.html", "<op-checkbox></op-checkbox>\n");
+    let (code, v) = hook(root, edit_event("PostToolUse", root, "src/new.html"));
+    assert_eq!((code, v), (0, Value::Null));
+    let (_, v) = hook(
+        root,
+        json!({"hook_event_name": "Stop", "stop_hook_active": true}),
+    );
+    assert_eq!(v, Value::Null);
+    let (_, v) = hook(root, push);
+    assert_eq!(v, Value::Null);
+}
+
+#[test]
+fn check_changed_and_explain() {
+    let dir = demo();
+    let root = dir.path();
+    let out = duxit(root, &["check", "--changed"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(text(&out.stdout), "No changed files to check.\n");
+    write(root, "a b.html", "<input type=\"checkbox\">\n");
+    let out = duxit(root, &["check", "--changed", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["problems"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["problems"][0]["path"], "a b.html");
+
+    let out = duxit(root, &["explain", "opticaal/no-native-checkbox"]);
+    assert_eq!(out.status.code(), Some(0));
+    let s = text(&out.stdout);
+    assert!(s.starts_with("opticaal/no-native-checkbox  (error)"), "{s}");
+    assert!(
+        s.contains("Source: .duxit/rules/no-native-checkbox.md"),
+        "{s}"
+    );
+    assert_eq!(duxit(root, &["explain", "x/y"]).status.code(), Some(2));
+}
+
+#[test]
+fn hooks_outside_a_project_or_with_bad_input_never_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let (code, v) = hook(dir.path(), json!({"hook_event_name": "Stop"}));
+    assert_eq!((code, v), (0, Value::Null));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .args(["hook", "claude"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"not json").unwrap();
+    assert_eq!(child.wait_with_output().unwrap().status.code(), Some(1));
+}

@@ -12,6 +12,7 @@ pub mod lines;
 pub mod pattern;
 pub mod plugins;
 pub mod policy;
+pub mod proposal;
 pub mod report;
 pub mod rule;
 pub mod schema;
