@@ -24,7 +24,13 @@
 //!
 //! The front matter is YAML, checked against `schema/rule.v0.json`. A
 //! fixture block may name its language after the kind: ` ```fail ts ` is a
-//! `.ts` file whose inline templates are checked. The default is `html`.
+//! `.ts` file whose inline templates are checked; `scss` and `css` too. The
+//! default is `html`. The fixture is checked as `fixture.<lang>` at the
+//! root of a temporary project.
+//!
+//! A ` ```file <path> ` block adds a file to that project, for the fixtures
+//! after it: an XLF file, a token stylesheet, a component, or `duxit.json`
+//! to set the rule's options.
 
 use crate::pattern::Check;
 use crate::schema::Schema;
@@ -84,9 +90,11 @@ pub enum Fix {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fixture {
     pub expect: Expect,
-    /// `html` or `ts`.
+    /// `html`, `ts`, `scss` or `css`.
     pub lang: String,
     pub code: String,
+    /// `(path, text)` of the ` ```file ` blocks before this fixture.
+    pub files: Vec<(String, String)>,
     /// 1-based line of the opening fence in the rule file.
     pub line: usize,
 }
@@ -152,6 +160,7 @@ impl Rule {
 
         let mut check = None;
         let mut fixtures = Vec::new();
+        let mut files: Vec<(String, String)> = Vec::new();
         let mut prose = String::new();
         let mut last = 0;
         let index = crate::lines::LineIndex::new(body);
@@ -162,7 +171,7 @@ impl Rule {
             };
             let mut words = info.split_whitespace();
             let kind = words.next().unwrap_or("");
-            if !matches!(kind, "check" | "fail" | "pass") {
+            if !matches!(kind, "check" | "fail" | "pass" | "file") {
                 continue;
             }
             let lang = words.next().map(str::to_string);
@@ -182,6 +191,22 @@ impl Rule {
             last = end;
             let line = body_line + index.line_col(range.start).0 - 1;
             match kind {
+                "file" => {
+                    let path = lang.unwrap_or_default();
+                    let safe = !path.is_empty()
+                        && !path.starts_with('/')
+                        && !path.contains('\\')
+                        && path
+                            .split('/')
+                            .all(|c| !c.is_empty() && c != "." && c != "..");
+                    if !safe {
+                        return Err(err(format!(
+                            "line {line}: a ```file block needs a relative path without `..` (```file src/x.xlf)"
+                        )));
+                    }
+                    files.retain(|(p, _)| p != &path);
+                    files.push((path, code));
+                }
                 "check" => {
                     if check.is_some() {
                         return Err(err(format!("line {line}: more than one ```check block")));
@@ -191,9 +216,9 @@ impl Rule {
                 }
                 _ => {
                     let lang = lang.unwrap_or_else(|| "html".into());
-                    if !matches!(lang.as_str(), "html" | "ts") {
+                    if !matches!(lang.as_str(), "html" | "ts" | "scss" | "css") {
                         return Err(err(format!(
-                            "line {line}: fixture language `{lang}` is not supported (html, ts)"
+                            "line {line}: fixture language `{lang}` is not supported (html, ts, scss, css)"
                         )));
                     }
                     fixtures.push(Fixture {
@@ -204,6 +229,7 @@ impl Rule {
                         },
                         lang,
                         code,
+                        files: files.clone(),
                         line,
                     });
                 }
@@ -337,6 +363,22 @@ mod tests {
     }
 
     #[test]
+    fn file_blocks_belong_to_the_fixtures_after_them() {
+        let text = RULE.replace(
+            "```pass ts\n",
+            "```file src/a.xlf\nA\n```\n\n```file src/a.xlf\nB\n```\n\n```pass scss\n",
+        );
+        let r = Rule::parse(&text, "r.md").unwrap();
+        assert!(r.fixtures[0].files.is_empty());
+        assert_eq!(
+            r.fixtures[1].files,
+            [("src/a.xlf".to_string(), "B\n".to_string())]
+        );
+        assert_eq!(r.fixtures[1].lang, "scss");
+        assert!(!r.prose.contains("```"), "{}", r.prose);
+    }
+
+    #[test]
     fn reports_rule_errors() {
         let no_check = RULE.replace(
             "```check\ntemplate.element: input[type=checkbox]\n```\n",
@@ -352,8 +394,12 @@ mod tests {
             ("---\nseverity: error\n---\n", "id"),
             (no_check.as_str(), "no ```check block"),
             (
-                &RULE.replace("```fail\n", "```fail scss\n"),
-                "fixture language `scss`",
+                &RULE.replace("```fail\n", "```fail less\n"),
+                "fixture language `less`",
+            ),
+            (
+                &RULE.replace("```fail\n", "```file ../x\n"),
+                "relative path",
             ),
             (&RULE.replace("input[type=checkbox]", "input["), "line 8"),
         ] {

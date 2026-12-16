@@ -1,11 +1,25 @@
 //! The pattern engine (v1): the `check` block of a rule.
 //!
-//! A check block has one line per pattern: `<target>: <selectors>`. Phase 1
-//! has one target:
+//! A check block has one line per pattern: `<target>: <pattern>`.
 //!
 //! ```text
 //! template.element: input[type=checkbox], input[type=radio]
+//! ts.import: @angular/animations, @angular/router
+//! ts.call: *.join(", ")
+//! builtin: no-px
 //! ```
+//!
+//! - `template.element`: elements in `.html` files and inline templates.
+//! - `ts.import`: module specifiers of `import`, `export ... from` and
+//!   `import()` in `.ts` files. A specifier matches itself and its subpaths
+//!   (`@angular/router` matches `@angular/router/testing`).
+//! - `ts.call`: one call per line: `name(args)` or `*.name(args)` (a method
+//!   call on anything). Each argument is a string literal that must match
+//!   the call's argument at that place, or `*` for any argument; more
+//!   arguments in the call are allowed. It checks `.ts` code and the
+//!   expressions in templates (`{{ }}`, bindings, block conditions).
+//! - `builtin`: a check written in Rust (see [`crate::checks`]), for rules
+//!   that are not a pattern. It reads the rule's options.
 //!
 //! Selectors are a small subset of CSS: an element name or `*`, then zero
 //! or more attribute tests: `[name]`, `[name=value]`, `[name="value"]`, and
@@ -28,6 +42,117 @@ pub struct Check {
 pub enum Pattern {
     /// `template.element: <selectors>`
     TemplateElement(Vec<Selector>),
+    /// `ts.import: <specifier>, ...`
+    Import(Vec<String>),
+    /// `ts.call: <call>`
+    Call(CallPattern),
+    /// `builtin: <name>`
+    Builtin(String),
+}
+
+/// `ts.call: *.join(", ")`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallPattern {
+    /// As written, for messages.
+    pub text: String,
+    pub name: String,
+    pub member: bool,
+    /// `None`: any argument.
+    pub args: Vec<Option<String>>,
+}
+
+impl CallPattern {
+    fn parse(text: &str) -> std::result::Result<Self, String> {
+        let text = text.trim();
+        let (member, rest) = match text.strip_prefix("*.") {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
+        // `*` arguments become an identifier, so oxc reads them as "not a string".
+        let code = format!("{}{}", if member { "_." } else { "" }, any_args(rest));
+        let module = duxit_parsers::typescript::module(&code);
+        let bad = || format!("expected `name(args)` or `*.name(args)`, found `{text}`");
+        if module.syntax_error.is_some() || module.calls.len() != 1 {
+            return Err(bad());
+        }
+        let call = &module.calls[0];
+        if call.span.start != 0 || call.span.end != code.trim_end_matches(';').len() {
+            return Err(bad());
+        }
+        let open = rest.find('(').ok_or_else(bad)?;
+        // `console.log(*)` would match no call: only `*.log(*)` can.
+        if rest[..open].trim() != call.name {
+            return Err(format!(
+                "`{text}`: name a function (`log(...)`) or any method (`*.log(...)`), not an object"
+            ));
+        }
+        // oxc reads every non-string argument as "any": only `*` may mean that.
+        let inner = &rest[open + 1..rest.rfind(')').ok_or_else(bad)?];
+        let written: Vec<&str> = if inner.trim().is_empty() {
+            Vec::new()
+        } else {
+            split_top_level_commas(inner)
+                .into_iter()
+                .map(str::trim)
+                .collect()
+        };
+        if written.len() != call.args.len() {
+            return Err(bad());
+        }
+        if let Some((arg, _)) = written
+            .iter()
+            .zip(&call.args)
+            .find(|(w, v)| v.is_none() && **w != "*")
+        {
+            return Err(format!(
+                "`{text}`: argument `{arg}` must be a string literal or `*`"
+            ));
+        }
+        Ok(Self {
+            text: text.to_string(),
+            name: call.name.clone(),
+            member,
+            args: call.args.clone(),
+        })
+    }
+
+    pub fn matches(&self, call: &duxit_parsers::typescript::Call) -> bool {
+        call.name == self.name
+            && call.member == self.member
+            && call.args.len() >= self.args.len()
+            && self
+                .args
+                .iter()
+                .zip(&call.args)
+                .all(|(want, got)| want.is_none() || want == got)
+    }
+}
+
+/// `*` outside string literals → `_`, so oxc reads "any argument" as a
+/// name, not a string.
+fn any_args(code: &str) -> String {
+    let mut quote = None;
+    code.chars()
+        .map(|c| match (quote, c) {
+            (None, '"' | '\'' | '`') => {
+                quote = Some(c);
+                c
+            }
+            (Some(q), c) if c == q => {
+                quote = None;
+                c
+            }
+            (None, '*') => '_',
+            _ => c,
+        })
+        .collect()
+}
+
+/// A specifier matches itself and its subpaths.
+pub fn import_matches(spec: &str, source: &str) -> bool {
+    source
+        .strip_prefix(spec)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// One selector of a comma list.
@@ -48,7 +173,7 @@ pub struct AttrTest {
 }
 
 /// Targets the engine knows, for error messages.
-pub const TARGETS: &[&str] = &["template.element"];
+pub const TARGETS: &[&str] = &["template.element", "ts.import", "ts.call", "builtin"];
 
 impl Check {
     /// Parse a check block. Blank lines and lines starting with `#` are
@@ -69,6 +194,27 @@ impl Check {
             match target.trim() {
                 "template.element" => {
                     patterns.push(Pattern::TemplateElement(parse_selectors(rest).map_err(at)?));
+                }
+                "ts.import" => {
+                    let specs: Vec<String> = rest
+                        .split(',')
+                        .map(|s| s.trim().trim_matches(['"', '\'']).to_string())
+                        .collect();
+                    if specs.iter().any(String::is_empty) {
+                        return Err(at(format!("empty module specifier in `{}`", rest.trim())));
+                    }
+                    patterns.push(Pattern::Import(specs));
+                }
+                "ts.call" => patterns.push(Pattern::Call(CallPattern::parse(rest).map_err(at)?)),
+                "builtin" => {
+                    let name = rest.trim();
+                    if !crate::checks::NAMES.contains(&name) {
+                        return Err(at(format!(
+                            "unknown builtin `{name}` (known: {})",
+                            crate::checks::NAMES.join(", ")
+                        )));
+                    }
+                    patterns.push(Pattern::Builtin(name.to_string()));
                 }
                 other => {
                     return Err(at(format!(
@@ -309,7 +455,9 @@ mod tests {
 
     fn matching(check: &str, html: &str) -> Vec<String> {
         let check = Check::parse(check).unwrap();
-        let Pattern::TemplateElement(sels) = &check.patterns[0];
+        let Pattern::TemplateElement(sels) = &check.patterns[0] else {
+            panic!()
+        };
         template::parse(html)
             .elements
             .iter()
@@ -372,11 +520,62 @@ mod tests {
     }
 
     #[test]
+    fn calls_and_imports() {
+        let Check { patterns } =
+            Check::parse("ts.call: *.join(\", \")\nts.call: f(*, 'b')\nts.import: a/b, 'c'")
+                .unwrap();
+        let Pattern::Call(join) = &patterns[0] else {
+            panic!()
+        };
+        assert_eq!((join.name.as_str(), join.member), ("join", true));
+        assert_eq!(join.args, [Some(", ".to_string())]);
+        let Pattern::Call(f) = &patterns[1] else {
+            panic!()
+        };
+        assert_eq!((f.name.as_str(), f.member), ("f", false));
+        assert_eq!(f.args, [None, Some("b".to_string())]);
+        let star_check = Check::parse("ts.call: f(\"*\")").unwrap();
+        let Pattern::Call(star) = &star_check.patterns[0] else {
+            panic!()
+        };
+        assert_eq!(star.args, [Some("*".to_string())]);
+        assert_eq!(patterns[2], Pattern::Import(vec!["a/b".into(), "c".into()]));
+        let m = duxit_parsers::typescript::module(
+            "x.join(', ', 1); join(', '); f(1, 'b', 2); f(1, 'c');",
+        );
+        let hits: Vec<_> = m
+            .calls
+            .iter()
+            .map(|c| (join.matches(c), f.matches(c)))
+            .collect();
+        assert_eq!(
+            hits,
+            [(true, false), (false, false), (false, true), (false, false)]
+        );
+        assert!(import_matches("a/b", "a/b") && import_matches("a/b", "a/b/c"));
+        assert!(!import_matches("a/b", "a/bc") && !import_matches("a/b", "a"));
+        for bad in [
+            "ts.call: console.log(*)",
+            "ts.call: *.a.b(*)",
+            "ts.call: f(42)",
+            "ts.call: f(*, 0)",
+            "ts.call: f(x)",
+            "ts.call: join",
+            "ts.call: a(); b()",
+            "ts.call: x.y.z(1",
+            "ts.import: a,,b",
+            "builtin: nope",
+        ] {
+            assert!(Check::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn rejects_bad_checks() {
         for (check, want) in [
             ("", "no pattern"),
             ("template.element input", "expected `<target>: <pattern>`"),
-            ("ts.call: foo", "unknown target `ts.call`"),
+            ("css.rule: foo", "unknown target `css.rule`"),
             ("template.element: input[", "missing attribute name"),
             ("template.element: input[type=]", "missing value"),
             ("template.element: input[type", "expected `]`"),

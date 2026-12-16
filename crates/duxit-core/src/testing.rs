@@ -1,11 +1,11 @@
 //! `duxit test-rules`: run each rule's `fail` and `pass` fixtures.
 
 use crate::builtin::SYNTAX_ERROR_RULE;
-use crate::engine::{ActiveRule, check_source};
+use crate::config::Config;
+use crate::engine::{Project, check_source};
 use crate::rule::{self, Expect, Rule, Severity};
-use crate::{RULES_DIR, Result};
+use crate::{CONFIG_FILE, Error, RULES_DIR, Result};
 use serde::Serialize;
-use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The result for one rule file.
@@ -31,6 +31,18 @@ impl RuleTest {
 /// rule id both fail, because `duxit check` refuses to load them.
 pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
     let mut out: Vec<RuleTest> = Vec::new();
+    // Rules of the built-in plugins the project turns on.
+    let config_path = root.join(CONFIG_FILE);
+    if config_path.is_file() {
+        for rule in crate::plugins::rules(&Config::load(&config_path)?.plugins)? {
+            let path = rule
+                .path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            out.push(test_rule(rule, path));
+        }
+    }
     for (path, loaded) in rule::load_dir(&root.join(RULES_DIR))? {
         let rel = path
             .strip_prefix(root)
@@ -79,8 +91,9 @@ pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
     Ok(out)
 }
 
-/// Run one rule's fixtures. Globs are not applied: a fixture is always in
-/// scope.
+/// Run one rule's fixtures. Each runs in a new temporary project that has
+/// the fixture's ` ```file ` blocks. Globs are not applied: a fixture is
+/// always in scope.
 pub fn test_rule(rule: Rule, path: String) -> RuleTest {
     let mut t = RuleTest {
         rule: rule.id.clone(),
@@ -89,22 +102,24 @@ pub fn test_rule(rule: Rule, path: String) -> RuleTest {
         pass_fixtures: 0,
         failures: Vec::new(),
     };
-    let severity = rule.severity;
-    let active = match ActiveRule::new(rule, severity, &[]) {
-        Ok(a) => a,
-        Err(e) => {
-            t.failures.push(e.0);
-            return t;
-        }
-    };
-    for f in &active.rule.fixtures {
-        let file = format!("fixture.{}", f.lang);
-        let known = BTreeSet::from([active.rule.id.clone(), SYNTAX_ERROR_RULE.to_string()]);
-        let problems =
-            check_source(&[&active], &known, &file, &f.code, Some(Severity::Warning)).problems;
+    for f in &rule.fixtures {
         let kind = match f.expect {
-            Expect::Fail => "fail",
-            Expect::Pass => "pass",
+            Expect::Fail => {
+                t.fail_fixtures += 1;
+                "fail"
+            }
+            Expect::Pass => {
+                t.pass_fixtures += 1;
+                "pass"
+            }
+        };
+        let problems = match run_fixture(&rule, &f.files, &f.lang, &f.code) {
+            Ok(p) => p,
+            Err(e) => {
+                t.failures
+                    .push(format!("line {}: `{kind}` fixture: {e}", f.line));
+                continue;
+            }
         };
         if let Some(p) = problems.iter().find(|p| p.rule == SYNTAX_ERROR_RULE) {
             t.failures.push(format!(
@@ -113,30 +128,21 @@ pub fn test_rule(rule: Rule, path: String) -> RuleTest {
             ));
             continue;
         }
-        let hits = problems.iter().filter(|p| p.rule == active.rule.id).count();
+        let hits: Vec<String> = problems
+            .iter()
+            .filter(|p| p.rule == rule.id)
+            .map(|p| format!("{}:{}", p.line, p.column))
+            .collect();
         match f.expect {
-            Expect::Fail => {
-                t.fail_fixtures += 1;
-                if hits == 0 {
-                    t.failures
-                        .push(format!("line {}: `fail` fixture was not flagged", f.line));
-                }
-            }
-            Expect::Pass => {
-                t.pass_fixtures += 1;
-                if hits > 0 {
-                    let at: Vec<String> = problems
-                        .iter()
-                        .filter(|p| p.rule == active.rule.id)
-                        .map(|p| format!("{}:{}", p.line, p.column))
-                        .collect();
-                    t.failures.push(format!(
-                        "line {}: `pass` fixture was flagged at {}",
-                        f.line,
-                        at.join(", ")
-                    ));
-                }
-            }
+            Expect::Fail if hits.is_empty() => t
+                .failures
+                .push(format!("line {}: `fail` fixture was not flagged", f.line)),
+            Expect::Pass if !hits.is_empty() => t.failures.push(format!(
+                "line {}: `pass` fixture was flagged at {}",
+                f.line,
+                hits.join(", ")
+            )),
+            _ => {}
         }
     }
     if t.fail_fixtures == 0 {
@@ -146,6 +152,44 @@ pub fn test_rule(rule: Rule, path: String) -> RuleTest {
         t.failures.push("needs at least one ```pass fixture".into());
     }
     t
+}
+
+/// Check one fixture in a temporary project with `files`, as `fixture.<lang>`.
+fn run_fixture(
+    rule: &Rule,
+    files: &[(String, String)],
+    lang: &str,
+    code: &str,
+) -> Result<Vec<crate::engine::Problem>> {
+    let dir = tempfile::tempdir().map_err(|e| Error::new(format!("temporary folder: {e}")))?;
+    let root = dir.path();
+    let mut config = Config::default();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| Error::new(format!("{rel}: {e}")))?;
+        }
+        std::fs::write(&path, text).map_err(|e| Error::new(format!("{rel}: {e}")))?;
+        if rel == CONFIG_FILE {
+            config = Config::parse(text, CONFIG_FILE)?;
+        }
+    }
+    let project = Project::new(root.to_path_buf(), config, vec![rule.clone()])?;
+    let Some(active) = project.rules.first() else {
+        return Err(Error::new(
+            "the rule is turned off in the fixture's duxit.json",
+        ));
+    };
+    let rel = format!("fixture.{lang}");
+    let result = check_source(
+        &[active],
+        &project.known,
+        &project.index,
+        &rel,
+        code,
+        Some(Severity::Warning),
+    );
+    Ok(result.problems)
 }
 
 #[cfg(test)]

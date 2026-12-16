@@ -8,7 +8,7 @@
   "required": ["id", "severity"],
   "properties": {
     "id": {
-      "description": "duxit/<name> for core rules, <scope>/<name> for pack and project rules.",
+      "description": "duxit/<name> for core rules, <scope>/<name> for plugin and project rules.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$"
     },

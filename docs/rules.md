@@ -1,11 +1,18 @@
 # Built-in rules
 
-duxit reports these itself. Project and pack rules live in rule files (`.duxit/rules/*.md`).
+duxit reports these itself. Project rules live in rule files (`.duxit/rules/*.md`).
+
+The built-in plugin `@duxit/angular` (turn it on with `"plugins": ["@duxit/angular"]` in
+`duxit.json`) has eight rules. Their prose, options and fixtures are in
+[`crates/duxit-core/plugins/angular/`](../crates/duxit-core/plugins/angular/):
+`duxit/no-px`, `duxit/no-legacy-control-flow`, `duxit/no-join-comma`,
+`duxit/i18n-id-exists`, `duxit/no-menu-role-without-keys`, `duxit/hover-needs-fallback`,
+`duxit/reduced-motion` and `duxit/no-restricted-import`. See `docs/phase-3.md`.
 
 ## duxit/syntax-error
 
 A file has a syntax error, or it is not valid UTF-8. duxit could not fully parse it, so rules
-may miss problems in it. One problem per template (or per `.ts` file).
+may miss problems in it. One problem per template, `.ts` file or stylesheet.
 
 Default severity: `warning`. Change it, or skip paths, in `duxit.json`:
 

@@ -1,7 +1,10 @@
-//! SCSS, via Biome's CSS parser in SCSS mode. Rules arrive in Phase 3.
+//! SCSS, via Biome's CSS parser in SCSS mode, and the facts duxit's rules
+//! read from it ([`Stylesheet`]).
 
+use crate::{Span, SyntaxError};
 pub use biome_css_parser::CssParse;
 pub use biome_css_syntax as syntax;
+use biome_css_syntax::{CssSyntaxKind as K, CssSyntaxNode};
 
 pub fn parse(src: &str) -> CssParse {
     biome_css_parser::parse_css(
@@ -11,11 +14,385 @@ pub fn parse(src: &str) -> CssParse {
     )
 }
 
+/// What duxit's rules need from one stylesheet. Spans are byte ranges in
+/// the source.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Stylesheet {
+    /// `@use`, `@forward` and `@import` targets, as written.
+    pub imports: Vec<Import>,
+    /// Dimensions with the unit `px` (`4px`, `-2px`).
+    pub px: Vec<Px>,
+    /// Custom properties defined here (`--op-x: ...`). A name may hold an
+    /// interpolation (`--op-space-#{$i}`).
+    pub defines: Vec<Named>,
+    /// Custom properties read with `var(--x)`.
+    pub uses: Vec<Named>,
+    /// Style rules whose selector has `:hover`.
+    pub hover_rules: Vec<HoverRule>,
+    /// `transition*` and `animation*` declarations.
+    pub motion: Vec<Named>,
+    /// The file has `@media (hover: none)`.
+    pub media_hover_none: bool,
+    /// The file has a `@media (prefers-reduced-motion ...)` query.
+    pub media_reduced_motion: bool,
+    pub errors: Vec<SyntaxError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Import {
+    /// `use`, `forward` or `import`.
+    pub kind: &'static str,
+    pub url: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Px {
+    pub span: Span,
+    /// The number before `px`, as written (`-2`, `0.5`).
+    pub number: String,
+    /// Replacing it with a `rem` value keeps the CSS valid and the meaning
+    /// the same (see [`convertible`]).
+    pub convertible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoverRule {
+    /// The selector.
+    pub span: Span,
+    /// Properties declared directly in the rule's block.
+    pub properties: Vec<String>,
+}
+
+fn span(n: &CssSyntaxNode) -> Span {
+    let r = n.text_trimmed_range();
+    Span::new(r.start().into(), r.end().into())
+}
+
+fn is_media_feature(n: &CssSyntaxNode, feature: &str, value: Option<&str>) -> bool {
+    let mut kids = n.children();
+    kids.next().is_some_and(|k| k.text_trimmed() == feature)
+        && value.is_none_or(|v| kids.next().is_some_and(|k| k.text_trimmed() == v))
+        && n.ancestors().any(|a| a.kind() == K::CSS_MEDIA_AT_RULE)
+}
+
+/// CSS functions that take any length, so `px` → `rem` inside them is safe.
+const LENGTH_FUNCTIONS: &[&str] = &[
+    "calc",
+    "min",
+    "max",
+    "clamp",
+    "var",
+    "env",
+    "minmax",
+    "fit-content",
+    "repeat",
+    "translate",
+    "translatex",
+    "translatey",
+    "translatez",
+    "translate3d",
+    "drop-shadow",
+    "blur",
+    "inset",
+    "circle",
+    "ellipse",
+    "polygon",
+    "rect",
+    "linear-gradient",
+    "radial-gradient",
+    "conic-gradient",
+    "repeating-linear-gradient",
+    "repeating-radial-gradient",
+    "repeating-conic-gradient",
+];
+const MATH_FUNCTIONS: &[&str] = &["calc", "min", "max", "clamp"];
+
+/// Can the `px` dimension `n` become `rem` without changing the result?
+/// Only in a declaration (not an `@media` prelude, where `rem` ignores the
+/// root font size), not in Sass arithmetic outside a CSS math function
+/// (`$gap + 8px` needs matching units), not in a Sass or unknown function
+/// (`math.div`, `rem(4px)`), and not in the root's own `font-size`.
+fn convertible(n: &CssSyntaxNode) -> bool {
+    let function_name = |f: &CssSyntaxNode| {
+        f.children()
+            .next()
+            .map(|c| c.text_trimmed().to_string().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    // The nodes between the dimension and its declaration, innermost first.
+    let mut path = Vec::new();
+    for a in n.ancestors() {
+        if a.kind() == K::CSS_DECLARATION {
+            if root_font_size(&a) {
+                return false;
+            }
+            return path
+                .iter()
+                .enumerate()
+                .all(|(i, p): (usize, &CssSyntaxNode)| match p.kind() {
+                    K::CSS_FUNCTION => LENGTH_FUNCTIONS.contains(&function_name(p).as_str()),
+                    // Sass arithmetic, unless a CSS math function holds it.
+                    K::SCSS_BINARY_EXPRESSION => path[i..].iter().any(|f| {
+                        f.kind() == K::CSS_FUNCTION
+                            && MATH_FUNCTIONS.contains(&function_name(f).as_str())
+                    }),
+                    _ => true,
+                });
+        }
+        path.push(a);
+    }
+    false
+}
+
+/// `font-size` in a rule for `html` or `:root`: there `rem` means the
+/// browser's initial size, not the page's root size.
+fn root_font_size(declaration: &CssSyntaxNode) -> bool {
+    let property = declaration
+        .descendants()
+        .find(|d| d.kind() == K::CSS_GENERIC_PROPERTY)
+        .and_then(|p| p.children().next())
+        .is_some_and(|name| {
+            name.text_trimmed()
+                .to_string()
+                .eq_ignore_ascii_case("font-size")
+        });
+    property
+        && declaration
+            .ancestors()
+            .find(|a| {
+                matches!(
+                    a.kind(),
+                    K::CSS_QUALIFIED_RULE | K::CSS_NESTED_QUALIFIED_RULE
+                )
+            })
+            .and_then(|rule| rule.children().next())
+            .is_some_and(|selector| {
+                let text = selector.text_trimmed().to_string().to_ascii_lowercase();
+                text.split(',')
+                    .any(|s| matches!(s.trim(), "html" | ":root"))
+            })
+}
+
+/// Parse `src` and collect its [`Stylesheet`] facts.
+pub fn stylesheet(src: &str) -> Stylesheet {
+    let parse = parse(src);
+    let mut out = Stylesheet {
+        errors: parse
+            .diagnostics()
+            .iter()
+            .map(|d| SyntaxError {
+                message: d.message.to_string(),
+                span: d
+                    .span()
+                    .map(|r| Span::new(r.start().into(), r.end().into())),
+            })
+            .collect(),
+        ..Stylesheet::default()
+    };
+    for n in parse.syntax().descendants() {
+        match n.kind() {
+            K::SCSS_USE_AT_RULE | K::SCSS_FORWARD_AT_RULE | K::SCSS_IMPORT_AT_RULE => {
+                let kind = match n.kind() {
+                    K::SCSS_USE_AT_RULE => "use",
+                    K::SCSS_FORWARD_AT_RULE => "forward",
+                    _ => "import",
+                };
+                let strings = n
+                    .descendants()
+                    .filter(|d| d.kind() == K::CSS_STRING)
+                    .filter(|d| d.ancestors().all(|a| a.kind() != K::CSS_URL_FUNCTION));
+                // `@use` and `@forward` have one URL; `@import` a list.
+                for s in strings.take(if kind == "import" { usize::MAX } else { 1 }) {
+                    let text = s.text_trimmed().to_string();
+                    out.imports.push(Import {
+                        kind,
+                        url: text.trim_matches(['"', '\'']).to_string(),
+                        span: span(&s),
+                    });
+                }
+            }
+            K::CSS_REGULAR_DIMENSION => {
+                let text = n.text_trimmed().to_string();
+                if text.len() > 2 && text[text.len() - 2..].eq_ignore_ascii_case("px") {
+                    out.px.push(Px {
+                        span: span(&n),
+                        number: text[..text.len() - 2].to_string(),
+                        convertible: convertible(&n),
+                    });
+                }
+            }
+            K::CSS_GENERIC_PROPERTY => {
+                let Some(name) = n.children().next() else {
+                    continue;
+                };
+                let text = name.text_trimmed().to_string();
+                // A declaration in a query (`@container style(--x: 1)`) tests a value.
+                let in_query = n
+                    .ancestors()
+                    .any(|a| format!("{:?}", a.kind()).contains("QUERY"));
+                let dashed = matches!(
+                    name.kind(),
+                    K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
+                );
+                if dashed && !in_query {
+                    out.defines.push(Named {
+                        name: text,
+                        span: span(&name),
+                    });
+                } else if text.starts_with("transition") || text.starts_with("animation") {
+                    out.motion.push(Named {
+                        name: text,
+                        span: span(&n),
+                    });
+                }
+            }
+            K::CSS_FUNCTION => {
+                let mut kids = n.children();
+                if kids.next().is_some_and(|k| k.text_trimmed() == "var")
+                    && let Some(arg) = kids.next().and_then(|params| {
+                        params.descendants().find(|d| {
+                            matches!(
+                                d.kind(),
+                                K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
+                            )
+                        })
+                    })
+                {
+                    out.uses.push(Named {
+                        name: arg.text_trimmed().to_string(),
+                        span: span(&arg),
+                    });
+                }
+            }
+            K::CSS_PSEUDO_CLASS_SELECTOR if n.text_trimmed() == ":hover" => {
+                // The selector list and block of the rule this `:hover` is in.
+                let Some(rule) = n.ancestors().find(|a| {
+                    matches!(
+                        a.kind(),
+                        K::CSS_QUALIFIED_RULE | K::CSS_NESTED_QUALIFIED_RULE
+                    )
+                }) else {
+                    continue;
+                };
+                let mut kids = rule.children();
+                let (Some(selector), Some(block)) = (kids.next(), kids.next()) else {
+                    continue;
+                };
+                let properties = block
+                    .children()
+                    .flat_map(|list| list.children())
+                    .filter_map(|decl| {
+                        decl.descendants()
+                            .find(|d| d.kind() == K::CSS_GENERIC_PROPERTY)
+                            .filter(|p| {
+                                // Directly in this block, not in a nested rule.
+                                p.ancestors()
+                                    .find(|a| a.kind() == K::CSS_DECLARATION_OR_RULE_BLOCK)
+                                    .is_some_and(|b| b == block)
+                            })
+                            .and_then(|p| p.children().next())
+                            .map(|id| id.text_trimmed().to_string())
+                    })
+                    .collect();
+                let s = span(&selector);
+                if out.hover_rules.last().is_none_or(|h| h.span != s) {
+                    out.hover_rules.push(HoverRule {
+                        span: s,
+                        properties,
+                    });
+                }
+            }
+            K::CSS_QUERY_FEATURE_PLAIN | K::CSS_QUERY_FEATURE_BOOLEAN => {
+                out.media_hover_none |= is_media_feature(&n, "hover", Some("none"));
+                out.media_reduced_motion |= is_media_feature(&n, "prefers-reduced-motion", None);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn scss_parses_and_recovers() {
         assert!(!super::parse("@use 'sass:math';\n.a { width: math.div(4px, 2); }\n").has_errors());
         assert!(super::parse(".a { color: var(--x;\n}\n.b { gap: 1px; }\n").has_errors());
+    }
+
+    #[test]
+    fn collects_facts() {
+        let src = "@use './a' as b;\n@import 'c', 'd';\n\
+                   .a { padding: 4px -2px; &:hover .b { opacity: 1; .n { color: red; } } transition: x 1s; }\n\
+                   @media (hover: none) and (prefers-reduced-motion: reduce) and (min-width: 600px) {\n\
+                   .c { --op-x: 1px; color: var(--op-y, var(--op-z)); } }\n";
+        let s = stylesheet(src);
+        let text = |sp: Span| &src[sp.start..sp.end];
+        assert!(s.errors.is_empty(), "{:?}", s.errors);
+        let imports: Vec<_> = s.imports.iter().map(|i| (i.kind, i.url.as_str())).collect();
+        assert_eq!(imports, [("use", "./a"), ("import", "c"), ("import", "d")]);
+        let px: Vec<_> =
+            s.px.iter()
+                .map(|p| (text(p.span), p.number.as_str(), p.convertible))
+                .collect();
+        assert_eq!(
+            px,
+            [
+                ("4px", "4", true),
+                ("-2px", "-2", true),
+                ("600px", "600", false),
+                ("1px", "1", true)
+            ]
+        );
+        assert_eq!(s.defines[0].name, "--op-x");
+        let uses: Vec<_> = s.uses.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(uses, ["--op-y", "--op-z"]);
+        assert_eq!(s.hover_rules.len(), 1);
+        assert_eq!(text(s.hover_rules[0].span), "&:hover .b");
+        assert_eq!(s.hover_rules[0].properties, ["opacity"]);
+        assert_eq!(s.motion[0].name, "transition");
+        assert!(s.media_hover_none && s.media_reduced_motion);
+        assert!(!stylesheet("@media (hover: hover) { a { b: c } }").media_hover_none);
+    }
+
+    #[test]
+    fn px_is_convertible_only_where_rem_means_the_same() {
+        let src = ".b { w: $a + 8px; h: calc(100% - 8px); m: math.div(8px, 2); p: rem(4px) 2px;\n\
+                   t: translateY(-2px); x: min(0px, 1vw); --g: 0px; font-size: 12px; }\n\
+                   html { font-size: 10px; } :root, .x { font-size: 10px; } .y { font-size: 10px; }\n\
+                   @media (min-width: 600px) { .c { top: 1px; } }\n";
+        let s = stylesheet(src);
+        let got: Vec<_> =
+            s.px.iter()
+                .map(|p| (&src[p.span.start..p.span.end], p.convertible))
+                .collect();
+        assert_eq!(
+            got,
+            [
+                ("8px", false),
+                ("8px", true),
+                ("8px", false),
+                ("4px", false),
+                ("2px", true),
+                ("-2px", true),
+                ("0px", true),
+                ("0px", true),
+                ("12px", true),
+                ("10px", false),
+                ("10px", false),
+                ("10px", true),
+                ("600px", false),
+                ("1px", true),
+            ]
+        );
     }
 }

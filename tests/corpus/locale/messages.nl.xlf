@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Synthetic translation file for the duxit corpus. -->
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file source-language="en" target-language="nl" datatype="plaintext" original="ng2.template">
+    <body>
+      <trans-unit id="cartEmpty" datatype="html">
+        <source>cartEmpty</source><target>cartEmpty (nl)</target>
+      </trans-unit>
+      <trans-unit id="cartItemCount" datatype="html">
+        <source>cartItemCount</source><target>cartItemCount (nl)</target>
+      </trans-unit>
+      <trans-unit id="greetingByGender" datatype="html">
+        <source>greetingByGender</source><target>greetingByGender (nl)</target>
+      </trans-unit>
+      <trans-unit id="introTitle" datatype="html">
+        <source>introTitle</source><target>introTitle (nl)</target>
+      </trans-unit>
+      <trans-unit id="legacyNone" datatype="html">
+        <source>legacyNone</source><target>legacyNone (nl)</target>
+      </trans-unit>
+      <trans-unit id="logoAlt" datatype="html">
+        <source>logoAlt</source><target>logoAlt (nl)</target>
+      </trans-unit>
+      <trans-unit id="mainNavLabel" datatype="html">
+        <source>mainNavLabel</source><target>mainNavLabel (nl)</target>
+      </trans-unit>
+      <trans-unit id="menuLogout" datatype="html">
+        <source>menuLogout</source><target>menuLogout (nl)</target>
+      </trans-unit>
+      <trans-unit id="menuProfile" datatype="html">
+        <source>menuProfile</source><target>menuProfile (nl)</target>
+      </trans-unit>
+      <trans-unit id="menuSettings" datatype="html">
+        <source>menuSettings</source><target>menuSettings (nl)</target>
+      </trans-unit>
+      <trans-unit id="minutesAgo" datatype="html">
+        <source>minutesAgo</source><target>minutesAgo (nl)</target>
+      </trans-unit>
+      <trans-unit id="navHome" datatype="html">
+        <source>navHome</source><target>navHome (nl)</target>
+      </trans-unit>
+      <trans-unit id="navOrders" datatype="html">
+        <source>navOrders</source><target>navOrders (nl)</target>
+      </trans-unit>
+      <trans-unit id="nestedIcu" datatype="html">
+        <source>nestedIcu</source><target>nestedIcu (nl)</target>
+      </trans-unit>
+      <trans-unit id="openMenu" datatype="html">
+        <source>openMenu</source><target>openMenu (nl)</target>
+      </trans-unit>
+      <trans-unit id="reviewsFailed" datatype="html">
+        <source>reviewsFailed</source><target>reviewsFailed (nl)</target>
+      </trans-unit>
+      <trans-unit id="saleBadge" datatype="html">
+        <source>saleBadge</source><target>saleBadge (nl)</target>
+      </trans-unit>
+      <trans-unit id="selectWithPlural" datatype="html">
+        <source>selectWithPlural</source><target>selectWithPlural (nl)</target>
+      </trans-unit>
+      <trans-unit id="statusPaid" datatype="html">
+        <source>statusPaid</source><target>statusPaid (nl)</target>
+      </trans-unit>
+      <trans-unit id="statusPending" datatype="html">
+        <source>statusPending</source><target>statusPending (nl)</target>
+      </trans-unit>
+      <trans-unit id="tableEmpty" datatype="html">
+        <source>tableEmpty</source><target>tableEmpty (nl)</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

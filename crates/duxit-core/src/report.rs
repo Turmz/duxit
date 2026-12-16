@@ -103,6 +103,11 @@ pub fn text(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -
             p.rule,
             p.message
         ));
+        if let Some(fix) = &p.fix {
+            out.push_str(&format!(
+                "  fix: replace with `{fix}` (duxit check --fix)\n"
+            ));
+        }
         if explained.insert(p.rule.as_str())
             && let Some(info) = rules.get(&p.rule)
         {

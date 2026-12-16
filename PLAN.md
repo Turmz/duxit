@@ -54,13 +54,13 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 | 8 | Complex rules beyond patterns | **Three levels:** (1) declarative patterns in the rule file (most rules); (2) JS/TS rule functions run in a **JS engine embedded in the Rust binary** (e.g. QuickJS via `rquickjs`), no Node needed; (3) built-in Rust rules from the core team for hot paths. No "JS→Rust compiler" exists for general JS. | Frontend devs write JS; only the rules that need JS pay its cost. |
 | 9 | How agents/editors get results | **v0: fast CLI (`duxit check <files>`) + a Claude Code hook calling it. v1: LSP** (editor squiggles and quick fixes). **Later: MCP server** so agents can *pull* ("which rules apply to this file?", "explain rule X"). | CLI is the base for all others. |
 | 10 | License | **MIT** (same as ESLint, Stylelint, Prettier). | Already in repo. |
-| 11 | First rules | **About 10 rules that prove TS, templates, SCSS *and* cross-file checks** (list in §5). Generic rules need **exceptions**. Opticaal-specific rules go in a **separate pack**. | No native checkbox and `--op-*` tokens only apply to Opticaal. |
+| 11 | First rules | **About 10 rules that prove TS, templates, SCSS *and* cross-file checks** (list in §5). Generic rules need **exceptions**. Opticaal-specific rules go in a **separate plugin**. | No native checkbox and `--op-*` tokens only apply to Opticaal. |
 | 11a | Exception mechanisms | **All three:** rule options in `duxit.json` (e.g. `allow: ["1px"]`), per-rule path ignores, inline comment with a required reason (`/* duxit-ignore duxit/no-px: hairline border */`). | Owner's pick. |
 | 12 | Config format | **`duxit.json`** (JSON; no TS config). | Fast to load, no JS engine at startup, familiar. Owner does not know TOML. |
-| 13 | Sharing rules | **Rule packs via npm**, e.g. `@duxit/angular`, `@opticaal/duxit-rules`. | Installs like ESLint configs. |
+| 13 | Sharing rules | **Rule plugins via npm**, e.g. `@duxit/angular`, `@opticaal/duxit-rules`. | Installs like ESLint configs. |
 | 14 | Audience | **Public repo `Turmz/duxit`, but v0 is for the owner first.** Polish comes after dogfooding. | Owner wants it public; v0 doesn't need to be polished. |
 | 15 | Autofix | **Safe fixes only** (cannot change behaviour, e.g. px→rem). Riskier fixes are shown as a patch for the agent or person to apply. | |
-| 16 | Install | **npm** (`npm i -D duxit`) with **prebuilt Rust binaries per OS**, like Biome. The owner uses **Ubuntu (desktop) and macOS (laptop)**, so ship linux-x64, linux-arm64, darwin-x64 and darwin-arm64 first. Windows later. | Frontend devs already have npm; packs come from npm too. |
+| 16 | Install | **npm** (`npm i -D duxit`) with **prebuilt Rust binaries per OS**, like Biome. The owner uses **Ubuntu (desktop) and macOS (laptop)**, so ship linux-x64, linux-arm64, darwin-x64 and darwin-arm64 first. Windows later. | Frontend devs already have npm; plugins come from npm too. |
 | 17 | Angular syntax | **Modern + legacy:** `@if/@for/@switch/@defer/@let`, `ng-container`, `ng-template`, *and* `*ngIf/*ngFor/*ngSwitch`. Also bindings, events, i18n attributes and ICU. | A rule must be able to ban legacy syntax. |
 | 18 | Template locations | **Both external `.html` and inline `template:` strings** in components, with correct line/column mapping back to the `.ts` file. | Inline templates are common. |
 | 19 | First build step | **Parser spike before any rules** (see §6, Phase 0). | Rust parser maturity, above all for Angular templates and SCSS, is the biggest risk. |
@@ -69,11 +69,13 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 | 22 | Where project rules live | **`.duxit/rules/*.md`**, one Markdown file per rule, next to `duxit.json`. | Prose-first, easy to review. |
 | 23 | CI | **Plain CLI step:** `npx duxit check`. Works in any CI. A GitHub Action wrapper comes later. | |
 | 24 | SCSS imports | **Yes, resolve `@use` / `@forward` / `@import` in v0** so token and variable checks are correct across files. | This is the cross-file value. |
-| 25 | Rule ids | **`duxit/<name>` for core rules, `<scope>/<name>` for pack rules** (e.g. `opticaal/no-native-checkbox`). | No name clashes between packs; like ESLint plugins. |
+| 25 | Rule ids | **`duxit/<name>` for core rules, `<scope>/<name>` for plugin rules** (e.g. `opticaal/no-native-checkbox`). | No name clashes between plugins; like ESLint plugins. |
 | 26 | Inline exception syntax | **`/* duxit-ignore <rule-id>: <reason> */`** (and `// duxit-ignore ...` / `<!-- duxit-ignore ... -->`). The reason is required. | Owner's pick; familiar word. |
 | 27 | Parser corpus | **Synthetic only** in the repo. The agent writes realistic Angular/TS/SCSS samples. Checks against the owner's real repo run locally only and are never committed. | No customer code in a public repo. |
 | 28 | Versioning | **Semver from `0.1.0`.** Rule-format version in the `$schema` URL (`duxit.dev/schema/v0.json`). | 0.x while the design still changes. |
 | 29 | Name availability | **`duxit` was free on npm and `duxit.dev` was free (owner checked, 15 December 2026).** The owner registers the domain and reserves the npm name. | Grab both before the repo gets attention. |
+| 30 | Name of rule packages | **`plugins`, not `packs`** (owner, 16 December 2026): `"plugins": ["@duxit/angular"]` in `duxit.json`. Loading a plugin also turns its rules on, as in oxlint. | ESLint and Stylelint users know the word. |
+| 31 | Skipping whole folders | **Top-level `ignore` in `duxit.json`** (owner, 16 December 2026): globs of files that no rule checks, like ESLint `ignores`. Per-rule `ignore` still adds to it. | A monorepo can hold non-Angular code (for example a static site). |
 
 ---
 
@@ -86,7 +88,7 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 - **Fixtures** (` ```fail ` / ` ```pass `): test the *rule itself*, like ESLint's
   RuleTester. `duxit test-rules` fails if a `fail` sample is not flagged or a `pass` sample is.
   Every rule needs at least one of each.
-- **Pack:** an npm package with rule files (and optional JS rule functions).
+- **Plugin:** an npm package with rule files (and optional JS rule functions).
 - **Baseline:** `.duxit/baseline.json`, keyed by rule id + file + a stable fingerprint
   (not line numbers), so unrelated edits don't invalidate it.
 - **Mode:** `advisory` or `strict` (see decision 2d).
@@ -125,7 +127,7 @@ template.element: input[type=checkbox], input[type=radio]
   "$schema": "https://duxit.dev/schema/v0.json",
   "mode": "advisory",
   "cap": 5,
-  "packs": ["@duxit/angular", "@opticaal/duxit-rules"],
+  "plugins": ["@duxit/angular", "@opticaal/duxit-rules"],
   "rules": {
     "duxit/no-px": { "allow": ["1px"], "ignore": ["packages/legacy/**"] }
   }
@@ -138,7 +140,7 @@ template.element: input[type=checkbox], input[type=radio]
 
 ```
 duxit (Rust, one binary)
-├── config      duxit.json + packs + .duxit/rules + baseline
+├── config      duxit.json + plugins + .duxit/rules + baseline
 ├── discovery   files, ignores, Nx/monorepo-aware paths
 ├── parsers     TS (oxc candidate) · Angular templates (spike decides) · SCSS (spike decides)
 ├── index       cross-file facts: SCSS @use graph, defined tokens/classes, xlf ids, template↔component
@@ -178,7 +180,7 @@ These come from the owner's real repo. They cover every parser and the cross-fil
 8. `no-restricted-import` (configurable): e.g. ban `@angular/animations` or `@angular/router`
    in view models.
 
-**`@opticaal/duxit-rules` (project pack, dogfood only):**
+**`@opticaal/duxit-rules` (project plugin, dogfood only):**
 
 9. `opticaal/no-native-checkbox` (outside `packages/ui`).
 10. `opticaal/known-op-token`: every `--op-*` used in SCSS is defined in the generated token
@@ -253,12 +255,12 @@ Goal: prove Rust can parse real code correctly and fast.
 4. **Acceptance:** in a demo repo an agent edits a file, gets advice within the hook, can't
    finish while a strict problem remains, and can propose (not apply) a rule change.
 
-### Phase 5: JS rules + packs + npm release (1 week)
+### Phase 5: JS rules + plugins + npm release (1 week)
 1. Embedded JS engine for rule functions, with a small stable API (AST visit, report, fix).
-2. Pack loading from `node_modules` (`packs` in `duxit.json`).
+2. Plugin loading from `node_modules` (`plugins` in `duxit.json`).
 3. npm distribution: `duxit` package + per-OS binary packages (linux-x64/arm64,
    darwin-x64/arm64).
-4. Move rules 9–10 into a real `@opticaal/duxit-rules` pack (private, for dogfooding).
+4. Move rules 9–10 into a real `@opticaal/duxit-rules` plugin (private, for dogfooding).
 5. **Acceptance:** `npm i -D duxit` works on Ubuntu and macOS; one JS rule runs with no Node
    process; CI in the owner's repo runs `npx duxit check`.
 

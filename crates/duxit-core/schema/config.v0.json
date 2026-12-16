@@ -16,11 +16,28 @@
       "type": "integer",
       "minimum": 0
     },
-    "packs": {
-      "description": "npm rule packs (Phase 5).",
+    "plugins": {
+      "description": "Rule plugins to load. Built in: @duxit/angular. npm plugins come in Phase 5.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
+    },
+    "ignore": {
+      "description": "Globs, relative to the project root, of files that no rule checks (for example a non-Angular site). Rule `ignore` lists add to this per rule.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "scss": {
+      "description": "How SCSS imports resolve.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "loadPaths": {
+          "description": "Folders, relative to the project root, that @use/@forward/@import also search (like Angular's stylePreprocessorOptions.includePaths).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
     },
     "rules": {
       "description": "Per-rule settings, keyed by rule id: severity, ignore, and the options the rule declares. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",

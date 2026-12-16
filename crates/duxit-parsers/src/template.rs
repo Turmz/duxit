@@ -36,6 +36,11 @@ pub struct Template {
     pub blocks: Vec<Block>,
     /// Syntax errors reported by the parser. The tree is still usable.
     pub errors: Vec<SyntaxError>,
+    /// Angular expressions, without pipes: interpolations (`{{ x }}`), bound
+    /// attribute values (`[a]="x"`, `(click)="go()"`, `*ngIf="x"`), block
+    /// conditions (`@if (x)`, `@for (a of x; ...)`, `@switch`, `@case`) and
+    /// `@let` values. Microsyntax keeps only its main expression.
+    pub expressions: Vec<Span>,
 }
 
 /// An element: `<name attr ...>` or `<name ... />`.
@@ -66,6 +71,8 @@ pub struct Attr {
     pub value: Option<String>,
     /// The whole attribute, name and value.
     pub span: Span,
+    /// The value without its quotes.
+    pub value_span: Option<Span>,
 }
 
 /// A block opener.
@@ -79,7 +86,8 @@ pub struct Block {
 
 /// Parse an Angular template.
 pub fn parse(src: &str) -> Template {
-    let (masked, blocks) = mask_blocks(src);
+    let (masked, blocks, interpolations) = mask(src);
+    let mut expressions = interpolations;
     let let_errors = blocks
         .iter()
         .filter(|b| b.name == "let" && !src[b.span.start..b.span.end].ends_with(';'))
@@ -110,10 +118,21 @@ pub fn parse(src: &str) -> Template {
                     for attr in child.children() {
                         let text = attr.text_trimmed().to_string();
                         let (name, value) = split_attr(&text);
+                        let range = span(attr.text_trimmed_range());
+                        // The value is the end of the attribute, before any quote.
+                        let value_span = value.map(|v| {
+                            let quoted = text.ends_with(['"', '\'']) && text.len() > v.len();
+                            let end = range.end - usize::from(quoted);
+                            Span::new(end - v.len(), end)
+                        });
+                        if let Some(v) = value_span {
+                            attr_expressions(src, name, v, &mut expressions);
+                        }
                         attrs.push(Attr {
                             name: name.to_string(),
                             value: value.map(str::to_string),
-                            span: span(attr.text_trimmed_range()),
+                            span: range,
+                            value_span,
                         });
                     }
                 }
@@ -132,11 +151,129 @@ pub fn parse(src: &str) -> Template {
         message: d.message.to_string(),
         span: d.span().map(span),
     }));
+    for b in &blocks {
+        let bytes = src.as_bytes();
+        let (from, to) = (b.span.start, b.span.end);
+        let found = match b.name.as_str() {
+            // An unterminated `@let` is a syntax error: no expression.
+            "let" => src[from..to]
+                .strip_suffix(';')
+                .and_then(|head| head.find('='))
+                .map(|eq| expression(bytes, from + eq + 1, to - 1, Shape::Plain)),
+            "if" | "else" | "switch" | "case" | "for" => {
+                let open = src[from..to].find('(').map(|p| from + p);
+                open.and_then(|o| close_paren(bytes, o).map(|c| (o + 1, c - 1)))
+                    .map(|(s, e)| {
+                        let shape = if b.name == "for" {
+                            Shape::ForOf
+                        } else {
+                            Shape::Main
+                        };
+                        expression(bytes, s, e, shape)
+                    })
+            }
+            _ => None,
+        };
+        expressions.extend(found.filter(|s| s.start < s.end));
+    }
+    expressions.sort();
     Template {
         elements,
         blocks,
         errors,
+        expressions,
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    /// The whole text is one expression.
+    Plain,
+    /// The expression ends at the first `;` (`@if (x; as y)`, `*ngIf`).
+    Main,
+    /// `item of items; ...`: the expression after `of`.
+    ForOf,
+}
+
+/// The expressions in an attribute value at `value`.
+fn attr_expressions(src: &str, name: &str, value: Span, out: &mut Vec<Span>) {
+    let b = src.as_bytes();
+    let shape = if name.starts_with('[')
+        || name.starts_with('(')
+        || name.starts_with("bind-")
+        || name.starts_with("on-")
+    {
+        Some(Shape::Plain)
+    } else if name.starts_with('*') {
+        Some(if src[value.start..value.end].contains(" of ") {
+            Shape::ForOf
+        } else {
+            Shape::Main
+        })
+    } else {
+        None
+    };
+    match shape {
+        Some(shape) => out.push(expression(b, value.start, value.end, shape)),
+        None => {
+            // `title="Hi {{ name }}"`
+            let mut i = value.start;
+            while let Some(open) = find(&b[..value.end], i, b"{{") {
+                let Some(close) = find(&b[..value.end], open + 2, b"}}") else {
+                    break;
+                };
+                out.push(expression(b, open + 2, close, Shape::Plain));
+                i = close + 2;
+            }
+        }
+    }
+}
+
+/// The span of the expression in `b[start..end]` of the given shape, with
+/// pipes (`| date: 'short'`) and outer whitespace removed.
+fn expression(b: &[u8], start: usize, end: usize, shape: Shape) -> Span {
+    let mut start = start;
+    let mut end = end;
+    if shape == Shape::ForOf {
+        // `let item of items` / `item of items`: skip to after ` of `.
+        if let Some(of) = find(&b[..end], start, b" of ") {
+            start = of + 4;
+        }
+    }
+    // Cut at a top-level `;` (microsyntax) or `|` (a pipe; `||` is "or").
+    let mut depth = 0usize;
+    let mut i = start;
+    while i < end {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            q @ (b'"' | b'\'' | b'`') => match string_end(b, i + 1, q) {
+                Some(e) if e < end => i = e,
+                _ => break,
+            },
+            b';' if depth == 0 && shape != Shape::Plain => {
+                end = i;
+                break;
+            }
+            b'|' if depth == 0 => {
+                if b.get(i + 1) == Some(&b'|') {
+                    i += 1;
+                } else {
+                    end = i;
+                    break;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    while start < end && b[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    while end > start && b[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    Span::new(start, end)
 }
 
 fn span(r: biome_rowan::TextRange) -> Span {
@@ -173,7 +310,14 @@ enum Brace {
 ///
 /// Returns the masked text and the block openers found.
 pub fn mask_blocks(src: &str) -> (String, Vec<Block>) {
+    let (masked, blocks, _) = mask(src);
+    (masked, blocks)
+}
+
+/// [`mask_blocks`], plus the expressions of the interpolations in text.
+fn mask(src: &str) -> (String, Vec<Block>, Vec<Span>) {
     let b = src.as_bytes();
+    let mut interpolations = Vec::new();
     let mut out = b.to_vec();
     let mut blocks = Vec::new();
     let mut braces: Vec<Brace> = Vec::new();
@@ -204,7 +348,13 @@ pub fn mask_blocks(src: &str) -> (String, Vec<Block>) {
             }
             i = tag_end(b, name_end);
         } else if b[i..].starts_with(b"{{") {
-            i = find(b, i + 2, b"}}").map_or(i + 2, |e| e + 2);
+            match find(b, i + 2, b"}}") {
+                Some(e) => {
+                    interpolations.push(expression(b, i + 2, e, Shape::Plain));
+                    i = e + 2;
+                }
+                None => i += 2,
+            }
         } else if b[i] == b'{' {
             braces.push(Brace::Other);
             i += 1;
@@ -234,7 +384,7 @@ pub fn mask_blocks(src: &str) -> (String, Vec<Block>) {
     }
     // Only ASCII bytes inside whole-character ranges were replaced.
     let masked = String::from_utf8(out).expect("masking keeps UTF-8");
-    (masked, blocks)
+    (masked, blocks, interpolations)
 }
 
 /// If `b[at]` (an `@`) starts a block opener, return its keyword, the end of
@@ -375,6 +525,40 @@ fn find_ci(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unterminated_let_has_no_expression() {
+        let t = parse("<p></p>\n@let x = café");
+        assert!(t.expressions.is_empty());
+        assert_eq!(t.errors.len(), 1);
+    }
+
+    #[test]
+    fn finds_expressions_without_pipes() {
+        let src = "<p [title]=\"a.join(', ') | x\" (click)=\"go(); done()\" title=\"Hi {{ n || m }}\"\n\
+                   *ngFor=\"let i of items | async; trackBy: t\" *ngIf='c; else e' class=\"k\">{{ v | date: 'y' }}</p>\n\
+                   @if (ok(); as r) { <b></b> } @else if (no) { } @for (x of xs.list(); track x.id) { }\n\
+                   @switch (s) { @case ('a') { } } @let total = sum(a, b) | number;\n@defer (on idle) { }";
+        let t = parse(src);
+        let texts: Vec<_> = t.expressions.iter().map(|s| &src[s.start..s.end]).collect();
+        assert_eq!(
+            texts,
+            [
+                "a.join(', ')",
+                "go(); done()",
+                "n || m",
+                "items",
+                "c",
+                "v",
+                "ok()",
+                "no",
+                "xs.list()",
+                "s",
+                "'a'",
+                "sum(a, b)",
+            ]
+        );
+    }
 
     fn names(t: &Template) -> Vec<&str> {
         t.elements.iter().map(|e| e.name.as_str()).collect()

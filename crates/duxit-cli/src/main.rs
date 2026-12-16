@@ -40,6 +40,10 @@ enum Command {
         /// duxit.json, else 5.
         #[arg(long)]
         cap: Option<usize>,
+        /// Apply safe fixes (rules with `fix: safe`, such as px → rem), then
+        /// check again and report what is left.
+        #[arg(long)]
+        fix: bool,
     },
     /// Record every current problem in .duxit/baseline.json. In strict mode,
     /// recorded problems stay warnings; new ones block.
@@ -90,7 +94,8 @@ fn main() -> ExitCode {
             format,
             phase,
             cap,
-        } => check(&cwd, &paths, format, phase.into(), cap),
+            fix,
+        } => check(&cwd, &paths, format, phase.into(), cap, fix),
         Command::Baseline => baseline(&cwd),
         Command::Init => init(&cwd),
         Command::TestRules { format } => test_rules(&cwd, format),
@@ -121,11 +126,26 @@ fn check(
     format: Format,
     phase: Phase,
     cap: Option<usize>,
+    fix: bool,
 ) -> Result<u8, Error> {
     let mut project = load(cwd)?;
     project.load_baseline()?;
     let files = project.files(paths, cwd)?;
-    let outcome = project.check_files(&files, Some(phase))?;
+    let mut outcome = project.check_files(&files, Some(phase))?;
+    if fix {
+        let (fixes, changed, stale) = project.apply_fixes(&outcome)?;
+        for rel in &stale {
+            eprintln!("duxit: note: {rel} changed during the check; not fixed (run again)");
+        }
+        eprintln!(
+            "duxit: fixed {} in {}.",
+            plural(fixes, "problem"),
+            plural(changed, "file")
+        );
+        if fixes > 0 {
+            outcome = project.check_files(&files, Some(phase))?;
+        }
+    }
     let cap = cap.unwrap_or(project.config.cap as usize);
     let rules = report::rule_info(&project);
     print!(
