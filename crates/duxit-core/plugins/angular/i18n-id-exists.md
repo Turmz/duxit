@@ -4,7 +4,9 @@ severity: error
 options:
   files: ["**/*.xlf"]
 ---
-Every custom message id (`i18n="@@cart.title"`) must exist in every translation file.
+Every custom message id (`i18n="@@cart.title"`) must exist in every translation file
+of its project. The project's files are the XLF files under the nearest folder above
+the template that has any, so in a monorepo each app is checked against its own files.
 A missing id falls back to the source text, so some users see untranslated text and
 nothing fails at build time until the translation is extracted again.
 

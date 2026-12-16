@@ -1115,3 +1115,32 @@ fn bad_glob_options_are_errors() {
         stderr(&out)
     );
 }
+
+#[test]
+fn i18n_ids_are_checked_against_the_nearest_project_translations() {
+    let xlf = |id: &str| {
+        format!(
+            "<xliff><file><body><trans-unit id=\"{id}\"><source>x</source></trans-unit></body></file></xliff>\n"
+        )
+    };
+    let dir = pack_project(
+        &[
+            ("apps/a/src/locale/messages.xlf", &xlf("a.title")),
+            ("apps/a/src/locale/messages.da.xlf", &xlf("other")),
+            ("apps/b/src/locale/messages.xlf", &xlf("b.title")),
+            ("apps/a/src/app/x.html", "<h1 i18n=\"@@a.title\">x</h1>\n"),
+            ("apps/b/src/app/y.html", "<h1 i18n=\"@@b.title\">y</h1>\n"),
+        ],
+        r#"{"mode": "strict", "plugins": ["@duxit/angular"]}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
+    let v = json(&out);
+    let ps = v["problems"].as_array().unwrap();
+    // Only app a's Danish file lacks its id; app b's file is never compared with app a.
+    assert_eq!(ps.len(), 1, "{v}");
+    assert_eq!(ps[0]["path"], "apps/a/src/app/x.html");
+    assert_eq!(
+        ps[0]["message"],
+        "`@@a.title` is missing in apps/a/src/locale/messages.da.xlf"
+    );
+}

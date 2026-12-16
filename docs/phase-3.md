@@ -161,6 +161,16 @@ files for the test and delete them at the end. Do not commit them.
 4. Send me the two printed lines. They hold only rule names and numbers, no code.
 5. Remove the test files: `rm -r duxit.json .duxit`.
 
+### First result (16 December 2026, counts only)
+
+| Rule | Files | Known | Finding |
+|---|---|---|---|
+| `duxit/no-px` | 38 SCSS + 25 CSS | ~39 SCSS | Matches on SCSS. The CSS files were not in the known count. |
+| `opticaal/no-native-checkbox` | 7 | ~5 | Close. The extra files are in plugins and `apps/website`. |
+| `duxit/i18n-id-exists` | 196 | none | duxit bug: each id was compared with every app's XLF files. Fixed: a template now uses the XLF files of its own project (the nearest folder above it with any). |
+| `opticaal/known-op-token` | 249 | none | Config: `sources` was still the corpus path, so no token was defined. |
+| `duxit/syntax-error` | 7 (all `apps/website`) | none | Not found yet. |
+
 ## Decisions I made (please confirm or change)
 
 1. The generic rules are a built-in plugin, `@duxit/angular`, turned on with `plugins` (not on by

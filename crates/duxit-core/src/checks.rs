@@ -239,7 +239,9 @@ fn menu_keys(file: &FileCtx, index: &Index) -> Vec<Hit> {
 }
 
 /// Every `@@id` in an `i18n` / `i18n-*` attribute exists in every XLF file
-/// that matches the option `files`.
+/// of the file's project: the XLF files (matching the option `files`) under
+/// the nearest folder above the file that has any. In a monorepo each app
+/// keeps its own translations.
 fn i18n_id_exists(file: &FileCtx, options: &Options, index: &Index) -> Vec<Hit> {
     let ids: Vec<(usize, usize, &str)> = file
         .templates
@@ -265,7 +267,7 @@ fn i18n_id_exists(file: &FileCtx, options: &Options, index: &Index) -> Vec<Hit> 
     if ids.is_empty() {
         return Vec::new();
     }
-    let xlfs: Vec<(String, Vec<String>)> = index
+    let mut xlfs: Vec<(String, Vec<String>)> = index
         .files(&strings(options, "files"))
         .into_iter()
         .filter_map(|p| {
@@ -277,6 +279,15 @@ fn i18n_id_exists(file: &FileCtx, options: &Options, index: &Index) -> Vec<Hit> 
             index.facts(&p).map(|f| (rel, f.ids))
         })
         .collect();
+    let mut dir = file.rel;
+    while let Some(i) = dir.rfind('/') {
+        dir = &dir[..i];
+        let under = |rel: &str| rel.starts_with(dir) && rel[dir.len()..].starts_with('/');
+        if xlfs.iter().any(|(rel, _)| under(rel)) {
+            xlfs.retain(|(rel, _)| under(rel));
+            break;
+        }
+    }
     let mut hits = Vec::new();
     for (start, end, id) in ids {
         let missing: Vec<&str> = xlfs
