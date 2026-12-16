@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn rejects_schema_errors_with_paths() {
-        let err = Config::parse(r#"{"mode": "loud", "cap": 0, "extra": 1}"#, "duxit.json")
+        let err = Config::parse(r#"{"mode": "loud", "cap": -1, "extra": 1}"#, "duxit.json")
             .unwrap_err()
             .0;
         assert!(err.contains("/mode"), "{err}");

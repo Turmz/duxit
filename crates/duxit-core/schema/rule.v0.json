@@ -22,6 +22,11 @@
       "$ref": "#/$defs/globs"
     },
     "fix": { "enum": ["none", "safe", "patch"] },
+    "options": {
+      "description": "Options a project may set in duxit.json (rules.<id>.<name>), with their defaults. A value set there must have the same JSON type as the default (null: any).",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9]*$", "not": { "enum": ["severity", "ignore"] } }
+    },
     "message": {
       "description": "Short 'what is wrong' line. Default: the matched pattern.",
       "type": "string",

@@ -38,8 +38,8 @@ Exit codes:
 | 1 | at least one `error` problem | at least one rule fails |
 | 2 | duxit error: no or bad `duxit.json`, bad rule file, bad path or argument, a folder that cannot be read | same (`duxit.json` is validated too) |
 
-`mode` and `cap` are read and validated but have no effect yet (Phase 2). Until then, a
-problem blocks (exit 1) when its severity is `error`.
+Phase 2 changed this: `mode`, `--phase`, the cap and the baseline now decide what blocks.
+See `docs/phase-2.md`.
 
 ## Config: `duxit.json`
 

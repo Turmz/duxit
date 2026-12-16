@@ -1,18 +1,21 @@
-//! Checking files: find the project, load config and rules, parse each file
-//! once, run every rule that applies, and collect problems.
+//! Checking files: find the project, load config, rules and baseline, parse
+//! each file once, run every rule that applies, apply inline exceptions,
+//! the baseline and the mode × phase policy.
 
-use crate::config::{Config, SeverityOverride};
+use crate::baseline::{Baseline, fingerprint};
+use crate::builtin::{INVALID_IGNORE_RULE, SYNTAX_ERROR_RULE};
+use crate::config::{Config, Mode, SeverityOverride};
 use crate::lines::LineIndex;
 use crate::pattern::Pattern;
+use crate::policy::{Phase, classify};
 use crate::rule::{self, Rule, Severity};
 use crate::{CONFIG_FILE, Error, RULES_DIR, Result};
+use crate::{builtin, directives};
 use duxit_parsers::{template, typescript};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-
-/// Rule id of the warning duxit gives when a file has a syntax error.
-pub const SYNTAX_ERROR_RULE: &str = "duxit/syntax-error";
 
 /// Extensions duxit checks when it walks a folder.
 pub const EXTENSIONS: &[&str] = &["html", "ts"];
@@ -22,20 +25,81 @@ pub const EXTENSIONS: &[&str] = &["html", "ts"];
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
     pub rule: String,
+    /// Effective severity: after mode and baseline (`error` or `warning`).
     pub severity: &'static str,
+    /// The problem makes `duxit check` exit 1.
+    pub blocking: bool,
+    /// The baseline covers it.
+    pub baselined: bool,
     /// Path relative to the project root, with `/`.
     pub path: String,
     pub line: usize,
     pub column: usize,
     pub end_line: usize,
     pub end_column: usize,
+    /// Short "what is wrong".
     pub message: String,
+    /// Stable id of the problem's source text, for the baseline.
+    pub fingerprint: String,
+    /// The rule's severity (after `duxit.json`), before mode and baseline:
+    /// in advisory mode `severity` is always `warning`, this is not.
+    pub rule_severity: Severity,
 }
 
 impl Problem {
     pub fn is_error(&self) -> bool {
         self.severity == Severity::Error.as_str()
     }
+
+    /// A problem at `start..end` of `src`. `text` is the source text the
+    /// fingerprint is built from.
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        rule: &str,
+        severity: Severity,
+        rel: &str,
+        index: &LineIndex,
+        start: usize,
+        end: usize,
+        message: String,
+        text: &str,
+    ) -> Self {
+        let (line, column) = index.line_col(start);
+        let (end_line, end_column) = index.line_col(end);
+        Self {
+            rule: rule.into(),
+            severity: severity.as_str(),
+            blocking: false,
+            baselined: false,
+            path: rel.into(),
+            line,
+            column,
+            end_line,
+            end_column,
+            message,
+            fingerprint: fingerprint(rule, text),
+            rule_severity: severity,
+        }
+    }
+}
+
+/// A problem hidden by a `duxit-ignore` comment. Reports list these.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suppressed {
+    pub rule: String,
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+    pub reason: String,
+}
+
+/// The problems of one file.
+#[derive(Debug, Default)]
+pub struct FileResult {
+    pub problems: Vec<Problem>,
+    pub suppressed: Vec<Suppressed>,
 }
 
 /// A rule ready to run: globs compiled and settings from `duxit.json` applied.
@@ -43,6 +107,8 @@ impl Problem {
 pub struct ActiveRule {
     pub rule: Rule,
     pub severity: Severity,
+    /// The rule's options: front-matter defaults, then `duxit.json` values.
+    pub options: BTreeMap<String, serde_json::Value>,
     files: GlobSet,
     ignore: GlobSet,
 }
@@ -58,6 +124,7 @@ impl ActiveRule {
         let ignore_list: Vec<String> = rule.ignore.iter().chain(extra_ignore).cloned().collect();
         let ignore = globs(&ignore_list, &what)?;
         Ok(Self {
+            options: rule.options.clone(),
             rule,
             severity,
             files,
@@ -114,15 +181,24 @@ pub struct Project {
     pub config: Config,
     pub rules: Vec<ActiveRule>,
     pub syntax: SyntaxSetting,
+    /// Every rule id an inline `duxit-ignore` may name (rules turned off
+    /// included).
+    pub known: BTreeSet<String>,
+    pub baseline: Option<Baseline>,
     /// Non-fatal notes for stderr (unknown rule ids in `duxit.json`, ...).
     pub notes: Vec<String>,
 }
 
 /// The result of a check run.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default)]
 pub struct Outcome {
+    /// Most severe first: blocking, then errors, then warnings; then by
+    /// path and position.
     pub problems: Vec<Problem>,
+    pub suppressed: Vec<Suppressed>,
     pub files: usize,
+    pub mode: Mode,
+    pub phase: Option<Phase>,
 }
 
 impl Outcome {
@@ -132,6 +208,14 @@ impl Outcome {
 
     pub fn warnings(&self) -> usize {
         self.problems.len() - self.errors()
+    }
+
+    pub fn blocking(&self) -> usize {
+        self.problems.iter().filter(|p| p.blocking).count()
+    }
+
+    pub fn baselined(&self) -> usize {
+        self.problems.iter().filter(|p| p.baselined).count()
     }
 }
 
@@ -154,7 +238,8 @@ pub fn find_root(start: &Path) -> Result<PathBuf> {
 
 impl Project {
     /// Load `duxit.json` and every rule in `.duxit/rules/`. Any broken rule
-    /// is an error.
+    /// is an error. The baseline is loaded separately ([`Self::load_baseline`]),
+    /// so `duxit baseline` can rebuild a broken one.
     pub fn load(root: &Path) -> Result<Self> {
         let config = Config::load(&root.join(CONFIG_FILE))?;
         let mut rules = Vec::new();
@@ -162,6 +247,12 @@ impl Project {
             rules.push(r?);
         }
         Self::new(root.to_path_buf(), config, rules)
+    }
+
+    /// Load `.duxit/baseline.json`, if the project has one.
+    pub fn load_baseline(&mut self) -> Result<()> {
+        self.baseline = Baseline::load(&self.root)?;
+        Ok(())
     }
 
     pub fn new(root: PathBuf, config: Config, rules: Vec<Rule>) -> Result<Self> {
@@ -178,8 +269,17 @@ impl Project {
                 ));
             }
         }
-        let mut seen = std::collections::BTreeMap::new();
+        let mut seen = BTreeMap::new();
         for r in &rules {
+            if builtin::get(&r.id).is_some() {
+                return Err(Error::new(format!(
+                    "rule id `{}` is reserved for a built-in rule ({})",
+                    r.id,
+                    r.path
+                        .as_ref()
+                        .map_or("?".into(), |p| p.display().to_string()),
+                )));
+            }
             if let Some(other) = seen.insert(r.id.clone(), r.path.clone()) {
                 return Err(Error::new(format!(
                     "rule id `{}` is defined twice ({} and {})",
@@ -191,9 +291,17 @@ impl Project {
                 )));
             }
         }
+        let mut known: BTreeSet<String> = rules.iter().map(|r| r.id.clone()).collect();
+        known.insert(SYNTAX_ERROR_RULE.into());
         let mut active = Vec::new();
         for r in rules {
             let settings = config.rules.get(&r.id);
+            // Checked before a disabled rule is skipped, so a typo does not
+            // wait until the rule is turned back on.
+            let options = match settings {
+                Some(s) => merged_options(&r, &s.options)?,
+                None => r.options.clone(),
+            };
             let severity = match settings.and_then(|s| s.severity) {
                 Some(SeverityOverride::Off) => continue,
                 Some(SeverityOverride::Warning) => Severity::Warning,
@@ -201,10 +309,17 @@ impl Project {
                 None => r.severity,
             };
             let ignore = settings.map(|s| s.ignore.clone()).unwrap_or_default();
-            active.push(ActiveRule::new(r, severity, &ignore)?);
+            let mut a = ActiveRule::new(r, severity, &ignore)?;
+            a.options = options;
+            active.push(a);
         }
         let mut syntax = SyntaxSetting::default();
         if let Some(settings) = config.rules.get(SYNTAX_ERROR_RULE) {
+            if let Some(key) = settings.options.keys().next() {
+                return Err(Error::new(format!(
+                    "{CONFIG_FILE}: rules.{SYNTAX_ERROR_RULE}: unknown option `{key}` (it has none)"
+                )));
+            }
             syntax.severity = match settings.severity {
                 Some(SeverityOverride::Off) => None,
                 Some(SeverityOverride::Error) => Some(Severity::Error),
@@ -217,6 +332,8 @@ impl Project {
             config,
             rules: active,
             syntax,
+            known,
+            baseline: None,
             notes,
         })
     }
@@ -261,39 +378,129 @@ impl Project {
             .join("/")
     }
 
-    pub fn check_files(&self, files: &[PathBuf]) -> Result<Outcome> {
-        let mut outcome = Outcome::default();
+    /// Check `files`. With a `phase`, apply the baseline and the mode ×
+    /// phase policy; without one (`duxit baseline`), keep rule severities
+    /// and nothing blocks.
+    pub fn check_files(&self, files: &[PathBuf], phase: Option<Phase>) -> Result<Outcome> {
+        let mut outcome = Outcome {
+            mode: self.config.mode,
+            phase,
+            ..Outcome::default()
+        };
         for path in files {
             let rel = self.rel(path);
             let rules: Vec<&ActiveRule> =
                 self.rules.iter().filter(|r| r.applies_to(&rel)).collect();
             outcome.files += 1;
-            if rules.is_empty() {
-                continue;
-            }
-            let syntax = self.syntax.for_file(&rel);
+            // Read even with no rule to run: `duxit-ignore` comments are
+            // validated in every checked file.
+            let syntax = if rules.is_empty() {
+                None
+            } else {
+                self.syntax.for_file(&rel)
+            };
             let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
             match String::from_utf8(bytes) {
-                Ok(src) => outcome
-                    .problems
-                    .extend(check_source(&rules, &rel, &src, syntax)),
+                Ok(src) => {
+                    let r = check_source(&rules, &self.known, &rel, &src, syntax);
+                    outcome.problems.extend(r.problems);
+                    outcome.suppressed.extend(r.suppressed);
+                }
                 // One bad file must not hide the report for the others.
-                Err(_) => outcome.problems.extend(syntax.map(|severity| Problem {
-                    rule: SYNTAX_ERROR_RULE.into(),
-                    severity: severity.as_str(),
-                    path: rel.clone(),
-                    line: 1,
-                    column: 1,
-                    end_line: 1,
-                    end_column: 1,
-                    message: "file is not valid UTF-8; it was not checked".into(),
-                })),
+                Err(_) => {
+                    if let Some(severity) = syntax {
+                        let message = "file is not valid UTF-8; it was not checked".to_string();
+                        let index = LineIndex::new("");
+                        outcome.problems.push(Problem::new(
+                            SYNTAX_ERROR_RULE,
+                            severity,
+                            &rel,
+                            &index,
+                            0,
+                            0,
+                            message.clone(),
+                            &message,
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(phase) = phase {
+            if let Some(b) = &self.baseline {
+                // Match in source order, so the first identical problems
+                // are the baselined ones.
+                outcome
+                    .problems
+                    .sort_by(|a, b| position(a).cmp(&position(b)));
+                b.apply(&mut outcome.problems);
+            }
+            for p in &mut outcome.problems {
+                let (severity, blocking) =
+                    classify(self.config.mode, phase, p.rule_severity, p.baselined);
+                p.severity = severity.as_str();
+                p.blocking = blocking;
             }
         }
         outcome.problems.sort_by(|a, b| {
-            (&a.path, a.line, a.column, &a.rule).cmp(&(&b.path, b.line, b.column, &b.rule))
+            (!a.blocking, !a.is_error(), position(a)).cmp(&(
+                !b.blocking,
+                !b.is_error(),
+                position(b),
+            ))
         });
+        outcome
+            .suppressed
+            .sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
         Ok(outcome)
+    }
+}
+
+fn position(p: &Problem) -> (&str, usize, usize, &str) {
+    (&p.path, p.line, p.column, &p.rule)
+}
+
+/// A rule's options with `duxit.json` values applied. Each must be declared
+/// in the rule's front matter `options`, with a value of the same JSON type
+/// as its default.
+fn merged_options(
+    rule: &Rule,
+    given: &BTreeMap<String, serde_json::Value>,
+) -> Result<BTreeMap<String, serde_json::Value>> {
+    let mut options = rule.options.clone();
+    for (key, value) in given {
+        let Some(default) = rule.options.get(key) else {
+            let known: Vec<&str> = rule.options.keys().map(String::as_str).collect();
+            let known = if known.is_empty() {
+                "it has none".to_string()
+            } else {
+                format!("options: {}", known.join(", "))
+            };
+            return Err(Error::new(format!(
+                "{CONFIG_FILE}: rules.{}: unknown option `{key}` ({known})",
+                rule.id
+            )));
+        };
+        if !default.is_null() && json_type(default) != json_type(value) {
+            return Err(Error::new(format!(
+                "{CONFIG_FILE}: rules.{}.{key}: expected {}, found {}",
+                rule.id,
+                json_type(default),
+                json_type(value)
+            )));
+        }
+        options.insert(key.clone(), value.clone());
+    }
+    Ok(options)
+}
+
+fn json_type(v: &serde_json::Value) -> &'static str {
+    match v {
+        serde_json::Value::Null => "null",
+        serde_json::Value::Bool(_) => "a boolean",
+        serde_json::Value::Number(_) => "a number",
+        serde_json::Value::String(_) => "a string",
+        serde_json::Value::Array(_) => "an array",
+        serde_json::Value::Object(_) => "an object",
     }
 }
 
@@ -386,33 +593,57 @@ fn templates(
     }
     if let Some(severity) = syntax {
         for (start, end, message) in errors {
-            let (line, column) = index.line_col(start);
-            let (end_line, end_column) = index.line_col(end);
-            problems.push(Problem {
-                rule: SYNTAX_ERROR_RULE.into(),
-                severity: severity.as_str(),
-                path: rel.into(),
-                line,
-                column,
-                end_line,
-                end_column,
+            let text = format!("{message}\n{}", context(src, start, end));
+            problems.push(Problem::new(
+                SYNTAX_ERROR_RULE,
+                severity,
+                rel,
+                index,
+                start,
+                end,
                 message,
-            });
+                &text,
+            ));
         }
     }
     out
 }
 
-/// Run `rules` on one file's source. `rel` decides how the file is parsed
-/// (`.html`, `.ts`); the rules' `files` and `ignore` globs are not applied
-/// here. `syntax` is the severity for syntax errors (`None`: not reported).
+/// The source a syntax error points at, for its fingerprint: the whole
+/// lines `start..end` touch, so a zero-width span still has text and the
+/// same diagnostic in another template gets another fingerprint.
+fn context(src: &str, start: usize, end: usize) -> &str {
+    let start = start.min(src.len());
+    let end = end.clamp(start, src.len());
+    let from = src[..start].rfind('\n').map_or(0, |p| p + 1);
+    let to = src[end..].find('\n').map_or(src.len(), |p| end + p);
+    &src[from..to]
+}
+
+/// Run `rules` on one file's source and apply its `duxit-ignore` comments.
+/// `rel` decides how the file is parsed (`.html`, `.ts`); the rules' `files`
+/// and `ignore` globs are not applied here. `syntax` is the severity for
+/// syntax errors (`None`: not reported). `known` lists the rule ids a
+/// `duxit-ignore` may name.
 pub fn check_source(
     rules: &[&ActiveRule],
+    known: &BTreeSet<String>,
     rel: &str,
     src: &str,
     syntax: Option<Severity>,
-) -> Vec<Problem> {
+) -> FileResult {
     let index = LineIndex::new(src);
+    let problems = run_rules(rules, rel, src, &index, syntax);
+    apply_directives(problems, known, rel, src, &index)
+}
+
+fn run_rules(
+    rules: &[&ActiveRule],
+    rel: &str,
+    src: &str,
+    index: &LineIndex,
+    syntax: Option<Severity>,
+) -> Vec<Problem> {
     let mut problems = Vec::new();
     let needs_templates = rules.iter().any(|r| {
         r.rule
@@ -424,7 +655,7 @@ pub fn check_source(
     if !needs_templates {
         return problems;
     }
-    let parsed = templates(rel, src, &index, syntax, &mut problems);
+    let parsed = templates(rel, src, index, syntax, &mut problems);
     for r in rules {
         for p in &parsed {
             for el in &p.template.elements {
@@ -432,25 +663,99 @@ pub fn check_source(
                     Pattern::TemplateElement(sels) => sels.iter().find(|s| s.matches(el)),
                 });
                 let Some(sel) = hit else { continue };
-                let (line, column) = index.line_col(p.pos(el.span.start));
-                let (end_line, end_column) = index.line_col(p.pos(el.span.end));
+                let (start, end) = (p.pos(el.span.start), p.pos(el.span.end));
                 let message = r
                     .rule
                     .message
                     .clone()
                     .unwrap_or_else(|| format!("`<{}>` matches `{}`", el.name, sel.text));
-                problems.push(Problem {
-                    rule: r.rule.id.clone(),
-                    severity: r.severity.as_str(),
-                    path: rel.into(),
-                    line,
-                    column,
-                    end_line,
-                    end_column,
+                problems.push(Problem::new(
+                    &r.rule.id,
+                    r.severity,
+                    rel,
+                    index,
+                    start,
+                    end,
                     message,
-                });
+                    &src[start..end],
+                ));
             }
         }
     }
     problems
+}
+
+/// Hide problems named by a valid `duxit-ignore` on their line. A directive
+/// with no reason, no rule id or an unknown rule id is itself a problem
+/// (`duxit/invalid-ignore`, which cannot be ignored); a missing reason
+/// makes the whole directive void.
+fn apply_directives(
+    problems: Vec<Problem>,
+    known: &BTreeSet<String>,
+    rel: &str,
+    src: &str,
+    index: &LineIndex,
+) -> FileResult {
+    let mut out = FileResult::default();
+    let mut active: Vec<(usize, &str, &str)> = Vec::new();
+    // Only file types duxit parses have comment syntax we know.
+    let found = match rel.rsplit_once('.').map(|(_, e)| e) {
+        Some(ext) if EXTENSIONS.contains(&ext) => directives::parse(src, ext == "html"),
+        _ => Vec::new(),
+    };
+    for d in &found {
+        let text = &src[d.start..d.end];
+        let mut invalid = |message: String| {
+            out.problems.push(Problem::new(
+                INVALID_IGNORE_RULE,
+                Severity::Error,
+                rel,
+                index,
+                d.start,
+                d.end,
+                message,
+                text,
+            ));
+        };
+        if d.rules.is_empty() {
+            invalid(
+                "`duxit-ignore` names no rule: write `duxit-ignore <rule-id>: <reason>`".into(),
+            );
+            continue;
+        }
+        let Some(reason) = &d.reason else {
+            invalid(format!(
+                "`duxit-ignore {}` has no reason, so it does not apply: write `duxit-ignore {}: <reason>`",
+                d.rules.join(", "),
+                d.rules.join(", ")
+            ));
+            continue;
+        };
+        for id in &d.rules {
+            if known.contains(id) {
+                active.push((d.target_line, id, reason));
+            } else {
+                invalid(format!(
+                    "`duxit-ignore` names rule `{id}`, which is not loaded"
+                ));
+            }
+        }
+    }
+    for p in problems {
+        let hit = active.iter().find(|(line, id, _)| {
+            *line == p.line && *id == p.rule && p.rule != INVALID_IGNORE_RULE
+        });
+        match hit {
+            Some((_, _, reason)) => out.suppressed.push(Suppressed {
+                rule: p.rule,
+                path: p.path,
+                line: p.line,
+                column: p.column,
+                message: p.message,
+                reason: reason.to_string(),
+            }),
+            None => out.problems.push(p),
+        }
+    }
+    out
 }

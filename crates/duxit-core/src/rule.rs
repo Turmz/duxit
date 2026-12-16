@@ -30,7 +30,8 @@ use crate::pattern::Check;
 use crate::schema::Schema;
 use crate::{Error, Result};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -42,6 +43,8 @@ pub struct Rule {
     pub ignore: Vec<String>,
     pub fix: Fix,
     pub message: Option<String>,
+    /// Options a project may set in `duxit.json`, with their defaults.
+    pub options: BTreeMap<String, serde_json::Value>,
     /// The rule's Markdown body without the check and fixture blocks.
     pub prose: String,
     pub check: Check,
@@ -53,7 +56,7 @@ pub struct Rule {
 /// Files a template rule applies to when it has no `files`.
 pub const DEFAULT_TEMPLATE_FILES: &[&str] = &["**/*.html", "**/*.ts"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Warning,
@@ -107,6 +110,8 @@ struct FrontMatter {
     #[serde(default)]
     fix: Fix,
     message: Option<String>,
+    #[serde(default)]
+    options: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -221,6 +226,7 @@ impl Rule {
             ignore: fm.ignore.into_vec(),
             fix: fm.fix,
             message: fm.message,
+            options: fm.options,
             prose: tidy(&prose),
             check,
             fixtures,
