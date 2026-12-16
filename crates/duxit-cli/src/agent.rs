@@ -61,7 +61,8 @@ pub fn hook() -> Result<Option<Value>, Error> {
                 deny(&format!(
                     "duxit: agents may not edit {rel}. To change a rule, write the rule file \
                      somewhere else and run `duxit propose <file>`; a person accepts it with \
-                     `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE} or the baseline."
+                     `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline \
+                     or the Claude Code settings."
                 ))
             }))
         }
@@ -189,6 +190,9 @@ fn check_changed(cwd: &Path, phase: Phase) -> Result<Option<(String, usize)>, Er
 pub fn protected(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     parts.last() == Some(&CONFIG_FILE)
+        // The hooks live here; `disableAllHooks` in the local file turns them off.
+        || parts.ends_with(&[".claude", "settings.json"])
+        || parts.ends_with(&[".claude", "settings.local.json"])
         || parts.ends_with(&[".duxit", "baseline.json"])
         || parts
             .windows(3)
@@ -207,7 +211,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
             ));
         }
     }
-    let names = [CONFIG_FILE, BASELINE_FILE, RULES_DIR];
+    let names = [CONFIG_FILE, BASELINE_FILE, RULES_DIR, ".claude/settings"];
     let quiet = command
         .replace("2>&1", "")
         .replace(">&2", "")
@@ -226,7 +230,8 @@ pub fn blocked_command(command: &str) -> Option<String> {
     ];
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
-            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/ or {BASELINE_FILE}, which \
+            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE} or \
+             .claude/settings*.json, which \
              agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
@@ -238,6 +243,34 @@ pub fn blocked_command(command: &str) -> Option<String> {
 /// pushed yet, staged and unstaged changes, and untracked files. Only files
 /// duxit checks, under `root`.
 pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
+    Ok(changed_paths(root)?
+        .into_iter()
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| EXTENSIONS.contains(&e))
+        })
+        .collect())
+}
+
+/// Protected files (see `protected`) this branch changes or deletes,
+/// relative to `root`. Empty outside git.
+pub fn protected_changes(root: &Path) -> Vec<String> {
+    let Ok(root) = root.canonicalize() else {
+        return Vec::new();
+    };
+    changed_paths(&root)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|p| p.strip_prefix(&root).ok())
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .filter(|rel| protected(rel))
+        .collect()
+}
+
+/// Every changed path under `root`, deleted files included.
+fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
     let git = |args: &[&str]| -> Option<String> {
         Command::new("git")
             .args(args)
@@ -266,15 +299,9 @@ pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
     .unwrap_or_else(|| "HEAD".into());
     let mut names = String::new();
     for args in [
-        &[
-            "diff",
-            "-z",
-            "--name-only",
-            "--diff-filter=d",
-            base.as_str(),
-        ][..],
+        &["diff", "-z", "--name-only", base.as_str()][..],
         // A repository with no commit yet has no HEAD: staged files.
-        &["diff", "-z", "--name-only", "--diff-filter=d", "--cached"],
+        &["diff", "-z", "--name-only", "--cached"],
         &[
             "ls-files",
             "-z",
@@ -292,13 +319,7 @@ pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
         .split('\0')
         .filter(|n| !n.is_empty())
         .map(|n| top.join(n))
-        .filter(|p| {
-            p.starts_with(&root)
-                && p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| EXTENSIONS.contains(&e))
-        })
+        .filter(|p| p.starts_with(&root))
         .collect();
     out.sort();
     out.dedup();
@@ -376,6 +397,10 @@ mod tests {
         assert!(protected("web/.duxit/rules/a.md"));
         assert!(protected("web/.duxit/baseline.json"));
         assert!(!protected("docs/.duxit/rules"));
+        assert!(protected(".claude/settings.json"));
+        assert!(protected(".claude/settings.local.json"));
+        assert!(!protected(".claude/commands/a.md"));
+        assert!(blocked_command("echo '{}' > .claude/settings.local.json").is_some());
         for bad in [
             "duxit accept x",
             "~/duxit/target/release/duxit baseline",

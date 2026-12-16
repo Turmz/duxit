@@ -315,3 +315,48 @@ fn init_in_a_subfolder_uses_the_project_root() {
     assert!(!root.join("web/.claude").exists());
     assert!(root.join(".claude/settings.json").is_file());
 }
+
+#[test]
+fn ci_lists_changes_to_rules_config_and_hooks() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    // An agent that got around the hooks: weaker config, deleted rule, no hooks.
+    write(root, "duxit.json", "{\"mode\": \"advisory\"}\n");
+    std::fs::remove_file(root.join(".duxit/rules/no-native-checkbox.md")).unwrap();
+    write(
+        root,
+        ".claude/settings.local.json",
+        "{\"disableAllHooks\": true}\n",
+    );
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "sneaky"]);
+    write(root, "src/ok.html", "<p>x</p>\n");
+
+    let out = duxit(root, &["check", "--format", "json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["protectedChanges"],
+        json!([
+            ".claude/settings.local.json",
+            ".duxit/rules/no-native-checkbox.md",
+            "duxit.json"
+        ])
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .args(["check"])
+        .current_dir(root)
+        .env("GITHUB_ACTIONS", "true")
+        .output()
+        .unwrap();
+    let s = text(&out.stdout);
+    assert!(
+        s.contains("for a person to review: .claude/settings.local.json"),
+        "{s}"
+    );
+    assert!(s.contains("::warning title=duxit::"), "{s}");
+    // Not while the agent edits.
+    let out = duxit(root, &["check", "--phase", "edit", "--format", "json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["protectedChanges"], json!([]));
+}

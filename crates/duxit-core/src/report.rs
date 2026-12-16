@@ -193,6 +193,8 @@ struct JsonReport<'a> {
     suppressed: &'a [crate::engine::Suppressed],
     /// "why", link and fix kind of each rule in `problems` and `suppressed`.
     rules: BTreeMap<&'a str, &'a RuleInfo>,
+    #[serde(rename = "protectedChanges")]
+    protected_changes: &'a [String],
     summary: Summary,
 }
 
@@ -230,6 +232,7 @@ pub fn json(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -
         problems: shown,
         suppressed: shown_suppressed,
         rules: used,
+        protected_changes: &outcome.protected_changes,
         summary: Summary {
             files: outcome.files,
             problems: outcome.problems.len(),

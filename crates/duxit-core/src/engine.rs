@@ -220,6 +220,9 @@ pub struct Outcome {
     /// A hash of each checked file's text, so `apply_fixes` can tell that a
     /// file changed after the check.
     pub hashes: BTreeMap<String, u64>,
+    /// Rule, config and agent-hook files this branch changes, for a person
+    /// to review. Filled in by the caller (it needs git).
+    pub protected_changes: Vec<String>,
 }
 
 fn hash(text: &str) -> u64 {

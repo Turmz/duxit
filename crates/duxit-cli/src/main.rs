@@ -218,13 +218,24 @@ fn check(
     }
     let cap = cap.unwrap_or(project.config.cap as usize);
     let rules = report::rule_info(&project);
-    print!(
-        "{}",
-        match format {
-            Format::Text => report::text(&outcome, &rules, cap),
-            Format::Json => report::json(&outcome, &rules, cap),
+    // Rule, config and hook changes are listed so a reviewer sees them: an
+    // agent could have made them by getting around the hooks.
+    if phase != Phase::Edit {
+        outcome.protected_changes = agent::protected_changes(&project.root);
+    }
+    let list = outcome.protected_changes.join(", ");
+    match format {
+        Format::Text => {
+            print!("{}", report::text(&outcome, &rules, cap));
+            if !list.is_empty() {
+                println!("Changed in this branch, for a person to review: {list}");
+                if std::env::var_os("GITHUB_ACTIONS").is_some() {
+                    println!("::warning title=duxit::Rules, config or agent hooks changed: {list}");
+                }
+            }
         }
-    );
+        Format::Json => print!("{}", report::json(&outcome, &rules, cap)),
+    }
     Ok(if outcome.blocking() > 0 { 1 } else { 0 })
 }
 

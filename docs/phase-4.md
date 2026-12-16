@@ -20,11 +20,31 @@ Status: **built, waiting for review.** Branch `phase-4/agent-integration`. PLAN.
 | After `Edit`, `Write`, `MultiEdit`, `NotebookEdit` (PostToolUse) | Checks the edited file in phase `edit`. Problems go to the agent as advice. Nothing blocks. |
 | `Stop` (the agent wants to finish) | `check --changed` in phase `done`. In strict mode, a new error sends the agent back once, with the report. If it stops again with problems left, it may stop, and you see the report. Nothing changed: nothing is checked. |
 | `Bash` with `git push` (PreToolUse) | `check --changed` in phase `push`. A blocking problem refuses the push. |
-| File edits to `duxit.json`, `.duxit/rules/**`, `.duxit/baseline.json` at any depth (PreToolUse) | Refused, also through `..` in the path. The reason tells the agent to use `duxit propose`. |
+| File edits to `duxit.json`, `.duxit/rules/**`, `.duxit/baseline.json` at any depth, and to `.claude/settings.json` / `.claude/settings.local.json` (PreToolUse) | Refused, also through `..` in the path. The reason tells the agent to use `duxit propose`. |
 | `Bash` that runs `duxit accept`, `duxit baseline` or `duxit init`, or that writes those files (PreToolUse) | Refused. |
 
 If duxit itself fails in a hook (bad input, bad `duxit.json`), it exits 1. Claude Code
 shows "hook failed" and does not block the agent.
+
+## What the hooks cannot stop, and what does
+
+The agent runs as your user, so it can change any file you can, the hooks included (for
+example in a script the shell check does not see). The hooks stop mistakes. The guarantee
+is on GitHub, where the agent cannot reach:
+
+- `duxit check` (phase `ci`, the default) lists every change this branch makes to
+  `duxit.json`, `.duxit/rules/`, the baseline and `.claude/settings*.json`:
+  "Changed in this branch, for a person to review: ...". In JSON it is `protectedChanges`.
+  In GitHub Actions it is also a warning on the run, so it is not lost in a long log.
+- CI must fetch the default branch for the compare. Example step:
+  ```yaml
+  - uses: actions/checkout@v4
+    with:
+      fetch-depth: 0
+  - run: duxit check
+  ```
+- A CODEOWNERS file with "Require review from Code Owners" in GitHub's branch protection
+  makes your approval required for those files. Not set up by duxit yet.
 
 ## Try it with Claude Code (Ubuntu and macOS)
 
@@ -86,10 +106,10 @@ Not yet checked with a real Claude Code session; step "Try it" above does that.
 ## Known gaps
 
 - The shell check is a text match. It stops an agent that writes a protected file by
-  mistake, not one that hides the write (for example in a script). The `shortcut:` comment
-  in `agent.rs` says when to upgrade.
-- `.claude/settings.json` is not protected, so an agent could remove the hooks. Protecting
-  it would also block every other settings change by the agent.
+  mistake, not one that hides the write (for example in a script). CI lists such changes;
+  see "What the hooks cannot stop".
+- Because `.claude/settings*.json` is protected, the agent also cannot make other settings
+  changes there; a person makes them.
 - `MultiEdit` and `NotebookEdit` input is read from `file_path` / `notebook_path`; the
   hook docs do not list their fields, so only `Edit` and `Write` are tested.
 - After `duxit accept`, the new rule's checks are not run on the project; run `duxit check`.
