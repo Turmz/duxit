@@ -30,4 +30,4 @@ Severity: `error`. Every exception must say why, so people and agents can judge 
 <!-- duxit-ignore opticaal/no-native-checkbox: legacy compare toggle, ticket UI-123 -->
 ```
 
-This rule cannot itself be ignored inline.
+This rule cannot itself be ignored inline, and `duxit baseline` does not record it.

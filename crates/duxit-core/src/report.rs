@@ -71,13 +71,13 @@ fn short_why(why: &str) -> String {
         .join(" ")
 }
 
+/// How many of `len` items a cap of `cap` shows (`0`: all).
+fn capped(len: usize, cap: usize) -> usize {
+    if cap == 0 { len } else { cap.min(len) }
+}
+
 fn shown(outcome: &Outcome, cap: usize) -> &[Problem] {
-    let n = if cap == 0 {
-        outcome.problems.len()
-    } else {
-        cap.min(outcome.problems.len())
-    };
-    &outcome.problems[..n]
+    &outcome.problems[..capped(outcome.problems.len(), cap)]
 }
 
 fn label(p: &Problem) -> String {
@@ -129,11 +129,7 @@ pub fn text(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -
             "Suppressed by duxit-ignore ({}):\n",
             outcome.suppressed.len()
         ));
-        let n = if cap == 0 {
-            outcome.suppressed.len()
-        } else {
-            cap.min(outcome.suppressed.len())
-        };
+        let n = capped(outcome.suppressed.len(), cap);
         for s in &outcome.suppressed[..n] {
             out.push_str(&format!(
                 "  {}:{}  {}: {}\n",
@@ -212,10 +208,11 @@ struct Summary {
 /// the text report; `summary` counts everything.
 pub fn json(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -> String {
     let shown = shown(outcome, cap);
+    let shown_suppressed = &outcome.suppressed[..capped(outcome.suppressed.len(), cap)];
     let used: BTreeMap<&str, &RuleInfo> = shown
         .iter()
         .map(|p| p.rule.as_str())
-        .chain(outcome.suppressed.iter().map(|s| s.rule.as_str()))
+        .chain(shown_suppressed.iter().map(|s| s.rule.as_str()))
         .filter_map(|id| rules.get_key_value(id).map(|(k, v)| (k.as_str(), v)))
         .collect();
     let report = JsonReport {
@@ -226,7 +223,7 @@ pub fn json(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -
         },
         phase: outcome.phase.map(|p| p.as_str()),
         problems: shown,
-        suppressed: &outcome.suppressed,
+        suppressed: shown_suppressed,
         rules: used,
         summary: Summary {
             files: outcome.files,

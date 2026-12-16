@@ -122,7 +122,8 @@ fn check(
     phase: Phase,
     cap: Option<usize>,
 ) -> Result<u8, Error> {
-    let project = load(cwd)?;
+    let mut project = load(cwd)?;
+    project.load_baseline()?;
     let files = project.files(paths, cwd)?;
     let outcome = project.check_files(&files, Some(phase))?;
     let cap = cap.unwrap_or(project.config.cap as usize);
@@ -140,16 +141,24 @@ fn check(
 fn baseline(cwd: &Path) -> Result<u8, Error> {
     let project = load(cwd)?;
     let files = project.files(&[], cwd)?;
-    // No phase: rule severities, no old baseline, nothing suppressed counts.
+    // No phase and no old baseline (a broken one is rebuilt): rule
+    // severities, and suppressed problems are not recorded.
     let outcome = project.check_files(&files, None)?;
     let b = Baseline::from_problems(&outcome.problems);
     b.write(&project.root)?;
     println!(
         "Recorded {} in {} entries in {BASELINE_FILE} ({}).",
-        plural(outcome.problems.len(), "problem"),
+        plural(b.problems.iter().map(|e| e.count).sum(), "problem"),
         b.problems.len(),
         plural(outcome.files, "file")
     );
+    let skipped = outcome.problems.len() - b.problems.iter().map(|e| e.count).sum::<usize>();
+    if skipped > 0 {
+        eprintln!(
+            "duxit: note: {} not recorded: fix invalid `duxit-ignore` comments instead.",
+            plural(skipped, "problem")
+        );
+    }
     Ok(0)
 }
 

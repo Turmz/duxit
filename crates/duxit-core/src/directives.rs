@@ -1,9 +1,13 @@
 //! Inline exceptions: `duxit-ignore <rule-id>[, <rule-id>]: <reason>` in a
 //! comment (`<!-- -->`, `/* */` or `//`).
 //!
-//! A comment on its own line applies to the next line with code (other
-//! `duxit-ignore` comments in between are skipped, so they can stack). A
-//! comment after code applies to its own line. The reason is required.
+//! A comment on its own line applies to the next line with code: blank
+//! lines and other comments in between, `duxit-ignore` or not and on one
+//! line or several, are skipped, so directives can stack. A comment after
+//! code applies to its own line. The reason is required.
+//!
+//! Comments are found by text, not by parsing: `/** ... */` counts, and so
+//! does `// duxit-ignore` inside a TypeScript string.
 
 use crate::lines::LineIndex;
 
@@ -25,31 +29,15 @@ pub struct Directive {
 pub fn parse(src: &str) -> Vec<Directive> {
     let index = LineIndex::new(src);
     let found = scan(src);
-    let directive_lines: Vec<(usize, usize)> = found
-        .iter()
-        .map(|(s, e, _)| (index.line_col(*s).0, index.line_col(*e).0))
-        .collect();
-    let lines: Vec<&str> = src.lines().collect();
     let mut out = Vec::new();
-    for (i, (start, end, body)) in found.iter().enumerate() {
+    for (start, end, body) in &found {
         let (start_line, _) = index.line_col(*start);
         let line_start = src[..*start].rfind('\n').map_or(0, |p| p + 1);
         let trailing = !src[line_start..*start].trim().is_empty();
         let target_line = if trailing {
             start_line
         } else {
-            let mut l = directive_lines[i].1 + 1;
-            while l <= lines.len() {
-                let text = lines[l - 1].trim();
-                let only_directive = directive_lines
-                    .iter()
-                    .any(|(s, e)| *s == l && *e == l && is_comment_only(text));
-                if !text.is_empty() && !only_directive {
-                    break;
-                }
-                l += 1;
-            }
-            l
+            next_code_line(src, &index, *end)
         };
         let (ids, reason) = match body.split_once(':') {
             Some((ids, reason)) => (ids, Some(reason.trim())),
@@ -71,8 +59,42 @@ pub fn parse(src: &str) -> Vec<Directive> {
     out
 }
 
-fn is_comment_only(line: &str) -> bool {
-    line.starts_with("<!--") || line.starts_with("/*") || line.starts_with("//")
+/// The 1-based line of the first code after byte `from` (the end of a
+/// directive), skipping blank lines and comments. Past the last line when
+/// there is no code.
+fn next_code_line(src: &str, index: &LineIndex, from: usize) -> usize {
+    // Start of the line after the one `from` is on.
+    let mut pos = src[from..].find('\n').map_or(src.len(), |p| from + p + 1);
+    while pos < src.len() {
+        let line_end = src[pos..].find('\n').map_or(src.len(), |p| pos + p);
+        let line = &src[pos..line_end];
+        let text = line.trim_start();
+        let at = pos + (line.len() - text.len());
+        let close = if text.starts_with("<!--") {
+            Some("-->")
+        } else if text.starts_with("/*") {
+            Some("*/")
+        } else if text.starts_with("//") || text.trim().is_empty() {
+            None
+        } else {
+            return index.line_col(pos).0;
+        };
+        if let Some(close) = close {
+            let Some(p) = src[at + 2..].find(close) else {
+                break; // unclosed comment: no code follows
+            };
+            let after = at + 2 + p + close.len();
+            let rest_end = src[after..].find('\n').map_or(src.len(), |p| after + p);
+            if !src[after..rest_end].trim().is_empty() {
+                return index.line_col(after).0; // code after the comment
+            }
+            pos = rest_end;
+        } else {
+            pos = line_end;
+        }
+        pos += 1;
+    }
+    index.line_col(src.len()).0 + 1
 }
 
 /// `(comment start, comment end, body after the keyword)`.
@@ -80,17 +102,22 @@ fn scan(src: &str) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     for (k, _) in src.match_indices(KEYWORD) {
         let after = k + KEYWORD.len();
-        if src[after..]
-            .chars()
-            .next()
-            .is_some_and(|c| !c.is_whitespace())
-        {
+        let rest = &src[after..];
+        let boundary = rest.starts_with("-->")
+            || rest.starts_with("*/")
+            || rest
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace() || c == ':' || c == ',');
+        if !boundary {
             continue; // `duxit-ignored`, `duxit-ignore-x`
         }
         let line_start = src[..k].rfind('\n').map_or(0, |p| p + 1);
         let before = src[line_start..k].trim_end();
         let (opener, close) = if before.ends_with("<!--") {
             ("<!--", Some("-->"))
+        } else if before.ends_with("/**") {
+            ("/**", Some("*/"))
         } else if before.ends_with("/*") {
             ("/*", Some("*/"))
         } else if before.ends_with("//") {
@@ -153,6 +180,40 @@ mod tests {
             summary(src),
             [(vec!["a/b".into()], None, 2), (vec!["a/b".into()], None, 4)]
         );
+    }
+
+    #[test]
+    fn plain_and_multi_line_comments_are_skipped() {
+        let src = "<!-- duxit-ignore a/b: legacy -->\n\
+                   <!-- duxit-ignore c/d: reason\n     continued -->\n\
+                   <!-- why this is here -->\n\
+                   /* a plain\n   block */\n\
+                   // line comment\n\
+                   <input>\n\
+                   <!-- duxit-ignore e/f: x -->\n\
+                   <!-- note --> <b></b>\n";
+        let targets: Vec<usize> = parse(src).iter().map(|d| d.target_line).collect();
+        assert_eq!(targets, [8, 8, 10]);
+    }
+
+    #[test]
+    fn colon_or_close_right_after_the_keyword() {
+        let src = "<!-- duxit-ignore: legacy -->\n<i></i>\n<!-- duxit-ignore-->\n<b></b>\n\
+                   /** duxit-ignore a/b: jsdoc */\nconst x = 1;\n<!-- duxit-ignored: x -->\n";
+        assert_eq!(
+            summary(src),
+            [
+                (vec![], Some("legacy".into()), 2),
+                (vec![], None, 4),
+                (vec!["a/b".into()], Some("jsdoc".into()), 6),
+            ]
+        );
+    }
+
+    #[test]
+    fn unclosed_comment_has_no_target_code() {
+        let d = &parse("// duxit-ignore a/b: x\n<!-- open\n<input>\n")[0];
+        assert!(d.target_line > 3, "{}", d.target_line);
     }
 
     #[test]

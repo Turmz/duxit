@@ -2,7 +2,11 @@
 //! file and a fingerprint of the problem's source text (not line numbers),
 //! so unrelated edits do not invalidate it. Identical problems in one file
 //! share a fingerprint and are counted.
+//!
+//! `duxit/invalid-ignore` is never recorded or matched: a broken exception
+//! must be fixed, not baselined.
 
+use crate::builtin::INVALID_IGNORE_RULE;
 use crate::engine::Problem;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -40,7 +44,7 @@ impl Baseline {
     /// Record `problems`, sorted, with identical ones counted.
     pub fn from_problems(problems: &[Problem]) -> Self {
         let mut map: BTreeMap<Key, (usize, String)> = BTreeMap::new();
-        for p in problems {
+        for p in problems.iter().filter(|p| baselinable(p)) {
             map.entry(key(p)).or_insert((0, p.message.clone())).0 += 1;
         }
         Self {
@@ -91,7 +95,10 @@ impl Baseline {
     }
 
     /// Mark problems that the baseline covers. Each entry covers at most
-    /// `count` problems with its key; extra ones stay new.
+    /// `count` problems with its key; extra ones stay new. `problems` must be
+    /// in source order: when a file has more identical problems than the
+    /// entry counts, the first ones are baselined, even if the new one was
+    /// added above them.
     pub fn apply(&self, problems: &mut [Problem]) {
         let mut left: BTreeMap<Key, usize> = self
             .problems
@@ -103,7 +110,7 @@ impl Baseline {
                 )
             })
             .collect();
-        for p in problems {
+        for p in problems.iter_mut().filter(|p| baselinable(p)) {
             if let Some(n) = left.get_mut(&key(p))
                 && *n > 0
             {
@@ -112,6 +119,10 @@ impl Baseline {
             }
         }
     }
+}
+
+fn baselinable(p: &Problem) -> bool {
+    p.rule != INVALID_IGNORE_RULE
 }
 
 /// A stable 64-bit FNV-1a hash, as 16 hex digits. Stable across platforms

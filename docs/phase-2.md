@@ -38,10 +38,12 @@ ts/quoted-template.component.ts:5:37  error  opticaal/no-native-checkbox
 - Fix or patch: rules declare `fix: none|safe|patch`; real fixes come in Phase 3.
 
 `--format json` gives the same data: `problems` (capped; each with `rule`, `severity`,
-`blocking`, `baselined`, location, `message`, `fingerprint`), `suppressed` (with `reason`),
+`ruleSeverity`, `blocking`, `baselined`, location, `message`, `fingerprint`), `suppressed`
+(capped the same way; each with `reason`),
 `rules` (full prose as `why`, `link`, `fix` for each rule used), and `summary` (`files`,
 `problems`, `shown`, `omitted`, `errors`, `warnings`, `blocking`, `baselined`, `suppressed`),
-plus `mode` and `phase`.
+plus `mode` and `phase`. `severity` is after mode and baseline (always `warning` in advisory
+mode); `ruleSeverity` is the rule's own severity, so tools can still tell errors apart.
 
 ## Modes and phases
 
@@ -86,17 +88,23 @@ exit 0. One entry:
 - Key: rule id + file + fingerprint. The fingerprint is a stable 64-bit FNV-1a hash of the rule
   id and the problem's source text with whitespace collapsed (for templates: the opening tag).
   No line numbers, so edits elsewhere in the file keep the problem baselined; re-indenting or
-  re-wrapping the tag does too.
+  re-wrapping the tag does too. For `duxit/syntax-error` the text is the diagnostic plus the
+  source lines it points at, so the same diagnostic in another template is a new problem.
 - Identical problems in one file share a key; `count` says how many are known. One more
-  identical problem is new and blocks.
+  identical problem is new and blocks. Problems are matched in source order, so if the new one
+  is added above the known ones, the report marks the last one as new: the count is right, the
+  line may not be.
+- `duxit/invalid-ignore` is never recorded or matched: fix the comment instead.
 - `duxit baseline` records rule severities (no mode, no old baseline) and skips problems hidden
   by `duxit-ignore`. Run it again to drop fixed problems.
-- A broken baseline file is a duxit error (exit 2).
+- A broken baseline file is a duxit error for `duxit check` (exit 2); `duxit baseline` does not
+  read it, so it can rebuild it.
 
 ## Exceptions
 
 1. **Rule options.** A rule declares options with defaults in its front matter; a project sets
-   them in `duxit.json`. Unknown options and wrong JSON types are errors (exit 2).
+   them in `duxit.json`. Unknown options and wrong JSON types are errors (exit 2), also for a
+   rule with `"severity": "off"`.
 
    ```yaml
    options:
@@ -110,12 +118,18 @@ exit 0. One entry:
    No Phase 1–2 rule reads options yet; `duxit/no-px` (Phase 3) is the first.
 2. **Path ignores.** `ignore` in the rule front matter, plus `rules.<id>.ignore` in
    `duxit.json` (from Phase 1).
-3. **Inline.** `duxit-ignore <rule-id>[, <rule-id>]: <reason>` in `<!-- -->`, `/* */` or `//`.
-   - On its own line, it applies to the next line with code (several can stack).
+3. **Inline.** `duxit-ignore <rule-id>[, <rule-id>]: <reason>` in `<!-- -->`, `/* */`,
+   `/** */` or `//`.
+   - On its own line, it applies to the next line with code. Blank lines and other comments
+     (one-line or multi-line, `duxit-ignore` or not) in between are skipped, so several can
+     stack and an explaining comment can sit between.
    - After code on a line, it applies to that line.
    - It works in `.html` files and in inline templates in `.ts` files.
    - No reason, no rule id, or an unknown rule id gives `duxit/invalid-ignore` (error). With no
-     reason, the comment does not apply. See `docs/rules.md`.
+     reason, the comment does not apply. See `docs/rules.md`. Comments are checked in every
+     checked file, also where no rule applies.
+   - Comments are found by text, not parsed: `// duxit-ignore` inside a TypeScript string
+     counts as a directive.
 
 ## Acceptance (PLAN.md §6, Phase 2)
 
@@ -127,7 +141,12 @@ exit 0. One entry:
 | An inline allow with no reason is reported | `inline_ignore_needs_a_reason` (also: the comment does not apply; an unknown id is reported; suppressed problems appear with their reason) |
 
 Also tested: cap and order (`cap_shows_the_most_severe_first`), options
-(`rule_options_are_declared_and_typed`), broken baseline (`bad_baseline_is_an_error`),
+(`rule_options_are_declared_and_typed`, `options_of_disabled_rules_are_checked`), broken
+baseline (`bad_baseline_is_an_error`, `broken_baseline_can_be_rebuilt`), review fixes
+(`invalid_ignore_is_never_baselined`, `directives_are_checked_in_files_no_rule_applies_to`,
+`ignore_with_no_rule_id_before_the_colon_is_reported`,
+`stacked_and_commented_ignores_reach_the_code`, `syntax_error_fingerprint_follows_the_source`,
+`builtin_rule_ids_are_reserved`, `json_keeps_the_rule_severity_and_caps_suppressed`),
 directive parsing (`directives::tests`), and the pinned fingerprint hash
 (`baseline::tests`). The corpus project now uses `"mode": "strict"`.
 
@@ -135,7 +154,8 @@ directive parsing (`directives::tests`), and the pinned fingerprint hash
 
 - Default `--phase` is `ci` (see above).
 - An inline `duxit-ignore` on its own line applies to the next line with code.
-- `duxit/invalid-ignore` has severity `error` and cannot itself be ignored.
+- `duxit/invalid-ignore` has severity `error` and cannot itself be ignored or baselined.
+- Project rules cannot use a built-in rule id (`duxit/syntax-error`, `duxit/invalid-ignore`).
 - `--cap` and the cap also apply to `--format json` (it is meant for agents), with full
   counts in `summary`.
 

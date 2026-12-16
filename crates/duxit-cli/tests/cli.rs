@@ -688,3 +688,184 @@ fn rule_options_are_declared_and_typed() {
         stderr(&out)
     );
 }
+
+#[test]
+fn broken_baseline_can_be_rebuilt() {
+    let dir = project(&[("a.html", "<input type=\"checkbox\">\n")]);
+    write(dir.path(), ".duxit/baseline.json", "{bad");
+    let out = duxit(dir.path(), &["baseline"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(duxit(dir.path(), &["check"]).status.code(), Some(0));
+}
+
+#[test]
+fn invalid_ignore_is_never_baselined() {
+    let dir = project(&[("a.html", "<!-- duxit-ignore acme/typo: r -->\n<p></p>\n")]);
+    let out = duxit(dir.path(), &["baseline"]);
+    assert!(
+        stdout(&out).contains("Recorded 0 problems"),
+        "{}",
+        stdout(&out)
+    );
+    let (code, got) = run_phase(dir.path(), "ci");
+    assert_eq!(code, Some(1));
+    assert_eq!(got, vec![("error".into(), true, false)]);
+}
+
+#[test]
+fn directives_are_checked_in_files_no_rule_applies_to() {
+    let rule = RULE.replace(
+        "files: [\"**/*.html\", \"**/*.ts\"]",
+        "files: [\"**/*.html\"]",
+    );
+    assert_ne!(rule, RULE, "the rule's front matter changed");
+    let dir = project(&[("a.ts", "// duxit-ignore typo/rule: legacy\nconst a = 1;\n")]);
+    write(dir.path(), ".duxit/rules/no-native-checkbox.md", &rule);
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert_eq!(
+        problems(&json(&out)),
+        [("duxit/invalid-ignore".into(), "a.ts".into(), 1, 1)]
+    );
+    // The same with the only rule turned off.
+    let dir = project(&[("a.ts", "// duxit-ignore typo/rule: legacy\nconst a = 1;\n")]);
+    write(
+        dir.path(),
+        "duxit.json",
+        &format!("{{\"mode\": \"strict\", \"rules\": {{\"{ID}\": {{\"severity\": \"off\"}}}}}}"),
+    );
+    assert_eq!(duxit(dir.path(), &["check"]).status.code(), Some(1));
+}
+
+#[test]
+fn ignore_with_no_rule_id_before_the_colon_is_reported() {
+    let dir = project(&[(
+        "a.html",
+        "<!-- duxit-ignore: legacy -->\n<p></p>\n<!-- duxit-ignored: text -->\n",
+    )]);
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    let v = json(&out);
+    assert_eq!(
+        problems(&v),
+        [("duxit/invalid-ignore".into(), "a.html".into(), 1, 1)]
+    );
+    assert!(
+        v["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("names no rule"),
+        "{v}"
+    );
+}
+
+#[test]
+fn stacked_and_commented_ignores_reach_the_code() {
+    let dir = project(&[(
+        "a.html",
+        "<!-- duxit-ignore acme/no-marquee: legacy -->\n\
+         <!-- duxit-ignore opticaal/no-native-checkbox: reason\n     continued -->\n\
+         <!-- why this is here -->\n\
+         <input type=\"checkbox\"><marquee></marquee>\n",
+    )]);
+    write(dir.path(), ".duxit/rules/no-marquee.md", WARN_RULE);
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+    let v = json(&out);
+    assert!(problems(&v).is_empty(), "{v}");
+    assert_eq!(v["summary"]["suppressed"], 2);
+}
+
+#[test]
+fn syntax_error_fingerprint_follows_the_source() {
+    let dir = project(&[]);
+    write(
+        dir.path(),
+        "duxit.json",
+        r#"{"mode": "strict", "rules": {"duxit/syntax-error": {"severity": "error"}}}"#,
+    );
+    let file = |a: &str, b: &str| {
+        write(
+            dir.path(),
+            "a.component.ts",
+            &format!(
+                "@Component({{ template: `{a}` }})\nexport class A {{}}\n\
+                 @Component({{ template: `{b}` }})\nexport class B {{}}\n"
+            ),
+        );
+    };
+    file("<div><p></div>", "<div></div>");
+    let first = json(&duxit(dir.path(), &["check", "--format", "json"]));
+    assert_eq!(duxit(dir.path(), &["baseline"]).status.code(), Some(0));
+    // Fixed in A, the same diagnostic in B: new, so it blocks.
+    file("<div></div>", "<div><b></div>");
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let second = json(&out);
+    assert_eq!(
+        first["problems"][0]["message"],
+        second["problems"][0]["message"]
+    );
+    assert_eq!(out.status.code(), Some(1), "{second}");
+    assert_eq!(second["problems"][0]["line"], 3);
+}
+
+#[test]
+fn builtin_rule_ids_are_reserved() {
+    for id in ["duxit/invalid-ignore", "duxit/syntax-error"] {
+        let dir = project(&[]);
+        write(
+            dir.path(),
+            ".duxit/rules/no-native-checkbox.md",
+            &RULE.replace(ID, id),
+        );
+        let out = duxit(dir.path(), &["check"]);
+        assert_eq!(out.status.code(), Some(2), "{id}: {}", stdout(&out));
+        assert!(
+            stderr(&out).contains(&format!("rule id `{id}` is reserved")),
+            "{}",
+            stderr(&out)
+        );
+    }
+}
+
+#[test]
+fn options_of_disabled_rules_are_checked() {
+    let dir = project(&[]);
+    write(
+        dir.path(),
+        ".duxit/rules/no-native-checkbox.md",
+        &RULE.replace("fix: none\n", "fix: none\noptions:\n  allow: []\n"),
+    );
+    for (opts, err) in [
+        (r#""alow": []"#, "unknown option `alow`"),
+        (r#""allow": true"#, "expected an array, found a boolean"),
+    ] {
+        write(
+            dir.path(),
+            "duxit.json",
+            &format!("{{\"rules\": {{\"{ID}\": {{\"severity\": \"off\", {opts}}}}}}}"),
+        );
+        let out = duxit(dir.path(), &["check"]);
+        assert_eq!(out.status.code(), Some(2), "{opts}");
+        assert!(stderr(&out).contains(err), "{}", stderr(&out));
+    }
+}
+
+#[test]
+fn json_keeps_the_rule_severity_and_caps_suppressed() {
+    let ignored =
+        "<!-- duxit-ignore opticaal/no-native-checkbox: r -->\n<input type=\"checkbox\">\n";
+    let dir = project(&[(
+        "a.html",
+        &format!("{ignored}{ignored}<input type=\"radio\">\n"),
+    )]);
+    set_config_mode(dir.path(), "advisory");
+    let v = json(&duxit(
+        dir.path(),
+        &["check", "--format", "json", "--cap", "1"],
+    ));
+    assert_eq!(v["problems"][0]["severity"], "warning");
+    assert_eq!(v["problems"][0]["ruleSeverity"], "error");
+    assert_eq!(v["suppressed"].as_array().unwrap().len(), 1);
+    assert_eq!(v["summary"]["suppressed"], 2);
+}

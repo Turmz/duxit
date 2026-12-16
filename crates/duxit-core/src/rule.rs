@@ -30,7 +30,7 @@ use crate::pattern::Check;
 use crate::schema::Schema;
 use crate::{Error, Result};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -56,7 +56,7 @@ pub struct Rule {
 /// Files a template rule applies to when it has no `files`.
 pub const DEFAULT_TEMPLATE_FILES: &[&str] = &["**/*.html", "**/*.ts"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Warning,
