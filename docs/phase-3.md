@@ -131,24 +131,35 @@ rules; the whole corpus (59 files) 12 ms.
 
 ## Check on your repo (Ubuntu and macOS)
 
-Run this on your own machine, in your repo. Nothing from your repo goes into duxit.
+**Why:** PLAN.md says Phase 3 is done when duxit finds about the same problems in your real
+Opticaal repo as you know are there (~39 SCSS files with px, ~5 templates with a native
+checkbox or radio). That repo must not come into this public project (decision 27), so you
+run duxit on it on your own machine and send back only the counts.
 
-1. Build duxit (Rust 1.98 or newer; on both systems: `curl https://sh.rustup.rs -sSf | sh`):
+**What changes in your repo:** nothing you keep. duxit only reads files. You add a few duxit
+files for the test and delete them at the end. Do not commit them.
+
+1. Build duxit from this branch (needs Rust; install it with `curl https://sh.rustup.rs -sSf | sh`
+   on Ubuntu and macOS):
    ```sh
-   git clone https://github.com/Turmz/duxit && cd duxit && cargo build --release
+   git clone https://github.com/Turmz/duxit ~/duxit
+   cd ~/duxit && git checkout phase-3/ts-scss-rules-index && cargo build --release
    ```
-2. In your repo: `path/to/duxit/target/release/duxit init` (or add `"plugins": ["@duxit/angular"]`
-   to an existing `duxit.json`).
-3. Copy `tests/corpus/.duxit/rules/no-native-checkbox.md` and `known-op-token.md` into your
-   `.duxit/rules/`. In `known-op-token.md`, set `sources` to your generated token CSS (for
-   example `["packages/tokens/dist/**/*.css"]`). Add `"ignore": ["packages/ui/**"]` for the
-   checkbox rule if needed.
-4. Count problems and files per rule:
+   (After PR #5 is merged, skip the `git checkout`.)
+2. Go to the root of your Opticaal repo and add the test files:
    ```sh
-   duxit check --cap 0 --format json | python3 -c 'import json,sys,collections as c; p=json.load(sys.stdin)["problems"]; print(c.Counter(x["rule"] for x in p)); print({r: len({x["path"] for x in p if x["rule"]==r}) for r in sorted({x["rule"] for x in p})})'
+   cd path/to/opticaal
+   ~/duxit/target/release/duxit init
+   cp ~/duxit/tests/corpus/.duxit/rules/no-native-checkbox.md ~/duxit/tests/corpus/.duxit/rules/known-op-token.md .duxit/rules/
    ```
-5. Compare with ~39 SCSS files for `duxit/no-px` and ~5 templates for
-   `opticaal/no-native-checkbox`. Send me the two printed lines (counts only, no code).
+   In `.duxit/rules/known-op-token.md`, change `sources` to where your generated token CSS is
+   (for example `["packages/tokens/dist/**/*.css"]`).
+3. Count the problems per rule (first line) and the files per rule (second line):
+   ```sh
+   ~/duxit/target/release/duxit check --cap 0 --format json | python3 -c 'import json,sys,collections as c; p=json.load(sys.stdin)["problems"]; print(c.Counter(x["rule"] for x in p)); print({r: len({x["path"] for x in p if x["rule"]==r}) for r in sorted({x["rule"] for x in p})})'
+   ```
+4. Send me the two printed lines. They hold only rule names and numbers, no code.
+5. Remove the test files: `rm -r duxit.json .duxit`.
 
 ## Decisions I made (please confirm or change)
 
