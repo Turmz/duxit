@@ -322,6 +322,7 @@ impl Project {
                 )));
             }
         }
+        let index = Index::new(&root, &config.scss.load_paths);
         let mut known: BTreeSet<String> = rules.iter().map(|r| r.id.clone()).collect();
         known.insert(SYNTAX_ERROR_RULE.into());
         let mut active = Vec::new();
@@ -349,6 +350,22 @@ impl Project {
                         .filter_map(|v| v.as_str().map(str::to_string))
                         .collect();
                     globs(&list, &format!("rule `{}` option `{key}`", r.id))?;
+                    // A path that finds nothing (a typo, an unbuilt `dist`) would make
+                    // the rule pass or fail on everything. A built-in default, like
+                    // `**/*.xlf` in a project without translations, is not noted.
+                    let built_in = r
+                        .path
+                        .as_ref()
+                        .is_some_and(|p| crate::plugins::NAMES.iter().any(|n| p.starts_with(n)));
+                    let set_here =
+                        !built_in || settings.is_some_and(|s| s.options.contains_key(key));
+                    if set_here && !list.is_empty() && index.files(&list).is_empty() {
+                        notes.push(format!(
+                            "rule `{}` option `{key}` matches no files: {} (git-ignored folders are only searched when a pattern names the folder or the file exactly)",
+                            r.id,
+                            list.join(", ")
+                        ));
+                    }
                 }
             }
             let mut a = ActiveRule::new(r, severity, &ignore)?;
@@ -370,7 +387,7 @@ impl Project {
             syntax.ignore = globs(&settings.ignore, CONFIG_FILE)?;
         }
         Ok(Self {
-            index: Index::new(&root, &config.scss.load_paths),
+            index,
             ignore: globs(&config.ignore, CONFIG_FILE)?,
             root,
             config,

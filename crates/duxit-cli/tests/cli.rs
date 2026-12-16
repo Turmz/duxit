@@ -1171,3 +1171,40 @@ fn top_level_ignore_skips_files_for_every_rule() {
         );
     }
 }
+
+#[test]
+fn glob_options_that_match_no_files_are_noted() {
+    let token_rule = |sources: &str| {
+        format!(
+            "---\nid: opticaal/known-op-token\nseverity: error\noptions:\n  prefix: \"--op-\"\n  sources: [{sources}]\n---\nTokens.\n\n```check\nbuiltin: custom-property-defined\n```\n"
+        )
+    };
+    let dir = pack_project(
+        &[
+            (".gitignore", "dist/\n"),
+            ("tokens/dist/tokens.css", ":root { --op-a: 1px; }\n"),
+            ("a.scss", "a { color: var(--op-a); }\n"),
+        ],
+        r#"{"plugins": ["@duxit/angular"]}"#,
+    );
+    let note = "rule `opticaal/known-op-token` option `sources` matches no files";
+    // A typo, and a `**` search that skips the git-ignored dist folder.
+    for sources in ["\"tokenz/**/*.css\"", "\"**/tokens.css\""] {
+        write(dir.path(), ".duxit/rules/t.md", &token_rule(sources));
+        let out = duxit(dir.path(), &["check"]);
+        assert!(stderr(&out).contains(note), "{sources}: {}", stderr(&out));
+    }
+    // Naming the folder finds the file; the built-in `**/*.xlf` default is never noted.
+    write(
+        dir.path(),
+        ".duxit/rules/t.md",
+        &token_rule("\"tokens/dist/*.css\""),
+    );
+    let out = duxit(dir.path(), &["check"]);
+    assert!(
+        !stderr(&out).contains("matches no files"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(stdout(&out).contains("No problems"), "{}", stdout(&out));
+}
