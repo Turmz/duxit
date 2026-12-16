@@ -92,11 +92,34 @@ fn corpus_flags_exactly_the_expected_files() {
         [
             "html/malformed-bad-block.html",
             "html/malformed-unclosed.html",
+            "scss/malformed.scss",
             "ts/malformed.ts"
         ]
     );
-    assert_eq!(v["summary"]["errors"], 3);
-    assert_eq!(v["summary"]["files"], 41);
+    // Every rule of the corpus project, by count. A change here is a
+    // change in what duxit finds: check it by hand.
+    let mut counts = std::collections::BTreeMap::new();
+    for p in problems(&v) {
+        *counts.entry(p.0).or_insert(0) += 1;
+    }
+    let counts: Vec<(&str, i32)> = counts.iter().map(|(r, n)| (r.as_str(), *n)).collect();
+    assert_eq!(
+        counts,
+        [
+            ("duxit/i18n-id-exists", 1),
+            ("duxit/no-join-comma", 3),
+            ("duxit/no-legacy-control-flow", 9),
+            ("duxit/no-px", 31),
+            ("duxit/no-restricted-import", 2),
+            ("duxit/reduced-motion", 2),
+            ("duxit/syntax-error", 4),
+            ("opticaal/known-op-token", 1),
+            ("opticaal/no-native-checkbox", 3),
+        ]
+    );
+    // `duxit-ignore duxit/no-px: ...` in scss/comments.scss.
+    assert_eq!(v["summary"]["suppressed"], 1);
+    assert_eq!(v["summary"]["files"], 59);
 }
 
 #[test]
@@ -118,7 +141,7 @@ fn text_format_and_single_file() {
         "{text}"
     );
 
-    let out = duxit(&corpus(), &["check", "html/pipes.html", "ts/routes.ts"]);
+    let out = duxit(&corpus(), &["check", "html/bindings.html", "ts/routes.ts"]);
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(
         stdout(&out),
@@ -373,8 +396,18 @@ fn init_creates_a_valid_project_once() {
         stdout(&out),
         "No problems in 0 files. Mode advisory, phase ci.\n"
     );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".duxit/.gitignore")).unwrap(),
+        "cache/\n"
+    );
+    // `init` turns on the built-in pack: its 8 rules pass their fixtures.
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
+    assert!(
+        stdout(&out).ends_with("All 8 rules passed.\n"),
+        "{}",
+        stdout(&out)
+    );
     let out = duxit(dir.path(), &["init"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr(&out).contains("already exists"));
@@ -873,8 +906,8 @@ fn json_keeps_the_rule_severity_and_caps_suppressed() {
 #[test]
 fn explicit_non_template_files_are_not_scanned_for_ignores() {
     let note = "<!-- duxit-ignore -->\n// duxit-ignore acme/typo\n";
-    let dir = project(&[("README.md", note), ("a.scss", note)]);
-    let out = duxit(dir.path(), &["check", "README.md", "a.scss"]);
+    let dir = project(&[("README.md", note), ("notes.txt", note)]);
+    let out = duxit(dir.path(), &["check", "README.md", "notes.txt"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
 }
 
@@ -906,4 +939,126 @@ fn leading_ignore_with_code_after_it_covers_only_its_line() {
     let v = json(&out);
     assert_eq!(problems(&v), [(ID.into(), "a.html".into(), 2, 1)]);
     assert_eq!(v["suppressed"][0]["line"], 1);
+}
+
+/// A project with the built-in pack and no project rules.
+fn pack_project(files: &[(&str, &str)], config: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "duxit.json", config);
+    for (path, text) in files {
+        write(dir.path(), path, text);
+    }
+    dir
+}
+
+#[test]
+fn fix_turns_px_into_rem_where_it_is_exact() {
+    let scss = ".a { padding: 24px 3px; margin: -8px; border: 1px solid; gap: 5px; }\n\
+                @media (min-width: 768px) { .a { top: 0px; } }\n";
+    let dir = pack_project(
+        &[("a.scss", scss), ("b.scss", ".b { width: 7px; }\n")],
+        r#"{"mode": "strict", "packs": ["@duxit/angular"],
+            "rules": {"duxit/no-px": {"allow": ["1px"], "base": 16},
+                      "duxit/reduced-motion": {"severity": "off"}}}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
+    assert_eq!(out.status.code(), Some(1));
+    let v = json(&out);
+    let fixes: Vec<_> = v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["fix"].as_str().unwrap_or("-").to_string())
+        .collect();
+    // 768px is in a media query: reported, not fixed.
+    assert_eq!(
+        fixes,
+        [
+            "1.5rem",
+            "0.1875rem",
+            "-0.5rem",
+            "0.3125rem",
+            "-",
+            "0",
+            "0.4375rem"
+        ]
+    );
+    let text = stdout(&duxit(dir.path(), &["check", "a.scss"]));
+    assert!(
+        text.contains("  fix: replace with `1.5rem` (duxit check --fix)\n"),
+        "{text}"
+    );
+
+    let out = duxit(dir.path(), &["check", "--fix", "a.scss"]);
+    assert_eq!(stderr(&out), "duxit: fixed 5 problems in 1 file.\n");
+    assert_eq!(out.status.code(), Some(1), "the media query px is left");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.scss")).unwrap(),
+        ".a { padding: 1.5rem 0.1875rem; margin: -0.5rem; border: 1px solid; gap: 0.3125rem; }\n\
+         @media (min-width: 768px) { .a { top: 0; } }\n"
+    );
+    // Only the files checked are fixed.
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("b.scss")).unwrap(),
+        ".b { width: 7px; }\n"
+    );
+}
+
+#[test]
+fn packs_load_and_unknown_packs_are_noted() {
+    let dir = pack_project(
+        &[("a.html", "<p *ngIf=\"x\">{{ xs.join(', ') }}</p>\n")],
+        r#"{"packs": ["@duxit/angular", "@acme/rules"]}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(0), "advisory mode");
+    assert!(
+        stderr(&out).contains("pack `@acme/rules` is not loaded"),
+        "{}",
+        stderr(&out)
+    );
+    let rules: Vec<_> = problems(&json(&out)).into_iter().map(|p| p.0).collect();
+    assert_eq!(
+        rules,
+        ["duxit/no-legacy-control-flow", "duxit/no-join-comma"]
+    );
+    let text = stdout(&duxit(dir.path(), &["check"]));
+    assert!(
+        text.contains("see: @duxit/angular/no-legacy-control-flow.md"),
+        "{text}"
+    );
+}
+
+#[test]
+fn scss_imports_resolve_through_load_paths_and_cache() {
+    let dir = pack_project(
+        &[
+            ("libs/theme/_tokens.scss", ":root { --op-a: 1rem; }\n"),
+            (
+                "app/a.scss",
+                "@use 'tokens';\n.a { margin: var(--op-a); padding: var(--op-b); }\n",
+            ),
+            (
+                ".duxit/rules/known.md",
+                "---\nid: acme/known\nseverity: error\nfiles: \"**/*.scss\"\noptions:\n  prefix: \"--op-\"\n  sources: []\n---\nWhy.\n\n\
+                 ```check\nbuiltin: custom-property-defined\n```\n\n```fail scss\n.a { color: var(--op-x); }\n```\n\n\
+                 ```pass scss\n.a { color: var(--other); }\n```\n",
+            ),
+        ],
+        r#"{"mode": "strict", "scss": {"loadPaths": ["libs/theme"]}}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(
+        problems(&json(&out)),
+        [("acme/known".to_string(), "app/a.scss".to_string(), 2, 40)]
+    );
+    assert!(dir.path().join(".duxit/cache/index.json").is_file());
+    // A changed import is read again, not taken from the cache.
+    write(
+        dir.path(),
+        "libs/theme/_tokens.scss",
+        ":root { --op-a: 1rem; --op-b: 2rem; }\n",
+    );
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
 }

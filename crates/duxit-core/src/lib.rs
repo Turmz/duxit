@@ -3,10 +3,13 @@
 
 pub mod baseline;
 pub mod builtin;
+pub mod checks;
 pub mod config;
 pub mod directives;
 pub mod engine;
+pub mod index;
 pub mod lines;
+pub mod packs;
 pub mod pattern;
 pub mod policy;
 pub mod report;

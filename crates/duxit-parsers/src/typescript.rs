@@ -142,28 +142,60 @@ pub fn cook(raw: &str, base: usize) -> (String, Vec<usize>) {
     (text, offsets)
 }
 
-/// The result of [`inline_templates`].
+/// What duxit's rules need from one TypeScript file, from one parse.
 #[derive(Debug, Default)]
-pub struct InlineTemplates {
+pub struct Module {
+    /// Static inline templates (`template: \`...\``, `'...'` or `"..."`) of
+    /// `@Component({...})` decorators. A template literal with `${...}` is
+    /// skipped: Angular needs a static string.
     pub templates: Vec<InlineTemplate>,
-    /// oxc reported a syntax error. The templates found are still returned,
+    /// `templateUrl` values of `@Component` decorators.
+    pub template_urls: Vec<String>,
+    /// Module specifiers of `import`, `export ... from` and `import()`.
+    pub imports: Vec<Import>,
+    /// Every call expression.
+    pub calls: Vec<Call>,
+    /// oxc reported a syntax error. The facts found are still returned,
     /// but there may be more that oxc could not see.
     pub syntax_error: Option<SyntaxError>,
 }
 
-/// Find every static inline template (`template: \`...\``, `'...'` or
-/// `"..."`) in `@Component({...})` decorators. A template literal with
-/// `${...}` is skipped: Angular needs a static string.
-pub fn inline_templates(src: &str) -> InlineTemplates {
+/// The old name of [`Module`].
+pub type InlineTemplates = Module;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Import {
+    pub source: String,
+    /// The string literal, with its quotes.
+    pub span: Span,
+}
+
+/// `name(args)` or `object.name(args)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Call {
+    pub name: String,
+    /// Called as a member (`x.name(...)`).
+    pub member: bool,
+    /// Each argument's value if it is a static string, else `None`.
+    pub args: Vec<Option<String>>,
+    pub span: Span,
+}
+
+/// Find the inline templates of `src`. See [`module`].
+pub fn inline_templates(src: &str) -> Module {
+    module(src)
+}
+
+/// Parse `src` once and collect its [`Module`] facts.
+pub fn module(src: &str) -> Module {
     let alloc = Allocator::default();
     let ret = parse(&alloc, src);
     let mut finder = Finder {
         src,
-        templates: Vec::new(),
+        out: Module::default(),
     };
     finder.visit_program(&ret.program);
-    InlineTemplates {
-        templates: finder.templates,
+    Module {
         syntax_error: ret.diagnostics.first().map(|d| SyntaxError {
             message: d.message.to_string(),
             span: d
@@ -171,16 +203,86 @@ pub fn inline_templates(src: &str) -> InlineTemplates {
                 .first()
                 .map(|l| Span::new(l.offset() as usize, (l.offset() + l.len()) as usize)),
         }),
+        ..finder.out
     }
 }
 
 struct Finder<'s> {
     src: &'s str,
-    templates: Vec<InlineTemplate>,
+    out: Module,
+}
+
+fn span_of(s: oxc_span::Span) -> Span {
+    Span::new(s.start as usize, s.end as usize)
+}
+
+fn static_string(e: &ast::Expression) -> Option<String> {
+    match e {
+        ast::Expression::StringLiteral(s) => s.value.as_str().map(str::to_string),
+        ast::Expression::TemplateLiteral(t) if t.expressions.is_empty() => t
+            .quasis
+            .first()
+            .and_then(|q| q.value.cooked.and_then(|c| c.as_str().map(str::to_string))),
+        _ => None,
+    }
+}
+
+impl Finder<'_> {
+    fn import(&mut self, s: &ast::StringLiteral) {
+        let Some(source) = s.value.as_str() else {
+            return; // a lone surrogate: no real module has one
+        };
+        self.out.imports.push(Import {
+            source: source.to_string(),
+            span: span_of(s.span),
+        });
+    }
 }
 
 impl<'a> Visit<'a> for Finder<'_> {
+    fn visit_import_declaration(&mut self, it: &ast::ImportDeclaration<'a>) {
+        self.import(&it.source);
+    }
+
+    fn visit_export_from_declaration(&mut self, it: &ast::ExportFromDeclaration<'a>) {
+        self.import(&it.source);
+    }
+
+    fn visit_export_all_declaration(&mut self, it: &ast::ExportAllDeclaration<'a>) {
+        self.import(&it.source);
+    }
+
+    fn visit_import_expression(&mut self, it: &ast::ImportExpression<'a>) {
+        if let ast::Expression::StringLiteral(s) = &it.source {
+            self.import(s);
+        }
+        oxc_ast_visit::walk::walk_import_expression(self, it);
+    }
+
+    fn visit_call_expression(&mut self, it: &ast::CallExpression<'a>) {
+        let callee = match &it.callee {
+            ast::Expression::Identifier(id) => Some((id.name.to_string(), false)),
+            ast::Expression::StaticMemberExpression(m) => Some((m.property.name.to_string(), true)),
+            _ => None,
+        };
+        if let Some((name, member)) = callee {
+            let args = it
+                .arguments
+                .iter()
+                .map(|a| a.as_expression().and_then(static_string))
+                .collect();
+            self.out.calls.push(Call {
+                name,
+                member,
+                args,
+                span: span_of(it.span),
+            });
+        }
+        oxc_ast_visit::walk::walk_call_expression(self, it);
+    }
+
     fn visit_decorator(&mut self, it: &ast::Decorator<'a>) {
+        oxc_ast_visit::walk::walk_decorator(self, it);
         let ast::Expression::CallExpression(call) = &it.expression else {
             return;
         };
@@ -198,7 +300,14 @@ impl<'a> Visit<'a> for Finder<'_> {
                 continue;
             };
             let key = p.key.static_name();
-            if !key.is_some_and(|k| k.as_js_str().as_str() == Some("template")) {
+            let key = key.as_ref().and_then(|k| k.as_js_str().as_str());
+            if key == Some("templateUrl") {
+                if let Some(url) = static_string(&p.value) {
+                    self.out.template_urls.push(url);
+                }
+                continue;
+            }
+            if key != Some("template") {
                 continue;
             }
             // The span includes the delimiters; the text sits between them.
@@ -208,7 +317,7 @@ impl<'a> Visit<'a> for Finder<'_> {
                 _ => continue,
             };
             let span = Span::new(span.start as usize + 1, span.end as usize - 1);
-            self.templates.push(InlineTemplate::new(self.src, span));
+            self.out.templates.push(InlineTemplate::new(self.src, span));
         }
     }
 }
@@ -223,6 +332,36 @@ mod tests {
         let ret = parse(&alloc, "import type { A } from 'a';\nclass B {}\n");
         assert!(!ret.diagnostics.has_errors());
         assert_eq!(ret.program.body.len(), 2);
+    }
+
+    #[test]
+    fn collects_imports_calls_and_template_urls() {
+        let src = "import { a } from '@angular/router';\nimport type { B } from './b';\n\
+                   export * from 'c';\nexport { d } from \"d\";\nconst e = import('e');\n\
+                   @Component({ templateUrl: './x.html' })\nclass X { f() { return xs?.join(', ') + join(`;`, y(z)); } }\n";
+        let m = module(src);
+        assert_eq!(m.syntax_error, None);
+        let imports: Vec<_> = m.imports.iter().map(|i| i.source.as_str()).collect();
+        assert_eq!(imports, ["@angular/router", "./b", "c", "d", "e"]);
+        assert_eq!(
+            &src[m.imports[0].span.start..m.imports[0].span.end],
+            "'@angular/router'"
+        );
+        assert_eq!(m.template_urls, ["./x.html"]);
+        let calls: Vec<_> = m
+            .calls
+            .iter()
+            .map(|c| (c.name.as_str(), c.member, c.args.clone()))
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                ("Component", false, vec![None]),
+                ("join", true, vec![Some(", ".into())]),
+                ("join", false, vec![Some(";".into()), None]),
+                ("y", false, vec![None]),
+            ]
+        );
     }
 
     #[test]

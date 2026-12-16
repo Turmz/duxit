@@ -1,0 +1,31 @@
+---
+id: duxit/hover-needs-fallback
+severity: warning
+files: ["**/*.scss", "**/*.css"]
+options:
+  properties: ["opacity", "visibility", "display"]
+---
+Touch screens have no hover. A control that only appears on `:hover` cannot be reached
+there. When a `:hover` rule reveals something (sets `opacity`, `visibility` or `display`),
+add a `@media (hover: none)` block that shows it without hover.
+
+Option `properties`: the properties that count as "reveal".
+
+```check
+builtin: hover-needs-fallback
+```
+
+```fail scss
+.card__actions { opacity: 0; }
+.card:hover .card__actions { opacity: 1; }
+```
+
+```pass scss
+.card__actions { opacity: 0; }
+.card:hover .card__actions { opacity: 1; }
+@media (hover: none) { .card__actions { opacity: 1; } }
+```
+
+```pass scss
+.link:hover { text-decoration: underline; }
+```

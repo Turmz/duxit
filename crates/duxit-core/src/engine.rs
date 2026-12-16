@@ -4,21 +4,23 @@
 
 use crate::baseline::{Baseline, fingerprint};
 use crate::builtin::{INVALID_IGNORE_RULE, SYNTAX_ERROR_RULE};
+use crate::checks::{self, Hit};
 use crate::config::{Config, Mode, SeverityOverride};
+use crate::index::Index;
 use crate::lines::LineIndex;
 use crate::pattern::Pattern;
 use crate::policy::{Phase, classify};
-use crate::rule::{self, Rule, Severity};
+use crate::rule::{self, Fix, Rule, Severity};
 use crate::{CONFIG_FILE, Error, RULES_DIR, Result};
 use crate::{builtin, directives};
-use duxit_parsers::{template, typescript};
+use duxit_parsers::{scss, template, typescript};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Extensions duxit checks when it walks a folder.
-pub const EXTENSIONS: &[&str] = &["html", "ts"];
+pub const EXTENSIONS: &[&str] = &["html", "ts", "scss", "css"];
 
 /// One problem in one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -44,6 +46,15 @@ pub struct Problem {
     /// The rule's severity (after `duxit.json`), before mode and baseline:
     /// in advisory mode `severity` is always `warning`, this is not.
     pub rule_severity: Severity,
+    /// A safe fix: the text that replaces the problem's range
+    /// (`duxit check --fix` applies it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+    /// Byte range in the file.
+    #[serde(skip)]
+    pub start: usize,
+    #[serde(skip)]
+    pub end: usize,
 }
 
 impl Problem {
@@ -79,6 +90,9 @@ impl Problem {
             message,
             fingerprint: fingerprint(rule, text),
             rule_severity: severity,
+            fix: None,
+            start,
+            end,
         }
     }
 }
@@ -187,6 +201,8 @@ pub struct Project {
     pub baseline: Option<Baseline>,
     /// Non-fatal notes for stderr (unknown rule ids in `duxit.json`, ...).
     pub notes: Vec<String>,
+    /// Cross-file facts, cached in `.duxit/cache/`.
+    pub index: Index,
 }
 
 /// The result of a check run.
@@ -242,7 +258,7 @@ impl Project {
     /// so `duxit baseline` can rebuild a broken one.
     pub fn load(root: &Path) -> Result<Self> {
         let config = Config::load(&root.join(CONFIG_FILE))?;
-        let mut rules = Vec::new();
+        let mut rules = crate::packs::rules(&config.packs)?;
         for (_, r) in rule::load_dir(&root.join(RULES_DIR))? {
             rules.push(r?);
         }
@@ -257,10 +273,13 @@ impl Project {
 
     pub fn new(root: PathBuf, config: Config, rules: Vec<Rule>) -> Result<Self> {
         let mut notes = Vec::new();
-        if !config.packs.is_empty() {
-            notes.push(format!(
-                "{CONFIG_FILE}: `packs` are not loaded yet; ignored"
-            ));
+        for pack in &config.packs {
+            if !crate::packs::NAMES.contains(&pack.as_str()) {
+                notes.push(format!(
+                    "{CONFIG_FILE}: pack `{pack}` is not loaded: only the built-in packs ({}) are, for now",
+                    crate::packs::NAMES.join(", ")
+                ));
+            }
         }
         for id in config.rules.keys() {
             if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
@@ -328,6 +347,7 @@ impl Project {
             syntax.ignore = globs(&settings.ignore, CONFIG_FILE)?;
         }
         Ok(Self {
+            index: Index::new(&root, &config.scss.load_paths),
             root,
             config,
             rules: active,
@@ -402,7 +422,7 @@ impl Project {
             let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
             match String::from_utf8(bytes) {
                 Ok(src) => {
-                    let r = check_source(&rules, &self.known, &rel, &src, syntax);
+                    let r = check_source(&rules, &self.known, &self.index, &rel, &src, syntax);
                     outcome.problems.extend(r.problems);
                     outcome.suppressed.extend(r.suppressed);
                 }
@@ -451,7 +471,45 @@ impl Project {
         outcome
             .suppressed
             .sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
+        self.index.save();
         Ok(outcome)
+    }
+
+    /// Apply the safe fixes of `outcome` to the files. Fixes that overlap
+    /// an earlier one in the same file are skipped. Returns the number of
+    /// fixes applied and of files changed.
+    pub fn apply_fixes(&self, outcome: &Outcome) -> Result<(usize, usize)> {
+        let mut by_file: BTreeMap<&str, Vec<&Problem>> = BTreeMap::new();
+        for p in outcome.problems.iter().filter(|p| p.fix.is_some()) {
+            by_file.entry(&p.path).or_default().push(p);
+        }
+        let (mut fixes, mut files) = (0, 0);
+        for (rel, mut problems) in by_file {
+            let path = self.root.join(rel);
+            let mut src =
+                std::fs::read_to_string(&path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
+            problems.sort_by_key(|p| std::cmp::Reverse((p.start, p.end)));
+            let mut limit = usize::MAX;
+            let mut applied = 0;
+            for p in problems {
+                let fits = p.end <= limit
+                    && p.end <= src.len()
+                    && src.is_char_boundary(p.start)
+                    && src.is_char_boundary(p.end);
+                if !fits {
+                    continue;
+                }
+                src.replace_range(p.start..p.end, p.fix.as_deref().unwrap_or_default());
+                limit = p.start;
+                applied += 1;
+            }
+            if applied > 0 {
+                std::fs::write(&path, src).map_err(|e| Error::new(format!("{rel}: {e}")))?;
+                fixes += applied;
+                files += 1;
+            }
+        }
+        Ok((fixes, files))
     }
 }
 
@@ -524,73 +582,207 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
 }
 
 /// A template, and for an inline template the map back to the `.ts` file.
-struct Parsed {
-    inline: Option<typescript::InlineTemplate>,
-    template: template::Template,
+pub struct Parsed {
+    pub inline: Option<typescript::InlineTemplate>,
+    pub template: template::Template,
 }
 
 impl Parsed {
     /// Source offset of a template offset.
-    fn pos(&self, offset: usize) -> usize {
+    pub fn pos(&self, offset: usize) -> usize {
         self.inline
             .as_ref()
             .map_or(offset, |t| t.source_offset(offset))
     }
 }
 
-/// Parse a file's templates: the whole file for `.html`, each inline
-/// template for `.ts`. With `syntax` set, syntax errors become problems of
-/// that severity.
-fn templates(
+/// One file, parsed once for every rule.
+pub struct FileCtx<'a> {
+    pub rel: &'a str,
+    /// The absolute path (it may not exist, for a rule fixture).
+    pub path: PathBuf,
+    pub src: &'a str,
+    /// The whole file for `.html`; the inline templates for `.ts`.
+    pub templates: &'a [Parsed],
+    /// `.ts` files.
+    pub module: Option<&'a typescript::Module>,
+    /// `.scss` and `.css` files.
+    pub sheet: Option<&'a scss::Stylesheet>,
+}
+
+fn extension(rel: &str) -> &str {
+    rel.rsplit_once('.').map_or("", |(_, e)| e)
+}
+
+/// Parse a file by its extension: `.ts` (with its inline templates),
+/// `.html`, `.scss`/`.css`. Syntax errors are collected as
+/// `(start, end, message)`.
+fn parse_file(
     rel: &str,
     src: &str,
-    index: &LineIndex,
-    syntax: Option<Severity>,
-    problems: &mut Vec<Problem>,
-) -> Vec<Parsed> {
-    let mut out = Vec::new();
-    let mut errors = Vec::new();
-    if rel.ends_with(".ts") {
-        let found = typescript::inline_templates(src);
-        if let Some(err) = found.syntax_error {
-            let span = err.span.unwrap_or_default();
-            errors.push((
-                span.start,
-                span.end,
-                format!(
-                    "TypeScript syntax error; inline templates may be missed: {}",
-                    err.message
-                ),
-            ));
+    errors: &mut Vec<(usize, usize, String)>,
+) -> (
+    Vec<Parsed>,
+    Option<typescript::Module>,
+    Option<scss::Stylesheet>,
+) {
+    let mut templates = Vec::new();
+    let mut module = None;
+    let mut sheet = None;
+    match extension(rel) {
+        "ts" => {
+            let mut m = typescript::module(src);
+            if let Some(err) = &m.syntax_error {
+                let span = err.span.unwrap_or_default();
+                errors.push((
+                    span.start,
+                    span.end,
+                    format!(
+                        "TypeScript syntax error; some problems may be missed: {}",
+                        err.message
+                    ),
+                ));
+            }
+            for tpl in std::mem::take(&mut m.templates) {
+                templates.push(Parsed {
+                    template: template::parse(tpl.text()),
+                    inline: Some(tpl),
+                });
+            }
+            module = Some(m);
         }
-        for tpl in found.templates {
-            out.push(Parsed {
-                template: template::parse(tpl.text()),
-                inline: Some(tpl),
-            });
-        }
-    } else if rel.ends_with(".html") {
-        out.push(Parsed {
+        "html" => templates.push(Parsed {
             inline: None,
             template: template::parse(src),
-        });
+        }),
+        "scss" | "css" => {
+            let s = scss::stylesheet(src);
+            if let Some(first) = s.errors.first() {
+                let span = first.span.unwrap_or_default();
+                errors.push((
+                    span.start,
+                    span.end,
+                    format!(
+                        "SCSS syntax error: {}{}",
+                        first.message,
+                        more(s.errors.len())
+                    ),
+                ));
+            }
+            sheet = Some(s);
+        }
+        _ => {}
     }
-    for p in &out {
+    for p in &templates {
         if let Some(first) = p.template.errors.first() {
             let span = first.span.unwrap_or_default();
-            let more = p.template.errors.len() - 1;
-            let more = if more > 0 {
-                format!(" (+{more} more)")
-            } else {
-                String::new()
-            };
             errors.push((
                 p.pos(span.start),
                 p.pos(span.end),
-                format!("template syntax error: {}{more}", first.message),
+                format!(
+                    "template syntax error: {}{}",
+                    first.message,
+                    more(p.template.errors.len())
+                ),
             ));
         }
     }
+    (templates, module, sheet)
+}
+
+/// ` (+N more)` for `count` errors, of which one is shown.
+fn more(count: usize) -> String {
+    if count > 1 {
+        format!(" (+{} more)", count - 1)
+    } else {
+        String::new()
+    }
+}
+
+/// Every hit of one pattern in a file.
+fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &Index) -> Vec<Hit> {
+    let hit = |start, end, message: String| Hit {
+        start,
+        end,
+        message: rule.rule.message.clone().unwrap_or(message),
+        fix: None,
+    };
+    let mut out = Vec::new();
+    match pattern {
+        Pattern::TemplateElement(sels) => {
+            for p in file.templates {
+                for el in &p.template.elements {
+                    if let Some(sel) = sels.iter().find(|s| s.matches(el)) {
+                        out.push(hit(
+                            p.pos(el.span.start),
+                            p.pos(el.span.end),
+                            format!("`<{}>` matches `{}`", el.name, sel.text),
+                        ));
+                    }
+                }
+            }
+        }
+        Pattern::Import(specs) => {
+            for i in file
+                .module
+                .map(|m| m.imports.as_slice())
+                .unwrap_or_default()
+            {
+                if let Some(spec) = specs
+                    .iter()
+                    .find(|s| crate::pattern::import_matches(s, &i.source))
+                {
+                    out.push(hit(
+                        i.span.start,
+                        i.span.end,
+                        format!("import of `{}` matches `{spec}`", i.source),
+                    ));
+                }
+            }
+        }
+        Pattern::Call(call) => {
+            let message =
+                |c: &typescript::Call| format!("`{}` call matches `{}`", c.name, call.text);
+            for c in file.module.map(|m| m.calls.as_slice()).unwrap_or_default() {
+                if call.matches(c) {
+                    out.push(hit(c.span.start, c.span.end, message(c)));
+                }
+            }
+            // Template expressions: parse each as TypeScript.
+            for p in file.templates {
+                for e in &p.template.expressions {
+                    let text = match p.inline.as_ref() {
+                        Some(t) => &t.text()[e.start..e.end],
+                        None => &file.src[e.start..e.end],
+                    };
+                    for c in typescript::module(text).calls {
+                        if call.matches(&c) {
+                            let (s, t) = (e.start + c.span.start, e.start + c.span.end);
+                            out.push(hit(p.pos(s), p.pos(t), message(&c)));
+                        }
+                    }
+                }
+            }
+        }
+        Pattern::Builtin(name) => out = checks::run(name, file, &rule.options, index),
+    }
+    out
+}
+
+fn run_rules(
+    rules: &[&ActiveRule],
+    index: &Index,
+    rel: &str,
+    src: &str,
+    lines: &LineIndex,
+    syntax: Option<Severity>,
+) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    if rules.is_empty() {
+        return problems;
+    }
+    let mut errors = Vec::new();
+    let (templates, module, sheet) = parse_file(rel, src, &mut errors);
     if let Some(severity) = syntax {
         for (start, end, message) in errors {
             let text = format!("{message}\n{}", context(src, start, end));
@@ -598,7 +790,7 @@ fn templates(
                 SYNTAX_ERROR_RULE,
                 severity,
                 rel,
-                index,
+                lines,
                 start,
                 end,
                 message,
@@ -606,7 +798,35 @@ fn templates(
             ));
         }
     }
-    out
+    let file = FileCtx {
+        rel,
+        path: index.root().join(rel),
+        src,
+        templates: &templates,
+        module: module.as_ref(),
+        sheet: sheet.as_ref(),
+    };
+    for r in rules {
+        for pattern in &r.rule.check.patterns {
+            for h in pattern_hits(pattern, r, &file, index) {
+                let mut p = Problem::new(
+                    &r.rule.id,
+                    r.severity,
+                    rel,
+                    lines,
+                    h.start,
+                    h.end,
+                    h.message,
+                    &src[h.start..h.end],
+                );
+                if r.rule.fix == Fix::Safe {
+                    p.fix = h.fix;
+                }
+                problems.push(p);
+            }
+        }
+    }
+    problems
 }
 
 /// The source a syntax error points at, for its fingerprint: the whole
@@ -628,61 +848,14 @@ fn context(src: &str, start: usize, end: usize) -> &str {
 pub fn check_source(
     rules: &[&ActiveRule],
     known: &BTreeSet<String>,
+    index: &Index,
     rel: &str,
     src: &str,
     syntax: Option<Severity>,
 ) -> FileResult {
-    let index = LineIndex::new(src);
-    let problems = run_rules(rules, rel, src, &index, syntax);
-    apply_directives(problems, known, rel, src, &index)
-}
-
-fn run_rules(
-    rules: &[&ActiveRule],
-    rel: &str,
-    src: &str,
-    index: &LineIndex,
-    syntax: Option<Severity>,
-) -> Vec<Problem> {
-    let mut problems = Vec::new();
-    let needs_templates = rules.iter().any(|r| {
-        r.rule
-            .check
-            .patterns
-            .iter()
-            .any(|p| matches!(p, Pattern::TemplateElement(_)))
-    });
-    if !needs_templates {
-        return problems;
-    }
-    let parsed = templates(rel, src, index, syntax, &mut problems);
-    for r in rules {
-        for p in &parsed {
-            for el in &p.template.elements {
-                let hit = r.rule.check.patterns.iter().find_map(|pat| match pat {
-                    Pattern::TemplateElement(sels) => sels.iter().find(|s| s.matches(el)),
-                });
-                let Some(sel) = hit else { continue };
-                let (start, end) = (p.pos(el.span.start), p.pos(el.span.end));
-                let message = r
-                    .rule
-                    .message
-                    .clone()
-                    .unwrap_or_else(|| format!("`<{}>` matches `{}`", el.name, sel.text));
-                problems.push(Problem::new(
-                    &r.rule.id,
-                    r.severity,
-                    rel,
-                    index,
-                    start,
-                    end,
-                    message,
-                    &src[start..end],
-                ));
-            }
-        }
-    }
-    problems
+    let lines = LineIndex::new(src);
+    let problems = run_rules(rules, index, rel, src, &lines, syntax);
+    apply_directives(problems, known, rel, src, &lines)
 }
 
 /// Hide problems named by a valid `duxit-ignore` on their line. A directive

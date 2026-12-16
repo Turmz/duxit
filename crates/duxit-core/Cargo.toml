@@ -18,8 +18,7 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.1.0"
 serde_json = "1.0.157"
-
-[dev-dependencies]
+# Rule fixtures run in a temporary project.
 tempfile = "3"
 
 [lints]

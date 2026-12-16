@@ -2,5 +2,14 @@
   "$schema": "https://duxit.dev/schema/v0.json",
   "mode": "strict",
   "cap": 5,
-  "rules": {}
+  "packs": ["@duxit/angular"],
+  "rules": {
+    "duxit/no-restricted-import": {
+      "paths": [
+        { "name": "@angular/router", "message": "view models get route data from the component" },
+        "@angular/animations"
+      ],
+      "ignore": ["**/*.component.ts", "**/routes.ts"]
+    }
+  }
 }

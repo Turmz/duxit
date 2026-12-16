@@ -1,1 +1,3 @@
 /target
+# duxit's index cache (tests run duxit in tests/corpus).
+.duxit/cache/
