@@ -258,7 +258,7 @@ impl Project {
     /// so `duxit baseline` can rebuild a broken one.
     pub fn load(root: &Path) -> Result<Self> {
         let config = Config::load(&root.join(CONFIG_FILE))?;
-        let mut rules = crate::packs::rules(&config.packs)?;
+        let mut rules = crate::plugins::rules(&config.plugins)?;
         for (_, r) in rule::load_dir(&root.join(RULES_DIR))? {
             rules.push(r?);
         }
@@ -273,11 +273,11 @@ impl Project {
 
     pub fn new(root: PathBuf, config: Config, rules: Vec<Rule>) -> Result<Self> {
         let mut notes = Vec::new();
-        for pack in &config.packs {
-            if !crate::packs::NAMES.contains(&pack.as_str()) {
+        for plugin in &config.plugins {
+            if !crate::plugins::NAMES.contains(&plugin.as_str()) {
                 notes.push(format!(
-                    "{CONFIG_FILE}: pack `{pack}` is not loaded: only the built-in packs ({}) are, for now",
-                    crate::packs::NAMES.join(", ")
+                    "{CONFIG_FILE}: plugin `{plugin}` is not loaded: only the built-in plugins ({}) are, for now",
+                    crate::plugins::NAMES.join(", ")
                 ));
             }
         }

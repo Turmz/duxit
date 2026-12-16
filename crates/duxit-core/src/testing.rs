@@ -31,10 +31,10 @@ impl RuleTest {
 /// rule id both fail, because `duxit check` refuses to load them.
 pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
     let mut out: Vec<RuleTest> = Vec::new();
-    // Rules of the built-in packs the project turns on.
+    // Rules of the built-in plugins the project turns on.
     let config_path = root.join(CONFIG_FILE);
     if config_path.is_file() {
-        for rule in crate::packs::rules(&Config::load(&config_path)?.packs)? {
+        for rule in crate::plugins::rules(&Config::load(&config_path)?.plugins)? {
             let path = rule
                 .path
                 .as_ref()

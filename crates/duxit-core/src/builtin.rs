@@ -1,5 +1,5 @@
 //! Built-in rules: problems duxit itself reports. Their "why" text and link
-//! live here; project and pack rules take theirs from the rule file.
+//! live here; project and plugin rules take theirs from the rule file.
 
 /// A file has a syntax error or is not valid UTF-8.
 pub const SYNTAX_ERROR_RULE: &str = "duxit/syntax-error";

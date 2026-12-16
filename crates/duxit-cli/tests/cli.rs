@@ -400,7 +400,7 @@ fn init_creates_a_valid_project_once() {
         std::fs::read_to_string(dir.path().join(".duxit/.gitignore")).unwrap(),
         "cache/\n"
     );
-    // `init` turns on the built-in pack: its 8 rules pass their fixtures.
+    // `init` turns on the built-in plugin: its 8 rules pass their fixtures.
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(
@@ -941,7 +941,7 @@ fn leading_ignore_with_code_after_it_covers_only_its_line() {
     assert_eq!(v["suppressed"][0]["line"], 1);
 }
 
-/// A project with the built-in pack and no project rules.
+/// A project with the built-in plugin and no project rules.
 fn pack_project(files: &[(&str, &str)], config: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "duxit.json", config);
@@ -957,7 +957,7 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
                 @media (min-width: 768px) { .a { top: 0px; } }\n";
     let dir = pack_project(
         &[("a.scss", scss), ("b.scss", ".b { width: 7px; }\n")],
-        r#"{"mode": "strict", "packs": ["@duxit/angular"],
+        r#"{"mode": "strict", "plugins": ["@duxit/angular"],
             "rules": {"duxit/no-px": {"allow": ["1px"], "base": 16},
                       "duxit/reduced-motion": {"severity": "off"}}}"#,
     );
@@ -1008,12 +1008,12 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
 fn packs_load_and_unknown_packs_are_noted() {
     let dir = pack_project(
         &[("a.html", "<p *ngIf=\"x\">{{ xs.join(', ') }}</p>\n")],
-        r#"{"packs": ["@duxit/angular", "@acme/rules"]}"#,
+        r#"{"plugins": ["@duxit/angular", "@acme/rules"]}"#,
     );
     let out = duxit(dir.path(), &["check", "--format", "json"]);
     assert_eq!(out.status.code(), Some(0), "advisory mode");
     assert!(
-        stderr(&out).contains("pack `@acme/rules` is not loaded"),
+        stderr(&out).contains("plugin `@acme/rules` is not loaded"),
         "{}",
         stderr(&out)
     );

@@ -15,7 +15,7 @@ pub struct Config {
     #[serde(default = "default_cap")]
     pub cap: u32,
     #[serde(default)]
-    pub packs: Vec<String>,
+    pub plugins: Vec<String>,
     #[serde(default)]
     pub scss: ScssSettings,
     #[serde(default)]
@@ -66,7 +66,7 @@ pub const INIT_CONFIG: &str = r#"{
   "$schema": "https://duxit.dev/schema/v0.json",
   "mode": "advisory",
   "cap": 5,
-  "packs": ["@duxit/angular"],
+  "plugins": ["@duxit/angular"],
   "rules": {}
 }
 "#;
@@ -76,6 +76,11 @@ impl Config {
     pub fn parse(text: &str, what: &str) -> Result<Self> {
         let value: serde_json::Value = serde_json::from_str(text)
             .map_err(|e| Error::new(format!("{what}: not valid JSON: {e}")))?;
+        if value.get("packs").is_some() {
+            return Err(Error::new(format!(
+                "{what}: `packs` is now called `plugins`; rename the key"
+            )));
+        }
         Schema::Config.validate(&value, what)?;
         serde_json::from_value(value).map_err(|e| Error::new(format!("{what}: {e}")))
     }
@@ -96,7 +101,7 @@ mod tests {
         let c = Config::parse(INIT_CONFIG, "duxit.json").unwrap();
         assert_eq!(c.mode, Mode::Advisory);
         assert_eq!(c.cap, 5);
-        assert_eq!(c.packs, ["@duxit/angular"]);
+        assert_eq!(c.plugins, ["@duxit/angular"]);
         let c = Config::parse(r#"{"scss": {"loadPaths": ["libs/styles"]}}"#, "x").unwrap();
         assert_eq!(c.scss.load_paths, ["libs/styles"]);
     }
@@ -122,6 +127,8 @@ mod tests {
         assert!(err.contains("/mode"), "{err}");
         assert!(err.contains("/cap"), "{err}");
         assert!(err.contains("extra"), "{err}");
+        let err = Config::parse(r#"{"packs": []}"#, "duxit.json").unwrap_err();
+        assert!(err.0.contains("`packs` is now called `plugins`"), "{err}");
         let err = Config::parse(r#"{"rules": {"NoScope": {}}}"#, "duxit.json").unwrap_err();
         assert!(err.0.contains("NoScope"), "{err}");
         assert!(

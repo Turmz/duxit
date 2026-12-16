@@ -2,9 +2,9 @@
 
 duxit reports these itself. Project rules live in rule files (`.duxit/rules/*.md`).
 
-The built-in pack `@duxit/angular` (turn it on with `"packs": ["@duxit/angular"]` in
+The built-in plugin `@duxit/angular` (turn it on with `"plugins": ["@duxit/angular"]` in
 `duxit.json`) has eight rules. Their prose, options and fixtures are in
-[`crates/duxit-core/packs/angular/`](../crates/duxit-core/packs/angular/):
+[`crates/duxit-core/plugins/angular/`](../crates/duxit-core/plugins/angular/):
 `duxit/no-px`, `duxit/no-legacy-control-flow`, `duxit/no-join-comma`,
 `duxit/i18n-id-exists`, `duxit/no-menu-role-without-keys`, `duxit/hover-needs-fallback`,
 `duxit/reduced-motion` and `duxit/no-restricted-import`. See `docs/phase-3.md`.

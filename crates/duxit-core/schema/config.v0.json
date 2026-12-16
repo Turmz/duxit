@@ -16,8 +16,8 @@
       "type": "integer",
       "minimum": 0
     },
-    "packs": {
-      "description": "Rule packs to load. Built in: @duxit/angular. npm packs come in Phase 5.",
+    "plugins": {
+      "description": "Rule plugins to load. Built in: @duxit/angular. npm plugins come in Phase 5.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true

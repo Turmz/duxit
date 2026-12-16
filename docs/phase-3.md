@@ -10,37 +10,37 @@ Status: **built, waiting for review and the check on the owner's repo.** Date: 1
 | 1. TS patterns: `ts.import`, `ts.call` (also in template expressions) | `duxit-core/src/pattern.rs`, `duxit-parsers/src/typescript.rs` (`module`), `template.rs` (`expressions`) |
 | 2. SCSS parser integration, `@use/@forward/@import` resolution (relative, load paths, `node_modules`, `~`, tsconfig/Nx `paths`) | `duxit-parsers/src/scss.rs` (`stylesheet`), `duxit-core/src/index.rs` (`resolve_scss`) |
 | 3. Index: custom properties per file and through imports, XLF ids, template↔component (`templateUrl`), on-disk cache | `duxit-core/src/index.rs`, `.duxit/cache/index.json` |
-| 4. The rest of the §5 rules, each with fixtures | `duxit-core/packs/angular/*.md`, `duxit-core/src/checks.rs`, `tests/corpus/.duxit/rules/known-op-token.md` |
+| 4. The rest of the §5 rules, each with fixtures | `duxit-core/plugins/angular/*.md`, `duxit-core/src/checks.rs`, `tests/corpus/.duxit/rules/known-op-token.md` |
 | 5. Safe autofix (px → rem) and `duxit check --fix` | `checks.rs` (`no-px`), `engine.rs` (`apply_fixes`), `duxit-cli` |
 
 ## The 10 rules
 
 | # | Rule | Where | How | Default severity |
 |---|---|---|---|---|
-| 1 | `duxit/no-px` | pack `@duxit/angular` | `builtin: no-px`; options `allow`, `base` (16); safe fix | error |
-| 2 | `duxit/no-legacy-control-flow` | pack | `template.element: *[*ngIf], *[*ngFor], ...` | error |
-| 3 | `duxit/no-join-comma` | pack | `ts.call: *.join(", ")`, in TS and template expressions | error |
-| 4 | `duxit/i18n-id-exists` | pack | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
-| 5 | `duxit/no-menu-role-without-keys` | pack | `builtin: menu-keys` | warning |
-| 6 | `duxit/hover-needs-fallback` | pack | `builtin: hover-needs-fallback`; option `properties` | warning |
-| 7 | `duxit/reduced-motion` | pack | `builtin: reduced-motion` | warning |
-| 8 | `duxit/no-restricted-import` | pack | `builtin: restricted-import`; option `paths` | error |
+| 1 | `duxit/no-px` | plugin `@duxit/angular` | `builtin: no-px`; options `allow`, `base` (16); safe fix | error |
+| 2 | `duxit/no-legacy-control-flow` | plugin | `template.element: *[*ngIf], *[*ngFor], ...` | error |
+| 3 | `duxit/no-join-comma` | plugin | `ts.call: *.join(", ")`, in TS and template expressions | error |
+| 4 | `duxit/i18n-id-exists` | plugin | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
+| 5 | `duxit/no-menu-role-without-keys` | plugin | `builtin: menu-keys` | warning |
+| 6 | `duxit/hover-needs-fallback` | plugin | `builtin: hover-needs-fallback`; option `properties` | warning |
+| 7 | `duxit/reduced-motion` | plugin | `builtin: reduced-motion` | warning |
+| 8 | `duxit/no-restricted-import` | plugin | `builtin: restricted-import`; option `paths` | error |
 | 9 | `opticaal/no-native-checkbox` | project rule (corpus) | `template.element` (Phase 1) | error |
 | 10 | `opticaal/known-op-token` | project rule (corpus) | `builtin: custom-property-defined`; options `prefix`, `sources` | error |
 
 Each rule's prose (the "why"), options and fixtures are in its rule file. Rules 9 and 10 are
-Opticaal rules, so they stay project rules until the pack loader in Phase 5 (decision 11).
+Opticaal rules, so they stay project rules until the plugin loader in Phase 5 (decision 11).
 
-### Turning the pack on
+### Turning the plugin on
 
 `duxit.json`:
 
 ```json
-{ "packs": ["@duxit/angular"] }
+{ "plugins": ["@duxit/angular"] }
 ```
 
-The pack is compiled into the binary until npm packs load in Phase 5. `duxit init` adds it.
-Another pack name gives a note and is skipped.
+The plugin is compiled into the binary until npm plugins load in Phase 5. `duxit init` adds it.
+Another plugin name gives a note and is skipped.
 
 ## Rule format additions
 
@@ -97,7 +97,7 @@ the files, checks again and reports what is left. Without `--fix`, each fixable 
 
 | Check | Result |
 |---|---|
-| All 10 rules pass `test-rules` | `cd tests/corpus && duxit test-rules` → "All 10 rules passed." Test: `packs::tests::every_built_in_rule_passes_its_fixtures`, `init_creates_a_valid_project_once` |
+| All 10 rules pass `test-rules` | `cd tests/corpus && duxit test-rules` → "All 10 rules passed." Test: `plugins::tests::every_built_in_rule_passes_its_fixtures`, `init_creates_a_valid_project_once` |
 | Counts on the owner's repo close to the known baseline (~39 SCSS files with px, ~5 templates with native checkbox/radio) | **Not run here.** The owner's repo is not in this environment and must not be (decision 27). See "Check on your repo" below. |
 
 On the synthetic corpus (`tests/corpus`, test `corpus_flags_exactly_the_expected_files`):
@@ -125,7 +125,7 @@ Run this on your own machine, in your repo. Nothing from your repo goes into dux
    ```sh
    git clone https://github.com/Turmz/duxit && cd duxit && cargo build --release
    ```
-2. In your repo: `path/to/duxit/target/release/duxit init` (or add `"packs": ["@duxit/angular"]`
+2. In your repo: `path/to/duxit/target/release/duxit init` (or add `"plugins": ["@duxit/angular"]`
    to an existing `duxit.json`).
 3. Copy `tests/corpus/.duxit/rules/no-native-checkbox.md` and `known-op-token.md` into your
    `.duxit/rules/`. In `known-op-token.md`, set `sources` to your generated token CSS (for
@@ -140,7 +140,7 @@ Run this on your own machine, in your repo. Nothing from your repo goes into dux
 
 ## Decisions I made (please confirm or change)
 
-1. The generic rules are a built-in pack, `@duxit/angular`, turned on with `packs` (not on by
+1. The generic rules are a built-in plugin, `@duxit/angular`, turned on with `plugins` (not on by
    default). `duxit init` turns it on.
 2. Heuristic rules (`no-menu-role-without-keys`, `hover-needs-fallback`, `reduced-motion`) are
    warnings; the others are errors.

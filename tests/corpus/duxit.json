@@ -2,7 +2,7 @@
   "$schema": "https://duxit.dev/schema/v0.json",
   "mode": "strict",
   "cap": 5,
-  "packs": ["@duxit/angular"],
+  "plugins": ["@duxit/angular"],
   "rules": {
     "duxit/no-restricted-import": {
       "paths": [
