@@ -253,3 +253,65 @@ fn hooks_outside_a_project_or_with_bad_input_never_block() {
     child.stdin.take().unwrap().write_all(b"not json").unwrap();
     assert_eq!(child.wait_with_output().unwrap().status.code(), Some(1));
 }
+
+#[test]
+fn review_fixes_for_stop_push_and_protection() {
+    let dir = demo();
+    let root = dir.path();
+    let stop = |active: bool| {
+        hook(
+            root,
+            json!({"hook_event_name": "Stop", "stop_hook_active": active}),
+        )
+    };
+
+    // Nothing changed: the committed problem in old.html does not block.
+    assert_eq!(stop(false), (0, Value::Null));
+
+    // A new branch with no upstream: committed work is still checked.
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    write(root, "bad.html", "<input type=\"checkbox\">\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "bad"]);
+    let (_, v) = stop(false);
+    assert_eq!(v["decision"], "block", "{v}");
+    let reason = v["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("bad.html") && !reason.contains("old.html"),
+        "{reason}"
+    );
+
+    // Stopping again with the problem left: no new block; the person is told.
+    let (_, v) = stop(true);
+    assert!(v.get("decision").is_none(), "{v}");
+    assert!(
+        v["systemMessage"].as_str().unwrap().contains("bad.html"),
+        "{v}"
+    );
+
+    // Protected files: through a folder that does not exist yet, and nested.
+    for rel in [
+        "tmp/../.duxit/rules/x.md",
+        "./tmp/../duxit.json",
+        "src/duxit.json",
+        "web/.duxit/rules/x.md",
+    ] {
+        let (_, v) = hook(root, edit_event("PreToolUse", root, rel));
+        assert_eq!(
+            v["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{rel}"
+        );
+    }
+}
+
+#[test]
+fn init_in_a_subfolder_uses_the_project_root() {
+    let dir = demo();
+    let root = dir.path();
+    std::fs::create_dir(root.join("web")).unwrap();
+    let out = duxit(&root.join("web"), &["init", "--agent", "claude"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(!root.join("web/duxit.json").exists());
+    assert!(!root.join("web/.claude").exists());
+    assert!(root.join(".claude/settings.json").is_file());
+}

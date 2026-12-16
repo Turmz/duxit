@@ -95,9 +95,18 @@ pub fn hook() -> Result<Option<Value>, Error> {
             let Some((report, blocking)) = check_changed(&cwd, Phase::Done)? else {
                 return Ok(None);
             };
-            // shortcut: stop_hook_active is not checked, so the agent cannot
-            // finish while a blocking problem remains; Claude Code ends the
-            // loop itself after 8 blocks in a row with no tool call.
+            if blocking == 0 {
+                return Ok(None);
+            }
+            // Block once. If the agent stops again with problems left, it
+            // could not fix them: let it stop and tell the person, so a
+            // problem it may not work around cannot keep it looping.
+            // `git push` and CI still block.
+            if input["stop_hook_active"] == true {
+                return Ok(Some(json!({"systemMessage": format!(
+                    "duxit: the agent stopped with blocking problems left. `git push` and CI will refuse them.\n{report}"
+                )})));
+            }
             Ok((blocking > 0).then(|| {
                 json!({"decision": "block", "reason": format!("duxit: not done yet.\n{report}{FIX_HINT}")})
             }))
@@ -123,13 +132,19 @@ fn canonical(path: &Path) -> PathBuf {
     path.ancestors()
         .find_map(|a| {
             let rest = path.strip_prefix(a).ok()?;
-            let a = a.canonicalize().ok()?;
-            // `join("")` would add a trailing `/`.
-            Some(if rest.as_os_str().is_empty() {
-                a
-            } else {
-                a.join(rest)
-            })
+            let mut out = a.canonicalize().ok()?;
+            // The part that does not exist yet: resolve `..` and `.` by
+            // hand, or `new/../duxit.json` would hide a protected file.
+            for c in rest.components() {
+                match c {
+                    std::path::Component::ParentDir => {
+                        out.pop();
+                    }
+                    std::path::Component::Normal(n) => out.push(n),
+                    _ => {}
+                }
+            }
+            Some(out)
         })
         .unwrap_or_else(|| path.to_path_buf())
 }
@@ -154,9 +169,14 @@ fn check_changed(cwd: &Path, phase: Phase) -> Result<Option<(String, usize)>, Er
     let Ok(root) = find_root(cwd) else {
         return Ok(None);
     };
+    let changed = changed_files(&root)?;
+    // An empty list would mean "the whole project" to `Project::files`.
+    if changed.is_empty() {
+        return Ok(None);
+    }
     let mut project = load(&root)?;
     project.load_baseline()?;
-    let files = project.files(&changed_files(&root)?, &root)?;
+    let files = project.files(&changed, &root)?;
     let outcome = project.check_files(&files, Some(phase))?;
     let rules = report::rule_info(&project);
     let text = report::text(&outcome, &rules, project.config.cap as usize);
@@ -164,8 +184,15 @@ fn check_changed(cwd: &Path, phase: Phase) -> Result<Option<(String, usize)>, Er
 }
 
 /// Project-relative paths agents may not edit (decision 7).
+/// At any depth: a nested `duxit.json` would start a project of its own,
+/// with its own rules, for every file under it.
 pub fn protected(rel: &str) -> bool {
-    rel == CONFIG_FILE || rel == BASELINE_FILE || rel.starts_with(&format!("{RULES_DIR}/"))
+    let parts: Vec<&str> = rel.split('/').collect();
+    parts.last() == Some(&CONFIG_FILE)
+        || parts.ends_with(&[".duxit", "baseline.json"])
+        || parts
+            .windows(3)
+            .any(|w| w[0] == ".duxit" && w[1] == "rules")
 }
 
 /// Why a shell command is refused, if it is.
@@ -223,9 +250,20 @@ pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
     let top = git(&["rev-parse", "--show-toplevel"])
         .ok_or_else(|| Error::new("--changed needs a git repository"))?;
     let top = PathBuf::from(top.trim());
-    let base = git(&["merge-base", "HEAD", "@{upstream}"])
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| "HEAD".into());
+    // Without an upstream (a new branch before its first push), compare
+    // with the default branch, so committed work is still checked.
+    let base = [
+        "@{upstream}",
+        "origin/HEAD",
+        "origin/main",
+        "origin/master",
+        "main",
+        "master",
+    ]
+    .iter()
+    .find_map(|b| git(&["merge-base", "HEAD", b]))
+    .map(|s| s.trim().to_string())
+    .unwrap_or_else(|| "HEAD".into());
     let mut names = String::new();
     for args in [
         &[
@@ -334,6 +372,10 @@ mod tests {
         assert!(protected(".duxit/baseline.json"));
         assert!(!protected(".duxit/proposals/a.md"));
         assert!(!protected("src/duxit.json.ts"));
+        assert!(protected("src/duxit.json"));
+        assert!(protected("web/.duxit/rules/a.md"));
+        assert!(protected("web/.duxit/baseline.json"));
+        assert!(!protected("docs/.duxit/rules"));
         for bad in [
             "duxit accept x",
             "~/duxit/target/release/duxit baseline",

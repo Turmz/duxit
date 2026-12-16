@@ -78,10 +78,17 @@ pub fn accept(root: &Path, id: &str) -> Result<PathBuf> {
         None => {
             let name = rule.id.rsplit('/').next().unwrap_or(id);
             let p = dir.join(format!("{name}.md"));
-            if p.exists() {
-                dir.join(format!("{id}.md"))
-            } else {
+            let alt = dir.join(format!("{id}.md"));
+            if !p.exists() {
                 p
+            } else if !alt.exists() {
+                alt
+            } else {
+                return Err(Error::new(format!(
+                    "proposal `{id}` was not accepted: {} and {} hold other rules; rename one",
+                    p.display(),
+                    alt.display()
+                )));
             }
         }
     };
@@ -167,5 +174,13 @@ mod tests {
         std::fs::write(dir.path().join(".duxit/rules/no-marquee.md"), &other).unwrap();
         let to = accept(dir.path(), "team--no-marquee").unwrap();
         assert_eq!(to, dir.path().join(".duxit/rules/team--no-marquee.md"));
+        // Both names taken by other rules: refused, and nothing is overwritten.
+        let third = RULE.replace("team/no-marquee", "third/x");
+        std::fs::write(&to, &third).unwrap();
+        propose(dir.path(), RULE, "draft.md").unwrap();
+        let e = accept(dir.path(), "team--no-marquee").unwrap_err();
+        assert!(e.to_string().contains("rename one"), "{e}");
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), third);
+        assert_eq!(pending(dir.path()).unwrap(), ["team--no-marquee"]);
     }
 }

@@ -255,10 +255,16 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
 fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
     let config = cwd.join(CONFIG_FILE);
     if let Some(Agent::Claude) = agent {
-        if !config.exists() {
-            init(cwd, None)?;
-        }
-        if agent::install_claude_hooks(cwd)? {
+        // In a project already (maybe from a subfolder): add the hooks at
+        // its root. A new duxit.json here would replace its rules below cwd.
+        let root = match find_root(cwd) {
+            Ok(root) => root,
+            Err(_) => {
+                init(cwd, None)?;
+                cwd.to_path_buf()
+            }
+        };
+        if agent::install_claude_hooks(&root)? {
             println!(
                 "Added duxit hooks to .claude/settings.json. They run `{}`, so duxit must be on your PATH.",
                 agent::HOOK_COMMAND

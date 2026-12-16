@@ -6,7 +6,7 @@ Status: **built, waiting for review.** Branch `phase-4/agent-integration`. PLAN.
 
 | Command | What it does |
 |---|---|
-| `duxit init --agent claude` | Adds duxit's hooks to `.claude/settings.json` and keeps the settings that are there. Creates `duxit.json` first if it is missing. Running it again changes nothing. |
+| `duxit init --agent claude` | Adds duxit's hooks to `.claude/settings.json` at the project root (also when run in a subfolder) and keeps the settings that are there. Creates `duxit.json` only when there is no project yet. Running it again changes nothing. |
 | `duxit hook claude` | The one command every hook runs. It reads Claude Code's hook JSON on stdin and answers on stdout. |
 | `duxit check --changed` | Checks the files changed in git: commits not pushed yet, staged and unstaged changes, and untracked files. |
 | `duxit propose <file>` | Runs the fixtures of a rule file. Only if they pass, saves it as `.duxit/proposals/<id>.md`. |
@@ -18,9 +18,9 @@ Status: **built, waiting for review.** Branch `phase-4/agent-integration`. PLAN.
 | Claude Code event | duxit does |
 |---|---|
 | After `Edit`, `Write`, `MultiEdit`, `NotebookEdit` (PostToolUse) | Checks the edited file in phase `edit`. Problems go to the agent as advice. Nothing blocks. |
-| `Stop` (the agent wants to finish) | `check --changed` in phase `done`. In strict mode, a new error keeps the agent working; the reason is the report. |
+| `Stop` (the agent wants to finish) | `check --changed` in phase `done`. In strict mode, a new error sends the agent back once, with the report. If it stops again with problems left, it may stop, and you see the report. Nothing changed: nothing is checked. |
 | `Bash` with `git push` (PreToolUse) | `check --changed` in phase `push`. A blocking problem refuses the push. |
-| File edits to `duxit.json`, `.duxit/rules/**`, `.duxit/baseline.json` (PreToolUse) | Refused. The reason tells the agent to use `duxit propose`. |
+| File edits to `duxit.json`, `.duxit/rules/**`, `.duxit/baseline.json` at any depth (PreToolUse) | Refused, also through `..` in the path. The reason tells the agent to use `duxit propose`. |
 | `Bash` that runs `duxit accept`, `duxit baseline` or `duxit init`, or that writes those files (PreToolUse) | Refused. |
 
 If duxit itself fails in a hook (bad input, bad `duxit.json`), it exits 1. Claude Code
@@ -69,11 +69,12 @@ Not yet checked with a real Claude Code session; step "Try it" above does that.
 
 1. One hook command, `duxit hook claude`, for all events. It needs `duxit` on PATH until
    the npm package exists (Phase 5).
-2. The Stop hook does not look at `stop_hook_active`, so the agent cannot finish while a
-   blocking problem remains. Claude Code itself ends the loop after 8 blocks in a row with
-   no tool call in between.
-3. "Changed" means: against the upstream branch if there is one, else against `HEAD`, plus
-   untracked files.
+2. The Stop hook blocks once. When the agent stops again (`stop_hook_active`) with problems
+   left, duxit lets it stop and shows you the report, so a problem the agent may not work
+   around cannot keep it looping. `git push` and CI still block.
+3. "Changed" means: against the upstream branch; without one, against the default branch
+   (`origin/HEAD`, `origin/main`, `origin/master`, `main`, `master`); else against `HEAD`.
+   Plus uncommitted and untracked files.
 4. Pre-push is a Claude Code hook on `git push`, not a git `pre-push` hook. A person's own
    push is not checked; CI does that.
 5. A proposal for a built-in rule (`duxit/...`) is refused: those are set in `duxit.json`,
