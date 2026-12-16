@@ -178,6 +178,21 @@ files for the test and delete them at the end. Do not commit them.
 | `opticaal/known-op-token` | 249 | none | Config: `sources` was still the corpus path, so no token was defined. |
 | `duxit/syntax-error` | 7 (all `apps/website`) | none | Not Angular: the site's HTML has frontmatter and its CSS uses Tailwind. New top-level `"ignore": ["apps/website/**"]` in `duxit.json` skips it (decision 31). |
 
+### Second result, after the fixes and config (16 December 2026)
+
+With `sources` set to the generated token CSS and `"ignore": ["apps/website/**"]`:
+
+| Rule | Problems | Files | Known |
+|---|---|---|---|
+| `duxit/no-px` | 289 | 38 SCSS + 24 CSS | ~39 SCSS: matches |
+| `opticaal/no-native-checkbox` | 7 | 6 | ~5: close (the extra ones are in plugins) |
+| `duxit/i18n-id-exists` | 8 | 5 | all missing in the Danish XLF of `apps/app` |
+| `opticaal/known-op-token` | 7 | 4 | names that are not in the token file |
+| `duxit/syntax-error` | 0 | 0 | |
+| warnings (hover, reduced motion, menu keys) and `no-join-comma` | 55 | | not in the known counts |
+
+Phase 3 acceptance is met.
+
 ## Decisions I made (please confirm or change)
 
 1. The generic rules are a built-in plugin, `@duxit/angular`, turned on with `plugins` (not on by
