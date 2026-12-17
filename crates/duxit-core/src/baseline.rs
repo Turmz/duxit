@@ -6,7 +6,7 @@
 //! `duxit/invalid-ignore` is never recorded or matched: a broken exception
 //! must be fixed, not baselined.
 
-use crate::builtin::INVALID_IGNORE_RULE;
+use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE};
 use crate::engine::Problem;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -122,7 +122,7 @@ impl Baseline {
 }
 
 fn baselinable(p: &Problem) -> bool {
-    p.rule != INVALID_IGNORE_RULE
+    p.rule != INVALID_IGNORE_RULE && p.rule != RULE_ERROR_RULE
 }
 
 /// A stable 64-bit FNV-1a hash, as 16 hex digits. Stable across platforms

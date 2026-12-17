@@ -1,20 +1,57 @@
 #!/usr/bin/env bash
-# Install duxit from npm tarballs, as a user would, and run it: the launcher,
-# the binary package for this machine, and a JS rule from a plugin.
+# Publish duxit to a private test registry (Verdaccio) with the release's own
+# publish script, then install it as a user would: only `duxit` and a plugin.
+# npm must pick the binary package for this machine by itself.
 # Usage: scripts/npm-smoke.sh <path to a release duxit binary>
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 bin="$1"
 key="$(node -p 'process.platform + "-" + process.arch')"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+port=4873
+trap 'kill "${reg:-}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 node "$repo/npm/check.js"
-cp -R "$repo/npm" "$work/npm"
-cp "$bin" "$work/npm/cli-$key/duxit"
-chmod 755 "$work/npm/cli-$key/duxit"
-(cd "$work/npm/cli-$key" && npm pack --silent --pack-destination "$work") >/dev/null
-(cd "$work/npm/duxit" && npm pack --silent --pack-destination "$work") >/dev/null
+
+# The test registry: no uplinks, so nothing comes from the real npm.
+mkdir -p "$work/registry"
+cat > "$work/registry/config.yaml" <<YAML
+storage: ./storage
+auth:
+  htpasswd:
+    file: ./htpasswd
+packages:
+  '**':
+    access: \$all
+    publish: \$anonymous
+log: { type: stdout, format: pretty, level: warn }
+YAML
+npx --yes verdaccio@6 --config "$work/registry/config.yaml" --listen "127.0.0.1:$port" \
+  >"$work/registry/log" 2>&1 &
+reg=$!
+for _ in $(seq 60); do
+  curl -sf "http://127.0.0.1:$port/-/ping" >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -sf "http://127.0.0.1:$port/-/ping" >/dev/null || { cat "$work/registry/log"; exit 1; }
+export NPM_CONFIG_USERCONFIG="$work/npmrc"
+cat > "$NPM_CONFIG_USERCONFIG" <<NPMRC
+registry=http://127.0.0.1:$port/
+//127.0.0.1:$port/:_authToken=smoke-test
+NPMRC
+
+# Publish every package with the real script. Only this machine's binary is
+# real; the other platforms get a copy, which npm never installs here.
+mkdir -p "$work/release/scripts"
+cp -R "$repo/npm" "$work/release/npm"
+cp "$repo/scripts/npm-publish.sh" "$work/release/scripts/"
+for k in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+  mkdir -p "$work/artifacts/duxit-$k"
+  cp "$bin" "$work/artifacts/duxit-$k/duxit"
+done
+"$work/release/scripts/npm-publish.sh" "$work/artifacts" >/dev/null
+# Again: every version is already there, so all are skipped.
+test "$("$work/release/scripts/npm-publish.sh" "$work/artifacts" | grep -c 'skipped')" = 5
 
 # The corpus is the project; its plugin is installed like a real one.
 cp -R "$repo/tests/corpus" "$work/project"
@@ -22,11 +59,10 @@ mv "$work/project/node_modules/@opticaal/duxit-rules" "$work/plugin"
 rm -rf "$work/project/node_modules"
 cd "$work/project"
 npm init -y >/dev/null
-# The launcher's binary packages are not on the registry here: install the
-# one for this machine from its tarball, and skip the optional rest.
-npm install --no-audit --no-fund --omit=optional \
-  "$work"/duxit-cli-"$key"-*.tgz "$work"/duxit-[0-9]*.tgz "$work/plugin" >/dev/null
+npm install --no-audit --no-fund duxit "$work/plugin" >/dev/null
 test -f node_modules/@opticaal/duxit-rules/package.json
+test -x "node_modules/@duxit/cli-$key/duxit"
+test "$(ls node_modules/@duxit)" = "cli-$key"
 test -x node_modules/.bin/duxit
 
 npx --no-install duxit --version

@@ -478,6 +478,36 @@ fn init_uses_the_npm_duxit_when_it_is_installed() {
         serde_json::from_str(&std::fs::read_to_string(root.join(".claude/settings.json")).unwrap())
             .unwrap();
     assert_eq!(v, again);
+    // duxit removed from node_modules: init points the hooks at the duxit on PATH.
+    std::fs::remove_file(root.join("node_modules/.bin/duxit")).unwrap();
+    duxit(root, &["init", "--agent", "claude"]);
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join(".claude/settings.json")).unwrap())
+            .unwrap();
+    for event in ["PreToolUse", "PostToolUse", "Stop"] {
+        assert_eq!(v["hooks"][event].as_array().unwrap().len(), 1, "{v}");
+        assert_eq!(
+            v["hooks"][event][0]["hooks"][0]["command"],
+            "duxit hook claude"
+        );
+    }
+}
+
+#[test]
+fn init_finds_a_duxit_hoisted_to_the_workspace_root() {
+    let dir = demo();
+    let root = dir.path();
+    write(root, "node_modules/.bin/duxit", "");
+    write(root, "apps/web/duxit.json", "{}\n");
+    duxit(&root.join("apps/web"), &["init", "--agent", "claude"]);
+    let v: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("apps/web/.claude/settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        v["hooks"]["Stop"][0]["hooks"][0]["command"],
+        "\"$CLAUDE_PROJECT_DIR\"/../../node_modules/.bin/duxit hook claude"
+    );
 }
 
 #[test]

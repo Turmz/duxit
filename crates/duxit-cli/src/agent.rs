@@ -17,11 +17,14 @@ pub const HOOK_COMMAND: &str = "duxit hook claude";
 /// is installed there (hooks do not see `node_modules/.bin` on PATH), else
 /// `duxit` from PATH.
 pub fn hook_command(root: &Path) -> String {
-    if root.join("node_modules/.bin/duxit").exists() {
-        format!("\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/{HOOK_COMMAND}")
-    } else {
-        HOOK_COMMAND.to_string()
+    // npm, pnpm and yarn workspaces may hoist the bin to a folder above.
+    for (up, dir) in root.ancestors().enumerate() {
+        if dir.join("node_modules/.bin/duxit").exists() {
+            let prefix = "../".repeat(up);
+            return format!("\"$CLAUDE_PROJECT_DIR\"/{prefix}node_modules/.bin/{HOOK_COMMAND}");
+        }
     }
+    HOOK_COMMAND.to_string()
 }
 const FILE_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit";
 
@@ -488,6 +491,18 @@ pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
             })
         });
         if let Some(entry) = ours {
+            // duxit installed or removed with npm since the last init: point
+            // at the duxit that is there now.
+            let want = hook_command(root);
+            for h in entry["hooks"].as_array_mut().into_iter().flatten() {
+                let ours = h["command"]
+                    .as_str()
+                    .is_some_and(|c| c.ends_with(HOOK_COMMAND));
+                if ours && h["command"] != want {
+                    h["command"] = json!(want);
+                    added = true;
+                }
+            }
             // A narrower matcher (say only `Edit`) would leave `Write` and
             // `Bash` unchecked: widen it to ours.
             let covers = |m: &str| {

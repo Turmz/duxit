@@ -1009,7 +1009,7 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
 #[test]
 fn plugins_load_from_node_modules_and_missing_ones_are_errors() {
     let js_rule = "---\nid: acme/no-marquee\nseverity: error\n---\nNo marquee.\n\n\
-        ```check\njs: check\n```\n\n```js\nfunction check(file, report) {\n\
+        ```check\njs: check\n```\n\n```js rule\nfunction check(file, report) {\n\
         for (const el of file.elements) if (el.name === 'marquee') report(el, 'no marquee');\n}\n```\n\n\
         ```fail\n<marquee>x</marquee>\n```\n\n```pass\n<p>x</p>\n```\n";
     let dir = pack_project(
@@ -1264,4 +1264,87 @@ fn glob_options_that_match_no_files_are_noted() {
         stderr(&out)
     );
     assert!(stdout(&out).contains("No problems"), "{}", stdout(&out));
+}
+
+#[test]
+fn js_rules_use_utf16_offsets_messages_and_rule_errors() {
+    let rule = |id: &str, extra: &str, body: &str| {
+        format!(
+            "---\nid: {id}\nseverity: error\n{extra}---\nWhy.\n\n```check\njs: check\n```\n\n\
+             ```js rule\nfunction check(file, report) {{\n{body}\n}}\n```\n\n\
+             ```fail\n<marquee>x</marquee>\n```\n\n```pass\n<p>x</p>\n```\n"
+        )
+    };
+    let marquee = rule(
+        "acme/marquee",
+        "message: from the rule file\n",
+        "for (const el of file.elements) if (el.name === 'marquee') {\n\
+         report(el);\n\
+         const i = file.source.indexOf('<marquee');\n\
+         report({start: i, end: i + 8}, 'from report');\n}",
+    );
+    let broken = rule(
+        "acme/broken",
+        "",
+        "if (file.elements.length) throw new Error('boom');",
+    );
+    let dir = pack_project(
+        &[
+            // Non-ASCII before the element: UTF-16 and byte offsets differ.
+            ("a.html", "<p>é😀</p><marquee>x</marquee>\n"),
+            (".duxit/rules/marquee.md", &marquee),
+            (".duxit/rules/broken.md", &broken),
+            (
+                "node_modules/@acme/rules/package.json",
+                r#"{"name": "@acme/rules"}"#,
+            ),
+            ("node_modules/@acme/rules/rules/bad.md", "no front matter\n"),
+            (
+                "node_modules/@acme/rules/rules/good.md",
+                &rule(
+                    "acme/good",
+                    "",
+                    "for (const el of file.elements) if (el.name === 'marquee') report(el, 'x');",
+                ),
+            ),
+        ],
+        r#"{"plugins": []}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let v = json(&out);
+    let found: Vec<(String, u64, String)> = v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["rule"].as_str().unwrap().to_string(),
+                p["column"].as_u64().unwrap(),
+                p["message"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let marquee: Vec<_> = found.iter().filter(|p| p.0 == "acme/marquee").collect();
+    assert_eq!(marquee.len(), 2, "{found:?}");
+    // The element and the indexOf offset land on the same column.
+    assert_eq!(marquee[0].1, marquee[1].1, "{found:?}");
+    let messages: Vec<_> = marquee.iter().map(|p| p.2.as_str()).collect();
+    assert!(messages.contains(&"from the rule file"), "{found:?}");
+    assert!(messages.contains(&"from report"), "{found:?}");
+    assert!(
+        found
+            .iter()
+            .any(|p| p.0 == "duxit/rule-error" && p.2.contains("rule `acme/broken` failed: boom")),
+        "{found:?}"
+    );
+
+    // A broken rule fails its fixtures; a broken plugin rule does not hide the others.
+    write(dir.path(), "duxit.json", r#"{"plugins": ["@acme/rules"]}"#);
+    let out = duxit(dir.path(), &["test-rules"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}{}", stderr(&out));
+    assert!(text.contains("ok    acme/good"), "{text}");
+    assert!(text.contains("ok    acme/marquee"), "{text}");
+    assert!(text.contains("rule `acme/broken` failed: boom"), "{text}");
+    assert!(text.contains("bad.md"), "{text}");
 }

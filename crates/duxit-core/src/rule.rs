@@ -54,7 +54,7 @@ pub struct Rule {
     /// The rule's Markdown body without the check and fixture blocks.
     pub prose: String,
     pub check: Check,
-    /// The ` ```js ` block, for `js:` patterns.
+    /// The ` ```js rule ` block, for `js:` patterns.
     pub js: Option<String>,
     pub fixtures: Vec<Fixture>,
     /// The rule file, if it was loaded from disk.
@@ -178,6 +178,11 @@ impl Rule {
                 continue;
             }
             let lang = words.next().map(str::to_string);
+            // Only ```js rule is rule code; a plain ```js block is an example
+            // in the prose.
+            if kind == "js" && lang.as_deref() != Some("rule") {
+                continue;
+            }
             let mut code = String::new();
             let mut end = range.end;
             for (e, r) in events.by_ref() {
@@ -212,7 +217,7 @@ impl Rule {
                 }
                 "js" => {
                     if js.is_some() {
-                        return Err(err(format!("line {line}: more than one ```js block")));
+                        return Err(err(format!("line {line}: more than one ```js rule block")));
                     }
                     js = Some(code);
                 }
@@ -250,8 +255,9 @@ impl Rule {
             if let crate::pattern::Pattern::Js(name) = p {
                 let code = js
                     .as_deref()
-                    .ok_or_else(|| err(format!("`js: {name}` needs a ```js block")))?;
-                crate::js::compile(code, name).map_err(|e| err(format!("```js block: {e}")))?;
+                    .ok_or_else(|| err(format!("`js: {name}` needs a ```js rule block")))?;
+                crate::js::compile(code, name)
+                    .map_err(|e| err(format!("```js rule block: {e}")))?;
             }
         }
 

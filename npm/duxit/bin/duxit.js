@@ -33,4 +33,11 @@ if (r.error) {
   console.error(`duxit: ${r.error.message}`);
   process.exit(2);
 }
-process.exit(r.status ?? 1);
+if (r.signal) {
+  // Like a shell: 128 + the signal number, so a killed run never looks like
+  // "problems found" (1).
+  console.error(`duxit: killed by ${r.signal}`);
+  const n = require("node:os").constants.signals[r.signal];
+  process.exit(n ? 128 + n : 2);
+}
+process.exit(r.status ?? 2);

@@ -13,16 +13,30 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # First, so a wrong tag builds nothing.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The tag names the Cargo and npm version
+        run: node npm/check.js "$GITHUB_REF_NAME"
+
   build:
     name: build ${{ matrix.npm }}
+    needs: version
     strategy:
       fail-fast: true
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, npm: linux-x64 }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, npm: linux-arm64 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, npm: linux-x64, run: true }
+          # Cross-built with zig: arm64 Linux runners may not be available
+          # for a private repository.
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-musl, npm: linux-arm64, zig: true }
           - { os: macos-latest, target: x86_64-apple-darwin, npm: darwin-x64 }
-          - { os: macos-latest, target: aarch64-apple-darwin, npm: darwin-arm64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, npm: darwin-arm64, run: true }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,16 +44,25 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       # Static Linux binaries run on any distribution.
-      - if: runner.os == 'Linux'
+      - if: matrix.npm == 'linux-x64'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked -p duxit-cli --target ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        if: matrix.zig
+        with:
+          python-version: "3.12"
+      - if: matrix.zig
+        run: pip install ziglang cargo-zigbuild
+      - if: matrix.zig
+        run: cargo zigbuild --release --locked -p duxit-cli --target ${{ matrix.target }}
+      - if: ${{ !matrix.zig }}
+        run: cargo build --release --locked -p duxit-cli --target ${{ matrix.target }}
       - uses: actions/setup-node@v4
-        if: matrix.npm != 'darwin-x64'
+        if: matrix.run
         with:
           node-version: 22
-      # darwin-x64 is cross-built on an arm64 runner, so it is not run here.
-      - name: Pack, install and run like a user
-        if: matrix.npm != 'darwin-x64'
+      # Cross-built binaries cannot run on the build machine.
+      - name: Publish to a test registry, install and run like a user
+        if: matrix.run
         run: scripts/npm-smoke.sh target/${{ matrix.target }}/release/duxit
       - uses: actions/upload-artifact@v4
         with:
@@ -50,29 +73,17 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # npm provenance
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - name: The tag names the Cargo and npm version
-        run: node npm/check.js "$GITHUB_REF_NAME"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      # The binary packages first: `duxit` depends on them.
+      # No --provenance: npm only gives it to builds from public repositories.
       - name: Publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          for dir in npm/cli-*; do
-            key="${dir#npm/cli-}"
-            cp "artifacts/duxit-$key/duxit" "$dir/duxit"
-            chmod 755 "$dir/duxit"
-            npm publish "$dir" --access public --provenance
-          done
-          npm publish npm/duxit --access public --provenance
+        run: scripts/npm-publish.sh artifacts

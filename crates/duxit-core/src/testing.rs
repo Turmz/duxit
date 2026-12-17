@@ -1,6 +1,6 @@
 //! `duxit test-rules`: run each rule's `fail` and `pass` fixtures.
 
-use crate::builtin::SYNTAX_ERROR_RULE;
+use crate::builtin::{RULE_ERROR_RULE, SYNTAX_ERROR_RULE};
 use crate::config::Config;
 use crate::engine::{Project, check_source};
 use crate::rule::{self, Expect, Rule, Severity};
@@ -31,19 +31,14 @@ impl RuleTest {
 /// rule id both fail, because `duxit check` refuses to load them.
 pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
     let mut out: Vec<RuleTest> = Vec::new();
-    // Rules of the built-in plugins the project turns on.
+    // Rules of the plugins the project turns on, then its own rules.
     let config_path = root.join(CONFIG_FILE);
+    let mut found = Vec::new();
     if config_path.is_file() {
-        for rule in crate::plugins::load(root, &Config::load(&config_path)?.plugins)? {
-            let path = rule
-                .path
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            out.push(test_rule(rule, path));
-        }
+        found = crate::plugins::load_each(root, &Config::load(&config_path)?.plugins)?;
     }
-    for (path, loaded) in rule::load_dir(&root.join(RULES_DIR))? {
+    found.extend(rule::load_dir(&root.join(RULES_DIR))?);
+    for (path, loaded) in found {
         let rel = path
             .strip_prefix(root)
             .unwrap_or(&path)
@@ -121,6 +116,12 @@ pub fn test_rule(rule: Rule, path: String) -> RuleTest {
                 continue;
             }
         };
+        // A JS rule that fails must not count as "flagged".
+        if let Some(p) = problems.iter().find(|p| p.rule == RULE_ERROR_RULE) {
+            t.failures
+                .push(format!("line {}: `{kind}` fixture: {}", f.line, p.message));
+            continue;
+        }
         if let Some(p) = problems.iter().find(|p| p.rule == SYNTAX_ERROR_RULE) {
             t.failures.push(format!(
                 "line {}: `{kind}` fixture has a syntax error: {}",

@@ -49,7 +49,20 @@ pub fn rules(plugins: &[String]) -> Result<Vec<Rule>> {
 /// (`rules/` by default). A plugin that is not installed is an error: its
 /// rules must not quietly stop running.
 pub fn load(root: &Path, plugins: &[String]) -> Result<Vec<Rule>> {
-    let mut out = rules(plugins)?;
+    load_each(root, plugins)?
+        .into_iter()
+        .map(|(_, r)| r)
+        .collect()
+}
+
+/// Like [`load`], but each rule with its own result, so `test-rules` can
+/// report every broken plugin rule. `Err` only for a plugin that cannot be
+/// read at all.
+pub fn load_each(root: &Path, plugins: &[String]) -> Result<Vec<(PathBuf, Result<Rule>)>> {
+    let mut out: Vec<(PathBuf, Result<Rule>)> = rules(plugins)?
+        .into_iter()
+        .map(|r| (r.path.clone().unwrap_or_default(), Ok(r)))
+        .collect();
     for name in plugins.iter().filter(|p| !NAMES.contains(&p.as_str())) {
         let valid = !name.is_empty()
             && name.split('/').count() <= 2
@@ -86,16 +99,16 @@ pub fn load(root: &Path, plugins: &[String]) -> Result<Vec<Rule>> {
             )));
         }
         for (path, r) in found {
-            let r = r?;
             // `duxit/` ids belong to duxit itself.
-            if r.id.starts_with("duxit/") {
-                return Err(Error::new(format!(
+            let r = r.and_then(|r| match r.id.starts_with("duxit/") {
+                true => Err(Error::new(format!(
                     "{}: plugin rules may not use the `duxit/` prefix (`{}`)",
                     path.display(),
                     r.id
-                )));
-            }
-            out.push(r);
+                ))),
+                false => Ok(r),
+            });
+            out.push((path, r));
         }
     }
     Ok(out)
