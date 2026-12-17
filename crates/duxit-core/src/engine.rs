@@ -220,6 +220,9 @@ pub struct Outcome {
     /// A hash of each checked file's text, so `apply_fixes` can tell that a
     /// file changed after the check.
     pub hashes: BTreeMap<String, u64>,
+    /// Rule, config and agent-hook files this branch changes, for a person
+    /// to review. Filled in by the caller (it needs git).
+    pub protected_changes: Vec<String>,
 }
 
 fn hash(text: &str) -> u64 {
@@ -445,12 +448,28 @@ impl Project {
     /// phase policy; without one (`duxit baseline`), keep rule severities
     /// and nothing blocks.
     pub fn check_files(&self, files: &[PathBuf], phase: Option<Phase>) -> Result<Outcome> {
+        let mut contents = Vec::with_capacity(files.len());
+        for path in files {
+            let bytes =
+                std::fs::read(path).map_err(|e| Error::new(format!("{}: {e}", self.rel(path))))?;
+            contents.push((path.clone(), bytes));
+        }
+        self.check_contents(&contents, phase)
+    }
+
+    /// Like `check_files`, with each file's bytes given: for example the
+    /// committed version, for a push. Cross-file facts still come from disk.
+    pub fn check_contents(
+        &self,
+        files: &[(PathBuf, Vec<u8>)],
+        phase: Option<Phase>,
+    ) -> Result<Outcome> {
         let mut outcome = Outcome {
             mode: self.config.mode,
             phase,
             ..Outcome::default()
         };
-        for path in files {
+        for (path, bytes) in files {
             let rel = self.rel(path);
             let rules: Vec<&ActiveRule> =
                 self.rules.iter().filter(|r| r.applies_to(&rel)).collect();
@@ -462,8 +481,7 @@ impl Project {
             } else {
                 self.syntax.for_file(&rel)
             };
-            let bytes = std::fs::read(path).map_err(|e| Error::new(format!("{rel}: {e}")))?;
-            match String::from_utf8(bytes) {
+            match String::from_utf8(bytes.clone()) {
                 Ok(src) => {
                     outcome.hashes.insert(rel.clone(), hash(&src));
                     let r = check_source(&rules, &self.known, &self.index, &rel, &src, syntax);
