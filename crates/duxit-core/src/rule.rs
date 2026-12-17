@@ -54,6 +54,8 @@ pub struct Rule {
     /// The rule's Markdown body without the check and fixture blocks.
     pub prose: String,
     pub check: Check,
+    /// The ` ```js rule ` block, for `js:` patterns.
+    pub js: Option<String>,
     pub fixtures: Vec<Fixture>,
     /// The rule file, if it was loaded from disk.
     pub path: Option<PathBuf>,
@@ -159,6 +161,7 @@ impl Rule {
             serde_json::from_value(value).map_err(|e| err(format!("front matter: {e}")))?;
 
         let mut check = None;
+        let mut js: Option<String> = None;
         let mut fixtures = Vec::new();
         let mut files: Vec<(String, String)> = Vec::new();
         let mut prose = String::new();
@@ -171,10 +174,15 @@ impl Rule {
             };
             let mut words = info.split_whitespace();
             let kind = words.next().unwrap_or("");
-            if !matches!(kind, "check" | "fail" | "pass" | "file") {
+            if !matches!(kind, "check" | "fail" | "pass" | "file" | "js") {
                 continue;
             }
             let lang = words.next().map(str::to_string);
+            // Only ```js rule is rule code; a plain ```js block is an example
+            // in the prose.
+            if kind == "js" && lang.as_deref() != Some("rule") {
+                continue;
+            }
             let mut code = String::new();
             let mut end = range.end;
             for (e, r) in events.by_ref() {
@@ -207,6 +215,12 @@ impl Rule {
                     files.retain(|(p, _)| p != &path);
                     files.push((path, code));
                 }
+                "js" => {
+                    if js.is_some() {
+                        return Err(err(format!("line {line}: more than one ```js rule block")));
+                    }
+                    js = Some(code);
+                }
                 "check" => {
                     if check.is_some() {
                         return Err(err(format!("line {line}: more than one ```check block")));
@@ -236,7 +250,16 @@ impl Rule {
             }
         }
         prose.push_str(&body[last..]);
-        let check = check.ok_or_else(|| err("no ```check block".into()))?;
+        let check: Check = check.ok_or_else(|| err("no ```check block".into()))?;
+        for p in &check.patterns {
+            if let crate::pattern::Pattern::Js(name) = p {
+                let code = js
+                    .as_deref()
+                    .ok_or_else(|| err(format!("`js: {name}` needs a ```js rule block")))?;
+                crate::js::compile(code, name)
+                    .map_err(|e| err(format!("```js rule block: {e}")))?;
+            }
+        }
 
         let mut files = fm.files.into_vec();
         if files.is_empty() {
@@ -255,6 +278,7 @@ impl Rule {
             options: fm.options,
             prose: tidy(&prose),
             check,
+            js,
             fixtures,
             path: None,
         })

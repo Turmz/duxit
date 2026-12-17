@@ -8,6 +8,7 @@ pub mod config;
 pub mod directives;
 pub mod engine;
 pub mod index;
+pub mod js;
 pub mod lines;
 pub mod pattern;
 pub mod plugins;

@@ -3,7 +3,7 @@
 //! the baseline and the mode × phase policy.
 
 use crate::baseline::{Baseline, fingerprint};
-use crate::builtin::{INVALID_IGNORE_RULE, SYNTAX_ERROR_RULE};
+use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE, SYNTAX_ERROR_RULE};
 use crate::checks::{self, Hit};
 use crate::config::{Config, Mode, SeverityOverride};
 use crate::index::Index;
@@ -273,7 +273,7 @@ impl Project {
     /// so `duxit baseline` can rebuild a broken one.
     pub fn load(root: &Path) -> Result<Self> {
         let config = Config::load(&root.join(CONFIG_FILE))?;
-        let mut rules = crate::plugins::rules(&config.plugins)?;
+        let mut rules = crate::plugins::load(root, &config.plugins)?;
         for (_, r) in rule::load_dir(&root.join(RULES_DIR))? {
             rules.push(r?);
         }
@@ -288,14 +288,6 @@ impl Project {
 
     pub fn new(root: PathBuf, config: Config, rules: Vec<Rule>) -> Result<Self> {
         let mut notes = Vec::new();
-        for plugin in &config.plugins {
-            if !crate::plugins::NAMES.contains(&plugin.as_str()) {
-                notes.push(format!(
-                    "{CONFIG_FILE}: plugin `{plugin}` is not loaded: only the built-in plugins ({}) are, for now",
-                    crate::plugins::NAMES.join(", ")
-                ));
-            }
-        }
         for id in config.rules.keys() {
             if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
                 notes.push(format!(
@@ -675,6 +667,8 @@ pub struct FileCtx<'a> {
     pub module: Option<&'a typescript::Module>,
     /// `.scss` and `.css` files.
     pub sheet: Option<&'a scss::Stylesheet>,
+    /// The JS rules' `file` object, built on first use.
+    pub js: std::cell::OnceCell<(String, Utf16)>,
 }
 
 fn extension(rel: &str) -> &str {
@@ -832,8 +826,142 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
             }
         }
         Pattern::Builtin(name) => out = checks::run(name, file, &rule.options, index),
+        // Run by `run_rules`, which reports a failing rule apart.
+        Pattern::Js(_) => {}
     }
     out
+}
+
+/// Byte offsets (Rust) to and from UTF-16 offsets (what JS string
+/// indexes count). `None` for ASCII files, where both are the same.
+pub struct Utf16(Option<(Vec<usize>, Vec<Option<usize>>)>);
+
+impl Utf16 {
+    fn new(src: &str) -> Self {
+        if src.is_ascii() {
+            return Self(None);
+        }
+        let mut to_u = vec![0; src.len() + 1];
+        let mut to_b = Vec::with_capacity(src.len() + 1);
+        for (b, c) in src.char_indices() {
+            to_u[b] = to_b.len();
+            to_b.push(Some(b));
+            // The second unit of a surrogate pair is not a char boundary.
+            if c.len_utf16() == 2 {
+                to_b.push(None);
+            }
+            for i in 1..c.len_utf8() {
+                to_u[b + i] = to_b.len();
+            }
+        }
+        to_u[src.len()] = to_b.len();
+        to_b.push(Some(src.len()));
+        Self(Some((to_u, to_b)))
+    }
+
+    fn unit(&self, byte: usize) -> usize {
+        self.0.as_ref().map_or(byte, |(u, _)| u[byte])
+    }
+
+    fn byte(&self, unit: usize) -> Option<usize> {
+        match &self.0 {
+            None => Some(unit),
+            Some((_, b)) => b.get(unit).copied().flatten(),
+        }
+    }
+}
+
+/// The `file` object a JS rule gets, without `options` (they differ per
+/// rule), as JSON. Positions are UTF-16 offsets in `file.source`, also
+/// for inline templates. Built once per file.
+fn js_input(file: &FileCtx) -> (String, Utf16) {
+    let u = Utf16::new(file.src);
+    let span = |p: &Parsed, s: duxit_parsers::Span| (u.unit(p.pos(s.start)), u.unit(p.pos(s.end)));
+    let mut elements = Vec::new();
+    for p in file.templates {
+        for el in &p.template.elements {
+            let (start, end) = span(p, el.span);
+            let attrs: Vec<_> = el
+                .attrs
+                .iter()
+                .map(|a| {
+                    let (start, end) = span(p, a.span);
+                    serde_json::json!({"name": a.name, "value": a.value, "start": start, "end": end})
+                })
+                .collect();
+            elements.push(
+                serde_json::json!({"name": el.name, "start": start, "end": end, "attrs": attrs}),
+            );
+        }
+    }
+    let module = file.module;
+    let imports: Vec<_> = module
+        .map(|m| m.imports.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|i| {
+            serde_json::json!({"source": i.source, "start": u.unit(i.span.start), "end": u.unit(i.span.end)})
+        })
+        .collect();
+    let calls: Vec<_> = module
+        .map(|m| m.calls.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            serde_json::json!({"name": c.name, "member": c.member, "args": c.args,
+                               "start": u.unit(c.span.start), "end": u.unit(c.span.end)})
+        })
+        .collect();
+    let lang = Path::new(file.rel)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    let input = serde_json::json!({
+        "path": file.rel,
+        "lang": lang,
+        "source": file.src,
+        "elements": elements,
+        "imports": imports,
+        "calls": calls,
+    });
+    (input.to_string(), u)
+}
+
+/// Run a JS rule. `Err` when the rule itself fails: it throws, runs too
+/// long or reports a range outside the file.
+fn js_hits(name: &str, rule: &ActiveRule, file: &FileCtx) -> std::result::Result<Vec<Hit>, String> {
+    let (input, u) = file.js.get_or_init(|| js_input(file));
+    let options = serde_json::to_string(&rule.options).expect("options serialize");
+    let code = rule.rule.js.as_deref().unwrap_or_default();
+    let mut hits = Vec::new();
+    for r in crate::js::run(code, name, input, &options)? {
+        let (Some(start), Some(end)) = (u.byte(r.start), u.byte(r.end)) else {
+            return Err(format!(
+                "report at {}..{} is outside the file",
+                r.start, r.end
+            ));
+        };
+        if start > end {
+            return Err(format!(
+                "report at {}..{} ends before it starts",
+                r.start, r.end
+            ));
+        }
+        // The report's own text wins; the rule's `message:` fills in when
+        // `report` got none.
+        let message = match (r.message.is_empty(), &rule.rule.message) {
+            (false, _) => r.message,
+            (true, Some(m)) => m.clone(),
+            (true, None) => format!("`{}`", rule.rule.id),
+        };
+        hits.push(Hit {
+            start,
+            end,
+            message,
+            fix: r.fix,
+        });
+    }
+    Ok(hits)
 }
 
 fn run_rules(
@@ -872,12 +1000,35 @@ fn run_rules(
         templates: &templates,
         module: module.as_ref(),
         sheet: sheet.as_ref(),
+        js: std::cell::OnceCell::new(),
     };
     for r in rules {
         // One problem per rule and range, even if several patterns match.
         let mut seen = BTreeSet::new();
         for pattern in &r.rule.check.patterns {
-            for h in pattern_hits(pattern, r, &file, index) {
+            let hits = match pattern {
+                Pattern::Js(name) => match js_hits(name, r, &file) {
+                    Ok(hits) => hits,
+                    // A broken rule is duxit's own problem, under its own id:
+                    // never a "flag" of the rule, and never baselined.
+                    Err(e) => {
+                        let message = format!("rule `{}` failed: {e}", r.rule.id);
+                        problems.push(Problem::new(
+                            RULE_ERROR_RULE,
+                            Severity::Error,
+                            rel,
+                            lines,
+                            0,
+                            0,
+                            message.clone(),
+                            &message,
+                        ));
+                        continue;
+                    }
+                },
+                _ => pattern_hits(pattern, r, &file, index),
+            };
+            for h in hits {
                 if !seen.insert((h.start, h.end)) {
                     continue;
                 }
@@ -1007,6 +1158,19 @@ fn apply_directives(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn utf16_offsets_map_both_ways() {
+        // "é" is 2 bytes, 1 unit; "😀" is 4 bytes, 2 units.
+        let src = "aé😀b";
+        let u = super::Utf16::new(src);
+        assert_eq!([0, 1, 3, 7].map(|b| u.unit(b)), [0, 1, 2, 4]);
+        assert_eq!(u.byte(4), Some(7));
+        assert_eq!(u.byte(5), Some(8));
+        assert_eq!(u.byte(3), None, "inside a surrogate pair");
+        assert_eq!(u.byte(6), None, "past the end");
+        assert_eq!(super::Utf16::new("ab").byte(1), Some(1));
+    }
+
     use super::*;
 
     #[test]

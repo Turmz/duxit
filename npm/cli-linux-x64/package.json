@@ -1,0 +1,19 @@
+{
+  "name": "@duxit/cli-linux-x64",
+  "version": "0.1.0",
+  "description": "The duxit binary for Linux x64. Install `duxit` instead.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Turmz/duxit.git"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "duxit"
+  ]
+}

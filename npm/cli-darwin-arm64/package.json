@@ -1,0 +1,19 @@
+{
+  "name": "@duxit/cli-darwin-arm64",
+  "version": "0.1.0",
+  "description": "The duxit binary for macOS arm64. Install `duxit` instead.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Turmz/duxit.git"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "duxit"
+  ]
+}

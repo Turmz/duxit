@@ -5,6 +5,8 @@
 pub const SYNTAX_ERROR_RULE: &str = "duxit/syntax-error";
 /// A `duxit-ignore` comment with no reason, no rule id or an unknown rule id.
 pub const INVALID_IGNORE_RULE: &str = "duxit/invalid-ignore";
+/// A JS rule failed: it threw, ran too long or reported a bad range.
+pub const RULE_ERROR_RULE: &str = "duxit/rule-error";
 
 pub struct Builtin {
     pub id: &'static str,
@@ -26,6 +28,12 @@ pub const BUILTINS: &[Builtin] = &[
               `duxit-ignore <rule-id>: <reason>` and name a rule that is loaded. Without a \
               reason the comment does not apply.",
         link: "https://github.com/Turmz/duxit/blob/master/docs/rules.md#duxitinvalid-ignore",
+    },
+    Builtin {
+        id: RULE_ERROR_RULE,
+        why: "A JS rule failed on this file, so it did not check it. Fix the rule (run \
+              `duxit test-rules`). This problem is never baselined and cannot be ignored.",
+        link: "https://github.com/Turmz/duxit/blob/master/docs/phase-5.md#writing-a-js-rule",
     },
 ];
 
