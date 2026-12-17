@@ -5,6 +5,7 @@
 //! arguments, unreadable folder).
 
 mod agent;
+mod lsp;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use duxit_core::baseline::{BASELINE_FILE, Baseline};
@@ -83,6 +84,9 @@ enum Command {
         /// The rule id, for example duxit/no-px.
         rule: String,
     },
+    /// Run a Language Server on stdin/stdout, for editors (VS Code, Neovim,
+    /// Helix): problems as you type, safe fixes as quick fixes.
+    Lsp,
     /// Run every rule's `fail` and `pass` fixtures.
     TestRules {
         #[arg(long, value_enum, default_value_t = Format::Text)]
@@ -160,6 +164,7 @@ fn main() -> ExitCode {
         Command::Accept { id } => accept(&cwd, id.as_deref()),
         Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
+        Command::Lsp => lsp::run().map(|()| 0),
     };
     match result {
         Ok(code) => ExitCode::from(code),
