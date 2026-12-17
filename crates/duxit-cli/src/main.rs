@@ -278,10 +278,11 @@ fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
             }
         };
         if agent::install_claude_hooks(&root)? {
-            println!(
-                "Added duxit hooks to .claude/settings.json. They run `{}`, so duxit must be on your PATH.",
-                agent::HOOK_COMMAND
-            );
+            let command = agent::hook_command(&root);
+            println!("Added duxit hooks to .claude/settings.json. They run `{command}`.");
+            if command == agent::HOOK_COMMAND {
+                println!("duxit is not in node_modules here, so it must be on your PATH.");
+            }
         } else {
             println!("The duxit hooks are in .claude/settings.json already.");
         }

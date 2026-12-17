@@ -1,0 +1,78 @@
+name: Release
+
+# Push a tag `v<version>` (the version in Cargo.toml) to build the binaries
+# and publish the npm packages. Needs the repository secret NPM_TOKEN.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build ${{ matrix.npm }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, npm: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, npm: linux-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, npm: darwin-x64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, npm: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # Static Linux binaries run on any distribution.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked -p duxit-cli --target ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        if: matrix.npm != 'darwin-x64'
+        with:
+          node-version: 22
+      # darwin-x64 is cross-built on an arm64 runner, so it is not run here.
+      - name: Pack, install and run like a user
+        if: matrix.npm != 'darwin-x64'
+        run: scripts/npm-smoke.sh target/${{ matrix.target }}/release/duxit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: duxit-${{ matrix.npm }}
+          path: target/${{ matrix.target }}/release/duxit
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: The tag names the Cargo and npm version
+        run: node npm/check.js "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      # The binary packages first: `duxit` depends on them.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for dir in npm/cli-*; do
+            key="${dir#npm/cli-}"
+            cp "artifacts/duxit-$key/duxit" "$dir/duxit"
+            chmod 755 "$dir/duxit"
+            npm publish "$dir" --access public --provenance
+          done
+          npm publish npm/duxit --access public --provenance

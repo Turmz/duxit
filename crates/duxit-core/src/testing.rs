@@ -34,7 +34,7 @@ pub fn test_project(root: &Path) -> Result<Vec<RuleTest>> {
     // Rules of the built-in plugins the project turns on.
     let config_path = root.join(CONFIG_FILE);
     if config_path.is_file() {
-        for rule in crate::plugins::rules(&Config::load(&config_path)?.plugins)? {
+        for rule in crate::plugins::load(root, &Config::load(&config_path)?.plugins)? {
             let path = rule
                 .path
                 .as_ref()

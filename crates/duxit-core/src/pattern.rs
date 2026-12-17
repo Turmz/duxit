@@ -48,6 +48,8 @@ pub enum Pattern {
     Call(CallPattern),
     /// `builtin: <name>`
     Builtin(String),
+    /// `js: <function>`: a function in the rule file's ` ```js ` block.
+    Js(String),
 }
 
 /// `ts.call: *.join(", ")`.
@@ -173,7 +175,7 @@ pub struct AttrTest {
 }
 
 /// Targets the engine knows, for error messages.
-pub const TARGETS: &[&str] = &["template.element", "ts.import", "ts.call", "builtin"];
+pub const TARGETS: &[&str] = &["template.element", "ts.import", "ts.call", "builtin", "js"];
 
 impl Check {
     /// Parse a check block. Blank lines and lines starting with `#` are
@@ -215,6 +217,21 @@ impl Check {
                         )));
                     }
                     patterns.push(Pattern::Builtin(name.to_string()));
+                }
+                "js" => {
+                    let name = rest.trim();
+                    let ident = name.chars().enumerate().all(|(i, c)| {
+                        c == '_'
+                            || c == '$'
+                            || c.is_ascii_alphabetic()
+                            || (i > 0 && c.is_ascii_digit())
+                    });
+                    if name.is_empty() || !ident {
+                        return Err(at(format!(
+                            "`js:` needs the name of a function in the ```js block, found `{name}`"
+                        )));
+                    }
+                    patterns.push(Pattern::Js(name.to_string()));
                 }
                 other => {
                     return Err(at(format!(

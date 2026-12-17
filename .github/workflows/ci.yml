@@ -47,3 +47,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: One file checks well under 100 ms
         run: cargo test --release -p duxit-cli --locked -- --ignored
+
+  npm:
+    # PLAN.md Phase 5 acceptance: `npm i -D duxit` works on Ubuntu and macOS,
+    # and a JS rule runs with no Node process (Node only starts the binary).
+    name: npm install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo build --release --locked -p duxit-cli
+      - name: Pack, install and run like a user
+        run: scripts/npm-smoke.sh target/release/duxit

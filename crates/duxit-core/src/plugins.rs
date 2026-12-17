@@ -1,9 +1,10 @@
-//! Built-in rule plugins, compiled into the binary. A project turns one on
-//! with `plugins` in `duxit.json`. npm plugins come in Phase 5.
+//! Rule plugins. A project turns one on with `plugins` in `duxit.json`.
+//! Built-in plugins are compiled into the binary; any other name is an npm
+//! package in `node_modules` with rule files (see [`load`]).
 
-use crate::Result;
-use crate::rule::Rule;
-use std::path::PathBuf;
+use crate::rule::{self, Rule};
+use crate::{CONFIG_FILE, Error, Result};
+use std::path::{Path, PathBuf};
 
 /// The built-in plugins.
 pub const NAMES: &[&str] = &["@duxit/angular"];
@@ -37,6 +38,64 @@ pub fn rules(plugins: &[String]) -> Result<Vec<Rule>> {
     for (plugin, file, text) in RULES {
         if plugins.iter().any(|p| p == plugin) {
             out.push(parse(plugin, file, text)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The rules of every plugin in `plugins`: built-in ones, and npm packages
+/// found in `node_modules` in `root` or a folder above it. A package lists
+/// its rule folder in `package.json` as `"duxit": {"rules": "rules"}`
+/// (`rules/` by default). A plugin that is not installed is an error: its
+/// rules must not quietly stop running.
+pub fn load(root: &Path, plugins: &[String]) -> Result<Vec<Rule>> {
+    let mut out = rules(plugins)?;
+    for name in plugins.iter().filter(|p| !NAMES.contains(&p.as_str())) {
+        let valid = !name.is_empty()
+            && name.split('/').count() <= 2
+            && name
+                .split('/')
+                .all(|c| !c.is_empty() && c != "." && c != "..");
+        let pkg = root
+            .ancestors()
+            .map(|d| d.join("node_modules").join(name))
+            .find(|d| valid && d.join("package.json").is_file())
+            .ok_or_else(|| {
+                Error::new(format!(
+                    "{CONFIG_FILE}: plugin `{name}` is not installed (no node_modules/{name}/package.json); run npm install, or remove it from `plugins` (built in: {})",
+                    NAMES.join(", ")
+                ))
+            })?;
+        let manifest = pkg.join("package.json");
+        let json: serde_json::Value = std::fs::read_to_string(&manifest)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .ok_or_else(|| Error::new(format!("{}: not valid JSON", manifest.display())))?;
+        let dir = json["duxit"]["rules"].as_str().unwrap_or("rules");
+        if dir.split(['/', '\\']).any(|c| c == "..") || Path::new(dir).is_absolute() {
+            return Err(Error::new(format!(
+                "{}: `duxit.rules` must be a folder inside the package",
+                manifest.display()
+            )));
+        }
+        let found = rule::load_dir(&pkg.join(dir))?;
+        if found.is_empty() {
+            return Err(Error::new(format!(
+                "plugin `{name}` has no rule files in {}",
+                pkg.join(dir).display()
+            )));
+        }
+        for (path, r) in found {
+            let r = r?;
+            // `duxit/` ids belong to duxit itself.
+            if r.id.starts_with("duxit/") {
+                return Err(Error::new(format!(
+                    "{}: plugin rules may not use the `duxit/` prefix (`{}`)",
+                    path.display(),
+                    r.id
+                )));
+            }
+            out.push(r);
         }
     }
     Ok(out)

@@ -14,6 +14,9 @@ fn duxit(cwd: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_duxit"))
         .args(args)
         .current_dir(cwd)
+        // The corpus sits in duxit's own repository: without this, a branch
+        // that changes its rules would add a "for a person to review" line.
+        .env("GIT_CEILING_DIRECTORIES", corpus().parent().unwrap())
         .output()
         .unwrap()
 }
@@ -47,7 +50,9 @@ fn problems(v: &serde_json::Value) -> Vec<(String, String, u64, u64)> {
         .collect()
 }
 
-const RULE: &str = include_str!("../../../tests/corpus/.duxit/rules/no-native-checkbox.md");
+const RULE: &str = include_str!(
+    "../../../tests/corpus/node_modules/@opticaal/duxit-rules/rules/no-native-checkbox.md"
+);
 const ID: &str = "opticaal/no-native-checkbox";
 
 /// A temporary project with the corpus rule and the given files.
@@ -113,6 +118,7 @@ fn corpus_flags_exactly_the_expected_files() {
             ("duxit/no-restricted-import", 2),
             ("duxit/reduced-motion", 2),
             ("duxit/syntax-error", 4),
+            ("opticaal/clickable-needs-keyboard", 2),
             ("opticaal/known-op-token", 1),
             ("opticaal/no-native-checkbox", 3),
         ]
@@ -133,7 +139,7 @@ fn text_format_and_single_file() {
         )),
         "{text}"
     );
-    assert!(text.contains("\n  why: Use `ui-checkbox` (or `ui-radio-list`, `ui-switch`), never a native checkbox or radio, so styling and accessibility stay consistent across the app.\n  see: .duxit/rules/no-native-checkbox.md\nhtml/self-closing.html:9:3"), "{text}");
+    assert!(text.contains("\n  why: Use `ui-checkbox` (or `ui-radio-list`, `ui-switch`), never a native checkbox or radio, so styling and accessibility stay consistent across the app.\n  see: node_modules/@opticaal/duxit-rules/rules/no-native-checkbox.md\nhtml/self-closing.html:9:3"), "{text}");
     assert!(
         text.ends_with(
             "2 problems (2 errors, 0 warnings) in 1 file. Mode strict, phase ci: 2 blocking.\n"
@@ -1001,27 +1007,78 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
 }
 
 #[test]
-fn plugins_load_and_unknown_plugins_are_noted() {
+fn plugins_load_from_node_modules_and_missing_ones_are_errors() {
+    let js_rule = "---\nid: acme/no-marquee\nseverity: error\n---\nNo marquee.\n\n\
+        ```check\njs: check\n```\n\n```js\nfunction check(file, report) {\n\
+        for (const el of file.elements) if (el.name === 'marquee') report(el, 'no marquee');\n}\n```\n\n\
+        ```fail\n<marquee>x</marquee>\n```\n\n```pass\n<p>x</p>\n```\n";
     let dir = pack_project(
-        &[("a.html", "<p *ngIf=\"x\">{{ xs.join(', ') }}</p>\n")],
+        &[
+            (
+                "a.html",
+                "<p *ngIf=\"x\">{{ xs.join(', ') }}</p>\n<marquee>hi</marquee>\n",
+            ),
+            // Installed in a parent's node_modules, as in a monorepo.
+            (
+                "node_modules/@acme/rules/package.json",
+                r#"{"name": "@acme/rules", "duxit": {"rules": "lint"}}"#,
+            ),
+            ("node_modules/@acme/rules/lint/no-marquee.md", js_rule),
+        ],
         r#"{"plugins": ["@duxit/angular", "@acme/rules"]}"#,
     );
     let out = duxit(dir.path(), &["check", "--format", "json"]);
-    assert_eq!(out.status.code(), Some(0), "advisory mode");
-    assert!(
-        stderr(&out).contains("plugin `@acme/rules` is not loaded"),
-        "{}",
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "advisory mode: {}",
         stderr(&out)
     );
     let rules: Vec<_> = problems(&json(&out)).into_iter().map(|p| p.0).collect();
     assert_eq!(
         rules,
-        ["duxit/no-legacy-control-flow", "duxit/no-join-comma"]
+        [
+            "duxit/no-legacy-control-flow",
+            "duxit/no-join-comma",
+            "acme/no-marquee"
+        ]
     );
     let text = stdout(&duxit(dir.path(), &["check"]));
     assert!(
         text.contains("see: @duxit/angular/no-legacy-control-flow.md"),
         "{text}"
+    );
+    // The plugin's rules are tested like the project's.
+    let out = duxit(dir.path(), &["test-rules"]);
+    assert!(
+        stdout(&out).contains("ok    acme/no-marquee"),
+        "{}",
+        stdout(&out)
+    );
+
+    // A plugin that is not installed stops the check: its rules must not
+    // quietly stop running.
+    write(dir.path(), "duxit.json", r#"{"plugins": ["@acme/gone"]}"#);
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("plugin `@acme/gone` is not installed"),
+        "{}",
+        stderr(&out)
+    );
+    // A plugin may not claim duxit's own ids.
+    write(dir.path(), "duxit.json", r#"{"plugins": ["@acme/rules"]}"#);
+    write(
+        dir.path(),
+        "node_modules/@acme/rules/lint/no-marquee.md",
+        &js_rule.replace("acme/no-marquee", "duxit/no-marquee"),
+    );
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("may not use the `duxit/` prefix"),
+        "{}",
+        stderr(&out)
     );
 }
 

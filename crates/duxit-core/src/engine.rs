@@ -273,7 +273,7 @@ impl Project {
     /// so `duxit baseline` can rebuild a broken one.
     pub fn load(root: &Path) -> Result<Self> {
         let config = Config::load(&root.join(CONFIG_FILE))?;
-        let mut rules = crate::plugins::rules(&config.plugins)?;
+        let mut rules = crate::plugins::load(root, &config.plugins)?;
         for (_, r) in rule::load_dir(&root.join(RULES_DIR))? {
             rules.push(r?);
         }
@@ -288,14 +288,6 @@ impl Project {
 
     pub fn new(root: PathBuf, config: Config, rules: Vec<Rule>) -> Result<Self> {
         let mut notes = Vec::new();
-        for plugin in &config.plugins {
-            if !crate::plugins::NAMES.contains(&plugin.as_str()) {
-                notes.push(format!(
-                    "{CONFIG_FILE}: plugin `{plugin}` is not loaded: only the built-in plugins ({}) are, for now",
-                    crate::plugins::NAMES.join(", ")
-                ));
-            }
-        }
         for id in config.rules.keys() {
             if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
                 notes.push(format!(
@@ -832,8 +824,92 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
             }
         }
         Pattern::Builtin(name) => out = checks::run(name, file, &rule.options, index),
+        Pattern::Js(name) => out = js_hits(name, rule, file),
     }
     out
+}
+
+/// The `file` object a JS rule gets: positions are offsets in the file,
+/// also for inline templates.
+fn js_input(rule: &ActiveRule, file: &FileCtx) -> serde_json::Value {
+    let span = |p: &Parsed, s: duxit_parsers::Span| (p.pos(s.start), p.pos(s.end));
+    let mut elements = Vec::new();
+    for p in file.templates {
+        for el in &p.template.elements {
+            let (start, end) = span(p, el.span);
+            let attrs: Vec<_> = el
+                .attrs
+                .iter()
+                .map(|a| {
+                    let (start, end) = span(p, a.span);
+                    serde_json::json!({"name": a.name, "value": a.value, "start": start, "end": end})
+                })
+                .collect();
+            elements.push(
+                serde_json::json!({"name": el.name, "start": start, "end": end, "attrs": attrs}),
+            );
+        }
+    }
+    let module = file.module;
+    let imports: Vec<_> = module
+        .map(|m| m.imports.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|i| serde_json::json!({"source": i.source, "start": i.span.start, "end": i.span.end}))
+        .collect();
+    let calls: Vec<_> = module
+        .map(|m| m.calls.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|c| {
+            serde_json::json!({"name": c.name, "member": c.member, "args": c.args,
+                               "start": c.span.start, "end": c.span.end})
+        })
+        .collect();
+    serde_json::json!({
+        "path": file.rel,
+        "lang": file.rel.rsplit('.').next().unwrap_or(""),
+        "source": file.src,
+        "options": rule.options,
+        "elements": elements,
+        "imports": imports,
+        "calls": calls,
+    })
+}
+
+fn js_hits(name: &str, rule: &ActiveRule, file: &FileCtx) -> Vec<Hit> {
+    let code = rule.rule.js.as_deref().unwrap_or_default();
+    let input = js_input(rule, file).to_string();
+    let error = |e: String| Hit {
+        start: 0,
+        end: 0,
+        message: format!("rule `{}` failed: {e}", rule.rule.id),
+        fix: None,
+    };
+    match crate::js::run(code, name, &input) {
+        Ok(reports) => reports
+            .into_iter()
+            .map(|r| {
+                let ok = r.start <= r.end
+                    && r.end <= file.src.len()
+                    && file.src.is_char_boundary(r.start)
+                    && file.src.is_char_boundary(r.end);
+                if !ok {
+                    return error(format!(
+                        "report at {}..{} is outside the file",
+                        r.start, r.end
+                    ));
+                }
+                Hit {
+                    start: r.start,
+                    end: r.end,
+                    message: rule.rule.message.clone().unwrap_or(r.message),
+                    fix: r.fix,
+                }
+            })
+            .collect(),
+        Err(e) => vec![error(e)],
+    }
 }
 
 fn run_rules(

@@ -10,8 +10,19 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The command every hook entry runs.
+/// The command every hook entry runs, after the path to `duxit`.
 pub const HOOK_COMMAND: &str = "duxit hook claude";
+
+/// The hook command for the project at `root`: npm's local `duxit` when it
+/// is installed there (hooks do not see `node_modules/.bin` on PATH), else
+/// `duxit` from PATH.
+pub fn hook_command(root: &Path) -> String {
+    if root.join("node_modules/.bin/duxit").exists() {
+        format!("\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/{HOOK_COMMAND}")
+    } else {
+        HOOK_COMMAND.to_string()
+    }
+}
 const FILE_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit";
 
 /// What a hook run prints on stdout. Claude Code reads it as JSON.
@@ -468,9 +479,13 @@ pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
             )));
         };
         let ours = list.iter_mut().find(|e| {
-            e["hooks"]
-                .as_array()
-                .is_some_and(|h| h.iter().any(|h| h["command"] == HOOK_COMMAND))
+            e["hooks"].as_array().is_some_and(|h| {
+                h.iter().any(|h| {
+                    h["command"]
+                        .as_str()
+                        .is_some_and(|c| c.ends_with(HOOK_COMMAND))
+                })
+            })
         });
         if let Some(entry) = ours {
             // A narrower matcher (say only `Edit`) would leave `Write` and
@@ -486,7 +501,7 @@ pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
             }
             continue;
         }
-        let mut entry = json!({"hooks": [{"type": "command", "command": HOOK_COMMAND}]});
+        let mut entry = json!({"hooks": [{"type": "command", "command": hook_command(root)}]});
         if let Some(m) = matcher {
             entry["matcher"] = json!(m);
         }
