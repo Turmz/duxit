@@ -67,3 +67,20 @@ jobs:
       - run: cargo build --release --locked -p duxit-cli
       - name: Pack, install and run like a user
         run: scripts/npm-smoke.sh target/release/duxit
+      # The VS Code extension, in a real VS Code: a diagnostic and its quick fix.
+      - name: VS Code extension
+        working-directory: editors/vscode
+        run: |
+          npm ci --no-audit --no-fund
+          npm run package
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node test/run.js ../../target/release/duxit
+          else
+            node test/run.js ../../target/release/duxit
+          fi
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: duxit-vscode
+          path: editors/vscode/duxit.vsix
+          if-no-files-found: error
