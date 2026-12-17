@@ -195,12 +195,14 @@ fn check(
     let mut paths = paths.to_vec();
     if changed {
         paths.extend(agent::changed_files(&project.root)?);
-        if paths.is_empty() {
-            println!("No changed files to check.");
-            return Ok(0);
-        }
     }
-    let files = project.files(&paths, cwd)?;
+    // Nothing to check still reports (rule or config changes included); an
+    // empty list would mean "the whole project" to `Project::files`.
+    let files = if changed && paths.is_empty() {
+        Vec::new()
+    } else {
+        project.files(&paths, cwd)?
+    };
     let mut outcome = project.check_files(&files, Some(phase))?;
     if fix {
         let (fixes, changed, stale) = project.apply_fixes(&outcome)?;
@@ -383,7 +385,18 @@ fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
             "`duxit accept` must be run by a person at a terminal",
         ));
     }
-    let to = proposal::accept(&root, id)?;
+    // Show the rule as it is now: what is accepted is what the person read.
+    let text = proposal::read(&root, id)?;
+    println!("{}", text.trim_end());
+    print!("\nAccept this rule into {RULES_DIR}/? [y/N] ");
+    std::io::Write::flush(&mut std::io::stdout()).ok();
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).ok();
+    if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        println!("Not accepted.");
+        return Ok(1);
+    }
+    let to = proposal::accept(&root, id, &text)?;
     let rel = to.strip_prefix(&root).unwrap_or(&to);
     println!("Accepted {id} into {}.", rel.display());
     Ok(0)

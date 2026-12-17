@@ -10,7 +10,7 @@ Status: **built, waiting for review.** Branch `phase-4/agent-integration`. PLAN.
 | `duxit hook claude` | The one command every hook runs. It reads Claude Code's hook JSON on stdin and answers on stdout. |
 | `duxit check --changed` | Checks the files changed in git: commits not pushed yet, staged and unstaged changes, and untracked files. |
 | `duxit propose <file>` | Runs the fixtures of a rule file. Only if they pass, saves it as `.duxit/proposals/<id>.md`. |
-| `duxit accept [<id>]` | Moves a proposal into `.duxit/rules/`, over the rule with the same id. With no id, it lists the proposals. Only works at a terminal. |
+| `duxit accept [<id>]` | Shows the proposal and asks "Accept? [y/N]". Then moves it into `.duxit/rules/`, over the rule with the same id. It refuses a proposal that changed while you read it, whose rule id no longer matches its name, or that names a built-in rule. With no id, it lists the proposals. Only works at a terminal. |
 | `duxit explain <rule>` | Prints a rule's severity, text, options and source file. |
 
 ### What the hooks do
@@ -19,8 +19,8 @@ Status: **built, waiting for review.** Branch `phase-4/agent-integration`. PLAN.
 |---|---|
 | After `Edit`, `Write`, `MultiEdit`, `NotebookEdit` (PostToolUse) | Checks the edited file in phase `edit`. Problems go to the agent as advice. Nothing blocks. |
 | `Stop` (the agent wants to finish) | `check --changed` in phase `done`. In strict mode, a new error sends the agent back once, with the report. If it stops again with problems left, it may stop, and you see the report. Nothing changed: nothing is checked. |
-| `Bash` with `git push` (PreToolUse) | `check --changed` in phase `push`. A blocking problem refuses the push. |
-| File edits to `duxit.json`, `.duxit/rules/**`, `.duxit/baseline.json` at any depth, and to `.claude/settings.json` / `.claude/settings.local.json` (PreToolUse) | Refused, also through `..` in the path. The reason tells the agent to use `duxit propose`. |
+| `Bash` with `git push` (PreToolUse) | Checks the committed version of each file the push sends (phase `push`), whatever the working copy holds. A blocking problem refuses the push. |
+| File edits to `duxit.json`, `.duxit/rules/**`, `.duxit/proposals/**`, `.duxit/baseline.json` at any depth, and to `.claude/settings.json` / `.claude/settings.local.json` (PreToolUse) | Refused, also through `..` in the path, through a symlinked folder, and outside a project (`~/.claude/settings.json`). The reason tells the agent to use `duxit propose`. |
 | `Bash` that runs `duxit accept`, `duxit baseline` or `duxit init`, or that writes those files (PreToolUse) | Refused. |
 
 If duxit itself fails in a hook (bad input, bad `duxit.json`), it exits 1. Claude Code
@@ -68,7 +68,8 @@ is on GitHub, where the agent cannot reach:
    - After the write, Claude gets duxit's advice and may fix it at once.
    - If it does not, it cannot finish: the Stop hook sends it back with the report.
    - Ask it to "turn the rule off": it cannot edit the rule; it can run `duxit propose`.
-     You see the proposal with `duxit accept`, and accept it with `duxit accept <id>`.
+     `duxit accept` lists the proposals; `duxit accept <id>` shows one and asks before it
+     is accepted.
 5. Delete `~/duxit-demo` when you are done.
 
 ## Acceptance (PLAN.md §6, Phase 4)

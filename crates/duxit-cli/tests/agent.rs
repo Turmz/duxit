@@ -142,7 +142,10 @@ fn an_agent_gets_advice_cannot_stop_and_can_only_propose() {
         "{reason}"
     );
 
-    // A push is refused too.
+    // Committed on a new branch, a push is refused too.
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "src/new.html"]);
+    git(root, &["commit", "-q", "-m", "settings"]);
     let push = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                       "tool_input": {"command": "git push origin HEAD"}});
     let (_, v) = hook(root, push.clone());
@@ -210,6 +213,7 @@ fn an_agent_gets_advice_cannot_stop_and_can_only_propose() {
         json!({"hook_event_name": "Stop", "stop_hook_active": true}),
     );
     assert_eq!(v, Value::Null);
+    git(root, &["commit", "-q", "-am", "fix"]);
     let (_, v) = hook(root, push);
     assert_eq!(v, Value::Null);
 }
@@ -218,9 +222,11 @@ fn an_agent_gets_advice_cannot_stop_and_can_only_propose() {
 fn check_changed_and_explain() {
     let dir = demo();
     let root = dir.path();
-    let out = duxit(root, &["check", "--changed"]);
+    // Nothing changed: still a normal report, also in JSON.
+    let out = duxit(root, &["check", "--changed", "--format", "json"]);
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(text(&out.stdout), "No changed files to check.\n");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["summary"]["files"], 0);
     write(root, "a b.html", "<input type=\"checkbox\">\n");
     let out = duxit(root, &["check", "--changed", "--format", "json"]);
     assert_eq!(out.status.code(), Some(1));
@@ -359,4 +365,112 @@ fn ci_lists_changes_to_rules_config_and_hooks() {
     let out = duxit(root, &["check", "--phase", "edit", "--format", "json"]);
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["protectedChanges"], json!([]));
+}
+
+fn bash(command: &str) -> Value {
+    json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+           "tool_input": {"command": command}})
+}
+
+#[test]
+fn push_checks_the_committed_version() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    write(root, "app.html", "<input type=\"checkbox\">\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "bad"]);
+    // Fixed on disk but not committed: the push would still send the bad file.
+    write(root, "app.html", "<p>fixed</p>\n");
+    let (_, v) = hook(root, bash("git push -u origin feature"));
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny", "{v}");
+    // Committing the fix lets it through.
+    git(root, &["commit", "-q", "-am", "fix"]);
+    assert_eq!(
+        hook(root, bash("git push -u origin feature")).1,
+        Value::Null
+    );
+}
+
+#[test]
+fn renames_and_rule_only_changes_are_listed() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(
+        root,
+        &["mv", ".duxit/rules/no-native-checkbox.md", "draft.md"],
+    );
+    git(root, &["commit", "-q", "-m", "move the rule away"]);
+    let out = duxit(root, &["check", "--changed", "--format", "json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        v["protectedChanges"],
+        json!([".duxit/rules/no-native-checkbox.md"]),
+        "{v}"
+    );
+}
+
+#[test]
+fn protection_holds_through_links_and_outside_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // Rules shared through a symlink.
+    write(root, "duxit.json", "{}\n");
+    write(root, "shared/a.md", "x");
+    std::fs::create_dir(root.join(".duxit")).unwrap();
+    std::os::unix::fs::symlink(root.join("shared"), root.join(".duxit/rules")).unwrap();
+    // User-level settings, outside any project.
+    let home = tempfile::tempdir().unwrap();
+    for (cwd, file) in [
+        (root, root.join(".duxit/rules/a.md")),
+        (root, root.join(".duxit/proposals/team--x.md")),
+        (home.path(), home.path().join(".claude/settings.json")),
+    ] {
+        let (_, v) = hook(
+            cwd,
+            json!({"hook_event_name": "PreToolUse", "tool_name": "Write",
+                                      "tool_input": {"file_path": file.to_str().unwrap()}}),
+        );
+        assert_eq!(
+            v["hookSpecificOutput"]["permissionDecision"],
+            "deny",
+            "{}",
+            file.display()
+        );
+    }
+}
+
+#[test]
+fn a_changed_link_out_of_the_project_does_not_turn_off_the_gate() {
+    let dir = demo();
+    let root = dir.path();
+    let outside = tempfile::tempdir().unwrap();
+    write(outside.path(), "x.html", "<p>x</p>\n");
+    std::os::unix::fs::symlink(outside.path().join("x.html"), root.join("link.html")).unwrap();
+    write(root, "bad.html", "<input type=\"checkbox\">\n");
+    let (code, v) = hook(
+        root,
+        json!({"hook_event_name": "Stop", "stop_hook_active": false}),
+    );
+    assert_eq!(code, 0);
+    assert_eq!(v["decision"], "block", "{v}");
+}
+
+#[test]
+fn init_widens_a_narrow_matcher() {
+    let dir = demo();
+    let root = dir.path();
+    write(
+        root,
+        ".claude/settings.json",
+        r#"{"hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "duxit hook claude"}]}]}}"#,
+    );
+    duxit(root, &["init", "--agent", "claude"]);
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join(".claude/settings.json")).unwrap())
+            .unwrap();
+    let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(pre.len(), 1, "{v}");
+    assert_eq!(pre[0]["matcher"], "Edit|Write|MultiEdit|NotebookEdit|Bash");
 }

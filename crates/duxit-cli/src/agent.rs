@@ -28,10 +28,11 @@ pub fn hook() -> Result<Option<Value>, Error> {
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
     let tool = input["tool_name"].as_str().unwrap_or_default();
-    let file = input["tool_input"]["file_path"]
+    let given = input["tool_input"]["file_path"]
         .as_str()
         .or(input["tool_input"]["notebook_path"].as_str())
-        .map(|f| canonical(&cwd.join(f)));
+        .map(|f| lexical(&cwd.join(f)));
+    let file = given.as_deref().map(canonical);
     match input["hook_event_name"].as_str().unwrap_or_default() {
         "PreToolUse" if tool == "Bash" => {
             let command = input["tool_input"]["command"].as_str().unwrap_or_default();
@@ -41,30 +42,35 @@ pub fn hook() -> Result<Option<Value>, Error> {
             if !command.contains("git push") {
                 return Ok(None);
             }
-            let Some((report, blocking)) = check_changed(&cwd, Phase::Push)? else {
+            let Some((report, blocking)) = check_outgoing(&cwd)? else {
                 return Ok(None);
             };
             Ok((blocking > 0)
                 .then(|| deny(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
         "PreToolUse" => {
-            let Some(file) = file else { return Ok(None) };
-            let Some(root) = project_root(&file) else {
+            let (Some(given), Some(file)) = (given, file) else {
                 return Ok(None);
             };
-            let rel = file
-                .strip_prefix(&root)
-                .unwrap_or(&file)
-                .to_string_lossy()
-                .replace('\\', "/");
-            Ok(protected(&rel).then(|| {
-                deny(&format!(
-                    "duxit: agents may not edit {rel}. To change a rule, write the rule file \
+            // Both forms: a symlinked `.duxit/rules` resolves to a path that
+            // is not protected, and a link to it from elsewhere to one that is.
+            // Outside a project too: `~/.claude/settings.json` can turn the
+            // hooks off.
+            let is = |p: &Path| protected(&p.to_string_lossy().replace('\\', "/"));
+            if !is(&given) && !is(&file) {
+                return Ok(None);
+            }
+            let rel = given
+                .strip_prefix(&cwd)
+                .unwrap_or(&given)
+                .display()
+                .to_string();
+            Ok(Some(deny(&format!(
+                "duxit: agents may not edit {rel}. To change a rule, write the rule file \
                      somewhere else and run `duxit propose <file>`; a person accepts it with \
                      `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline \
                      or the Claude Code settings."
-                ))
-            }))
+            ))))
         }
         "PostToolUse" => {
             let Some(file) = file else { return Ok(None) };
@@ -127,6 +133,21 @@ fn deny(reason: &str) -> Value {
     }})
 }
 
+/// `path` with `.` and `..` resolved by hand; links are kept.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// `path` with links resolved (macOS `/var` is `/private/var`), also when
 /// the file does not exist yet: the nearest folder that exists is resolved.
 fn canonical(path: &Path) -> PathBuf {
@@ -184,6 +205,28 @@ fn check_changed(cwd: &Path, phase: Phase) -> Result<Option<(String, usize)>, Er
     Ok(Some((text, outcome.blocking())))
 }
 
+/// Check the committed version of each file that `git push` sends. `None`
+/// when `cwd` is not in a duxit project or nothing is outgoing.
+fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
+    let Ok(root) = find_root(cwd) else {
+        return Ok(None);
+    };
+    let files = outgoing(&root)?;
+    if files.is_empty() {
+        return Ok(None);
+    }
+    let mut project = load(&root)?;
+    project.load_baseline()?;
+    let files: Vec<_> = files
+        .into_iter()
+        .filter(|(p, _)| !project.ignore.is_match(project.rel(p)))
+        .collect();
+    let outcome = project.check_contents(&files, Some(Phase::Push))?;
+    let rules = report::rule_info(&project);
+    let text = report::text(&outcome, &rules, project.config.cap as usize);
+    Ok(Some((text, outcome.blocking())))
+}
+
 /// Project-relative paths agents may not edit (decision 7).
 /// At any depth: a nested `duxit.json` would start a project of its own,
 /// with its own rules, for every file under it.
@@ -194,9 +237,11 @@ pub fn protected(rel: &str) -> bool {
         || parts.ends_with(&[".claude", "settings.json"])
         || parts.ends_with(&[".claude", "settings.local.json"])
         || parts.ends_with(&[".duxit", "baseline.json"])
+        // A proposal is changed only through `duxit propose`, so what a
+        // person reviewed is what `duxit accept` installs.
         || parts
             .windows(3)
-            .any(|w| w[0] == ".duxit" && w[1] == "rules")
+            .any(|w| w[0] == ".duxit" && (w[1] == "rules" || w[1] == "proposals"))
 }
 
 /// Why a shell command is refused, if it is.
@@ -211,7 +256,13 @@ pub fn blocked_command(command: &str) -> Option<String> {
             ));
         }
     }
-    let names = [CONFIG_FILE, BASELINE_FILE, RULES_DIR, ".claude/settings"];
+    let names = [
+        CONFIG_FILE,
+        BASELINE_FILE,
+        RULES_DIR,
+        ".duxit/proposals",
+        ".claude/settings",
+    ];
     let quiet = command
         .replace("2>&1", "")
         .replace(">&2", "")
@@ -243,10 +294,13 @@ pub fn blocked_command(command: &str) -> Option<String> {
 /// pushed yet, staged and unstaged changes, and untracked files. Only files
 /// duxit checks, under `root`.
 pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
-    Ok(changed_paths(root)?
+    let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    Ok(changed_paths(&root)?
         .into_iter()
         .filter(|p| {
-            p.is_file()
+            // A symlink to a file outside the project is not ours to check.
+            p.canonicalize().is_ok_and(|c| c.starts_with(&root))
+                && p.is_file()
                 && p.extension()
                     .and_then(|e| e.to_str())
                     .is_some_and(|e| EXTENSIONS.contains(&e))
@@ -269,22 +323,28 @@ pub fn protected_changes(root: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Every changed path under `root`, deleted files included.
-fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
-    let git = |args: &[&str]| -> Option<String> {
-        Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    };
-    let top = git(&["rev-parse", "--show-toplevel"])
+fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| o.stdout)
+}
+
+fn git_text(dir: &Path, args: &[&str]) -> Option<String> {
+    git(dir, args).map(|b| String::from_utf8_lossy(&b).trim_end().to_string())
+}
+
+/// The repository's top folder (resolved) and the commit to compare with:
+/// the merge-base with the upstream branch; without one (a new branch
+/// before its first push), with the default branch; else `HEAD`.
+fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
+    let top = git_text(root, &["rev-parse", "--show-toplevel"])
         .ok_or_else(|| Error::new("--changed needs a git repository"))?;
-    let top = PathBuf::from(top.trim());
-    // Without an upstream (a new branch before its first push), compare
-    // with the default branch, so committed work is still checked.
+    let top = PathBuf::from(top);
+    let top = top.canonicalize().unwrap_or(top);
     let base = [
         "@{upstream}",
         "origin/HEAD",
@@ -294,14 +354,30 @@ fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
         "master",
     ]
     .iter()
-    .find_map(|b| git(&["merge-base", "HEAD", b]))
-    .map(|s| s.trim().to_string())
+    .find_map(|b| git_text(root, &["merge-base", "HEAD", b]))
     .unwrap_or_else(|| "HEAD".into());
-    let mut names = String::new();
+    Ok((top, base))
+}
+
+/// `-z` names from git, as paths under `root`.
+fn under(top: &Path, root: &Path, names: &[u8]) -> Vec<PathBuf> {
+    String::from_utf8_lossy(names)
+        .split('\0')
+        .filter(|n| !n.is_empty())
+        .map(|n| top.join(n))
+        .filter(|p| p.starts_with(root))
+        .collect()
+}
+
+/// Every changed path under `root`, deleted files included. Renames count
+/// as a delete and an add, so a rule moved away is still listed.
+fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
+    let (top, base) = top_and_base(root)?;
+    let mut names = Vec::new();
     for args in [
-        &["diff", "-z", "--name-only", base.as_str()][..],
+        &["diff", "-z", "--name-only", "--no-renames", base.as_str()][..],
         // A repository with no commit yet has no HEAD: staged files.
-        &["diff", "-z", "--name-only", "--cached"],
+        &["diff", "-z", "--name-only", "--no-renames", "--cached"],
         &[
             "ls-files",
             "-z",
@@ -310,19 +386,52 @@ fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
             "--full-name",
         ],
     ] {
-        names += &git(args).unwrap_or_default();
-        names.push('\0');
+        names.extend(git(root, args).unwrap_or_default());
+        names.push(0);
     }
     let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
-    let top = top.canonicalize().unwrap_or(top);
-    let mut out: Vec<PathBuf> = names
-        .split('\0')
-        .filter(|n| !n.is_empty())
-        .map(|n| top.join(n))
-        .filter(|p| p.starts_with(&root))
-        .collect();
+    let mut out = under(&top, &root, &names);
     out.sort();
     out.dedup();
+    Ok(out)
+}
+
+/// The committed version of each file duxit checks that the commits after
+/// the base change: what `git push` sends, whatever the working copy holds.
+fn outgoing(root: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
+    let (top, base) = top_and_base(root)?;
+    let range = format!("{base}..HEAD");
+    let names = git(
+        root,
+        &[
+            "diff",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=d",
+            &range,
+        ],
+    )
+    .unwrap_or_default();
+    let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    let mut out = Vec::new();
+    for path in under(&top, &root, &names) {
+        let checked = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| EXTENSIONS.contains(&e));
+        let name = path
+            .strip_prefix(&top)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if !checked {
+            continue;
+        }
+        if let Some(bytes) = git(&root, &["show", &format!("HEAD:{name}")]) {
+            out.push((path, bytes));
+        }
+    }
     Ok(out)
 }
 
@@ -358,12 +467,23 @@ pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
                 path.display()
             )));
         };
-        let present = list.iter().any(|e| {
+        let ours = list.iter_mut().find(|e| {
             e["hooks"]
                 .as_array()
                 .is_some_and(|h| h.iter().any(|h| h["command"] == HOOK_COMMAND))
         });
-        if present {
+        if let Some(entry) = ours {
+            // A narrower matcher (say only `Edit`) would leave `Write` and
+            // `Bash` unchecked: widen it to ours.
+            let covers = |m: &str| {
+                let have: Vec<&str> = entry["matcher"].as_str().unwrap_or("").split('|').collect();
+                m.split('|').all(|t| have.contains(&t))
+            };
+            let no_matcher = matches!(entry["matcher"].as_str(), None | Some("") | Some("*"));
+            if let Some(m) = matcher.filter(|m| !no_matcher && !covers(m)) {
+                entry["matcher"] = json!(m);
+                added = true;
+            }
             continue;
         }
         let mut entry = json!({"hooks": [{"type": "command", "command": HOOK_COMMAND}]});
@@ -391,7 +511,7 @@ mod tests {
         assert!(protected("duxit.json"));
         assert!(protected(".duxit/rules/a.md"));
         assert!(protected(".duxit/baseline.json"));
-        assert!(!protected(".duxit/proposals/a.md"));
+        assert!(protected(".duxit/proposals/a.md"));
         assert!(!protected("src/duxit.json.ts"));
         assert!(protected("src/duxit.json"));
         assert!(protected("web/.duxit/rules/a.md"));
