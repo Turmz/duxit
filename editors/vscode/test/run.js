@@ -14,6 +14,9 @@ const { runTests } = require("@vscode/test-electron");
   fs.mkdirSync(path.join(ws, ".vscode"));
   fs.writeFileSync(path.join(ws, ".vscode", "settings.json"), JSON.stringify({ "duxit.path": bin }));
   await runTests({
+    // The oldest VS Code that package.json allows, so a new release cannot
+    // break this test.
+    version: "1.91.0",
     extensionDevelopmentPath: path.resolve(__dirname, ".."),
     extensionTestsPath: path.resolve(__dirname, "suite.js"),
     launchArgs: [ws, "--disable-extensions", "--disable-workspace-trust"],

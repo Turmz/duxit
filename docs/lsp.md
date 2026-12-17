@@ -7,8 +7,11 @@ editor and:
   from the unsaved text, with the rule id as the code and a link to the rule;
 - offers each safe fix (rules with `fix: safe`, such as px → rem) as a quick fix;
 - respects `duxit.json` (`ignore`, rule settings, mode) and the baseline;
-- loads the project again when you save a file or change `duxit.json`, `.duxit/` or an
-  `.xlf` file, so cross-file rules (i18n ids, tokens) stay up to date;
+- loads the project again when `duxit.json`, a file in `.duxit/rules/`, the baseline or an
+  `.xlf` file changes (it asks the editor to watch them), and checks every open file again
+  when you save, so cross-file rules (i18n ids, tokens) stay up to date;
+- binds each quick fix to the document version it came from, when the editor supports it,
+  so an old fix never edits moved text;
 - shows a broken `duxit.json` or rule file as a problem at the top of the open file.
 
 Files outside a folder with `duxit.json` get no problems.
@@ -29,13 +32,14 @@ The extension is in `editors/vscode`. It is not on the Marketplace yet: install 
    duxit.vsix`). On macOS, if `code` is not found, run "Shell Command: Install 'code'
    command in PATH" from the Command Palette first, or use Extensions view → `...` →
    "Install from VSIX...".
-3. Make duxit available. The extension runs, in this order: the `duxit.path` setting,
-   `node_modules/.bin/duxit` in the workspace or a folder above it (`npm i -D duxit`), else
-   `duxit` on PATH. Until the first npm release, build it (`cargo build --release` in this
+3. Make duxit available. For each workspace folder, the extension runs, in this order: the
+   `duxit.path` setting, `node_modules/.bin/duxit` in that folder or a folder above it
+   (`npm i -D duxit`), else `duxit` on PATH. Each folder of a multi-root window gets its own
+   server. Until the first npm release, build it (`cargo build --release` in this
    repo) and set `duxit.path` to `/path/to/duxit/target/release/duxit`.
 
-"duxit: Restart server" in the Command Palette starts the server again, for example after
-you rebuild duxit.
+"duxit: Restart server" in the Command Palette starts the servers again, for example after
+you rebuild duxit. Changing `duxit.path` restarts them too.
 
 ## Neovim (0.11 or newer)
 
@@ -80,15 +84,18 @@ language-servers = ["vscode-css-language-server", "duxit"]
 - `crates/duxit-cli/tests/lsp.rs` runs `duxit lsp` over real stdio: diagnostics with UTF-16
   columns, a quick fix, unsaved changes, `ignore`, and a broken `duxit.json`.
 - CI (`npm install` jobs, Ubuntu and macOS) packages the extension and runs it in a real
-  VS Code (`editors/vscode/test/`): it waits for a diagnostic, applies the quick fix and
-  checks that the problem is gone.
+  VS Code 1.91.0, the oldest version it supports (`editors/vscode/test/`): it waits for a
+  diagnostic, applies the quick fix, checks that the problem is gone, restarts the server and
+  checks that a new problem shows.
 
 ## Known gaps
 
 - Neovim and Helix setups are written from their documentation; they are not tested.
 - The extension is not on the VS Code Marketplace or Open VSX yet, and it is not bundled
   (409 files, 850 KB). Publishing needs publisher accounts and tokens (owner).
-- Every keystroke checks the whole file again, with no delay. A check of one file is a few
-  ms, so this is fine for now.
+- Every keystroke checks the whole file again, with no delay. The CI perf job checks that one
+  file takes well under 100 ms in a release build; the time per keystroke in a real editor is
+  not measured yet.
 - No "ignore this problem" quick fix yet, and no "fix all" action.
-- Unix paths only; Windows paths come with Windows binaries.
+- Unix paths only. The VS Code extension does not start on Windows; Windows paths come with
+  Windows binaries.

@@ -4,41 +4,77 @@
 
 use duxit_core::engine::{EXTENSIONS, Project, find_root};
 use duxit_core::policy::Phase;
-use duxit_core::{CONFIG_FILE, Error, report};
-use lsp_server::{Connection, Message, Notification, Request, Response};
+use duxit_core::{CONFIG_FILE, Error, plugins, report};
+use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// A safe fix shown as a quick fix: its LSP range and replacement text.
+/// Files that change what the rules are, so the project loads again. Other
+/// files (token sources, translations) are re-read by the index when their
+/// time or size changes.
+const WATCHED: &[&str] = &[
+    "**/duxit.json",
+    "**/.duxit/rules/**",
+    "**/.duxit/baseline.json",
+    "**/*.xlf",
+];
+
+/// A safe fix shown as a quick fix, for the document version it came from.
 struct Fix {
     range: Value,
     diagnostic: Value,
     text: String,
+    version: Value,
+}
+
+struct Doc {
+    text: String,
+    version: Value,
 }
 
 #[derive(Default)]
 struct Server {
-    /// Open documents: URI → text.
-    docs: HashMap<String, String>,
+    docs: HashMap<String, Doc>,
     /// Loaded projects by root; the error text when one does not load.
     projects: HashMap<PathBuf, Result<Project, String>>,
     fixes: HashMap<String, Vec<Fix>>,
+    /// The client applies edits only to the document version they name.
+    versioned_edits: bool,
 }
 
 pub fn run() -> Result<(), Error> {
     let err = |e: &dyn std::fmt::Display| Error::new(format!("lsp: {e}"));
     let (conn, io) = Connection::stdio();
-    let (id, _params) = conn.initialize_start().map_err(|e| err(&e))?;
-    let caps = json!({
+    let (id, params) = conn.initialize_start().map_err(|e| err(&e))?;
+    let caps = &params["capabilities"];
+    let result = json!({
         "capabilities": {
             "textDocumentSync": {"openClose": true, "change": 1, "save": {"includeText": false}},
             "codeActionProvider": {"codeActionKinds": ["quickfix"]},
         },
         "serverInfo": {"name": "duxit", "version": duxit_core::VERSION},
     });
-    conn.initialize_finish(id, caps).map_err(|e| err(&e))?;
-    let mut server = Server::default();
+    conn.initialize_finish(id, result).map_err(|e| err(&e))?;
+    // Editors send no saves for duxit.json or rule files (they are not
+    // duxit's languages): ask the editor to watch them.
+    if caps["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"] == true {
+        let watchers: Vec<Value> = WATCHED.iter().map(|g| json!({"globPattern": g})).collect();
+        let req = Request::new(
+            RequestId::from("duxit-watch".to_string()),
+            "client/registerCapability".into(),
+            json!({"registrations": [{
+                "id": "duxit-watch",
+                "method": "workspace/didChangeWatchedFiles",
+                "registerOptions": {"watchers": watchers},
+            }]}),
+        );
+        conn.sender.send(req.into()).map_err(|e| err(&e))?;
+    }
+    let mut server = Server {
+        versioned_edits: caps["workspace"]["workspaceEdit"]["documentChanges"] == true,
+        ..Server::default()
+    };
     for msg in &conn.receiver {
         match msg {
             Message::Request(req) => {
@@ -66,20 +102,33 @@ impl Server {
             "textDocument/codeAction" => {
                 let uri = req.params["textDocument"]["uri"].as_str().unwrap_or("");
                 let want = &req.params["range"];
+                // Kinds are hierarchical: "" and "quickfix" include ours.
+                let wanted = match req.params["context"]["only"].as_array() {
+                    Some(only) => only.iter().any(|k| k == "" || k == "quickfix"),
+                    None => true,
+                };
                 let actions: Vec<Value> = self
                     .fixes
                     .get(uri)
                     .into_iter()
                     .flatten()
-                    .filter(|f| overlaps(&f.range, want))
+                    .filter(|f| wanted && overlaps(&f.range, want))
                     .map(|f| {
                         let rule = f.diagnostic["code"].as_str().unwrap_or("duxit");
+                        let edits = json!([{"range": f.range, "newText": f.text}]);
+                        let edit = match self.versioned_edits {
+                            true => json!({"documentChanges": [{
+                                "textDocument": {"uri": uri, "version": f.version},
+                                "edits": edits,
+                            }]}),
+                            false => json!({"changes": {uri: edits}}),
+                        };
                         json!({
                             "title": format!("Fix {rule}: replace with `{}`", f.text),
                             "kind": "quickfix",
                             "isPreferred": true,
                             "diagnostics": [f.diagnostic],
-                            "edit": {"changes": {uri: [{"range": f.range, "newText": f.text}]}},
+                            "edit": edit,
                         })
                     })
                     .collect();
@@ -94,14 +143,13 @@ impl Server {
     }
 
     fn notification(&mut self, n: Notification) -> Vec<Notification> {
-        let uri = n.params["textDocument"]["uri"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
+        let doc = &n.params["textDocument"];
+        let uri = doc["uri"].as_str().unwrap_or("").to_string();
         match n.method.as_str() {
             "textDocument/didOpen" => {
-                let text = n.params["textDocument"]["text"].as_str().unwrap_or("");
-                self.docs.insert(uri.clone(), text.to_string());
+                let text = doc["text"].as_str().unwrap_or("").to_string();
+                let version = doc["version"].clone();
+                self.docs.insert(uri.clone(), Doc { text, version });
                 self.check(&uri).into_iter().collect()
             }
             "textDocument/didChange" => {
@@ -111,7 +159,9 @@ impl Server {
                     .and_then(|c| c.last())
                     .and_then(|c| c["text"].as_str())
                 {
-                    self.docs.insert(uri.clone(), text.to_string());
+                    let version = doc["version"].clone();
+                    let text = text.to_string();
+                    self.docs.insert(uri.clone(), Doc { text, version });
                 }
                 self.check(&uri).into_iter().collect()
             }
@@ -120,26 +170,39 @@ impl Server {
                 self.fixes.remove(&uri);
                 vec![publish(&uri, Vec::new())]
             }
-            // A saved file can change cross-file facts (i18n ids, tokens,
-            // rules, duxit.json): load the projects again and check every
-            // open file.
-            "textDocument/didSave" | "workspace/didChangeWatchedFiles" => {
+            // A save can change cross-file facts (token sources): check
+            // every open file again. Only rule and config files load the
+            // projects again.
+            "textDocument/didSave" => {
+                if watched(&uri) {
+                    self.projects.clear();
+                }
+                self.check_all()
+            }
+            "workspace/didChangeWatchedFiles" => {
                 self.projects.clear();
-                let uris: Vec<String> = self.docs.keys().cloned().collect();
-                uris.iter().filter_map(|u| self.check(u)).collect()
+                self.check_all()
             }
             _ => Vec::new(),
         }
     }
 
+    fn check_all(&mut self) -> Vec<Notification> {
+        let uris: Vec<String> = self.docs.keys().cloned().collect();
+        uris.iter().filter_map(|u| self.check(u)).collect()
+    }
+
     /// Check one open document. `None` when it is not a file duxit checks.
     fn check(&mut self, uri: &str) -> Option<Notification> {
-        let text = self.docs.get(uri)?;
         let path = uri_to_path(uri)?;
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if !EXTENSIONS.contains(&ext) {
             return None;
         }
+        // Every way out below starts from no fixes: an old one would edit
+        // text that has moved.
+        self.fixes.remove(uri);
+        let doc = self.docs.get(uri)?;
         let Ok(root) = find_root(path.parent()?) else {
             return Some(publish(uri, Vec::new()));
         };
@@ -170,19 +233,21 @@ impl Server {
         if project.ignore.is_match(&rel) {
             return Some(publish(uri, Vec::new()));
         }
-        let outcome =
-            match project.check_contents(&[(path, text.as_bytes().to_vec())], Some(Phase::Edit)) {
-                Ok(o) => o,
-                Err(e) => {
-                    eprintln!("duxit: {e}");
-                    return Some(publish(uri, Vec::new()));
-                }
-            };
+        let outcome = match project
+            .check_contents(&[(path, doc.text.as_bytes().to_vec())], Some(Phase::Edit))
+        {
+            Ok(o) => o,
+            Err(e) => {
+                eprintln!("duxit: {e}");
+                return Some(publish(uri, Vec::new()));
+            }
+        };
         let info = report::rule_info(project);
+        let lines = Lines::new(&doc.text);
         let mut diagnostics = Vec::new();
         let mut fixes = Vec::new();
         for p in outcome.problems.iter().filter(|p| p.path == rel) {
-            let range = json!({"start": position(text, p.start), "end": position(text, p.end)});
+            let range = json!({"start": lines.position(p.start), "end": lines.position(p.end)});
             let mut d = json!({
                 "range": range,
                 "severity": if p.severity == "error" { 1 } else { 2 },
@@ -198,6 +263,7 @@ impl Server {
                     range: range.clone(),
                     diagnostic: d.clone(),
                     text: fix.clone(),
+                    version: doc.version.clone(),
                 });
             }
             diagnostics.push(d);
@@ -214,14 +280,45 @@ fn publish(uri: &str, diagnostics: Vec<Value>) -> Notification {
     )
 }
 
-/// LSP position of byte offset `at`: line, and UTF-16 units into the line.
-fn position(text: &str, at: usize) -> Value {
-    let at = at.min(text.len());
-    let before = &text[..at];
-    let line = before.matches('\n').count();
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    let character: usize = before[start..].chars().map(char::len_utf16).sum();
-    json!({"line": line, "character": character})
+/// A saved file that changes the rules: one of [`WATCHED`].
+fn watched(uri: &str) -> bool {
+    uri.ends_with("/duxit.json")
+        || uri.contains("/.duxit/rules/")
+        || uri.ends_with("/.duxit/baseline.json")
+        || uri.ends_with(".xlf")
+}
+
+/// Line starts of a text, for LSP positions. `\n`, `\r\n` and a lone `\r`
+/// each end a line, as LSP counts them.
+struct Lines<'a> {
+    text: &'a str,
+    starts: Vec<usize>,
+}
+
+impl<'a> Lines<'a> {
+    fn new(text: &'a str) -> Self {
+        let b = text.as_bytes();
+        let mut starts = vec![0];
+        for (i, &c) in b.iter().enumerate() {
+            if c == b'\n' || (c == b'\r' && b.get(i + 1) != Some(&b'\n')) {
+                starts.push(i + 1);
+            }
+        }
+        Self { text, starts }
+    }
+
+    /// LSP position of byte offset `at`: line, and UTF-16 units into it.
+    fn position(&self, at: usize) -> Value {
+        let mut at = at.min(self.text.len());
+        // A bad offset must not crash the server.
+        while !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        let line = self.starts.partition_point(|&s| s <= at) - 1;
+        let start = self.starts[line];
+        let character: usize = self.text[start..at].chars().map(char::len_utf16).sum();
+        json!({"line": line, "character": character})
+    }
 }
 
 fn overlaps(a: &Value, b: &Value) -> bool {
@@ -234,17 +331,25 @@ fn overlaps(a: &Value, b: &Value) -> bool {
     pos(&a["start"]) <= pos(&b["end"]) && pos(&b["start"]) <= pos(&a["end"])
 }
 
-/// A rule's link as a URI: web links as they are, rule files as `file:`.
+/// A rule's link as a URI: web links as they are, built-in rules on
+/// GitHub, the project's rule files as `file:`.
 fn link(root: &Path, link: &str) -> Option<String> {
     if link.starts_with("http://") || link.starts_with("https://") {
         return Some(link.to_string());
+    }
+    if let Some(url) = plugins::url(link) {
+        return Some(url);
     }
     let path = root.join(link);
     path.is_file().then(|| path_to_uri(&path))
 }
 
 fn uri_to_path(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
+    // shortcut: Unix paths only; the VS Code extension does not start on
+    // Windows. Handle drive letters when Windows builds come.
+    let rest = uri
+        .strip_prefix("file://localhost")
+        .or_else(|| uri.strip_prefix("file://"))?;
     let bytes = rest.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -265,8 +370,6 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
             }
         }
     }
-    // shortcut: Unix paths only (`file:///home/...`); Windows paths need
-    // their drive letter handled when Windows builds come.
     Some(PathBuf::from(String::from_utf8(out).ok()?))
 }
 
@@ -288,12 +391,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn positions_count_utf16_units() {
+    fn positions_count_utf16_units_and_every_line_break() {
         let text = "ab\né😀x";
-        assert_eq!(position(text, 0), json!({"line": 0, "character": 0}));
-        assert_eq!(position(text, 3), json!({"line": 1, "character": 0}));
+        let l = Lines::new(text);
+        assert_eq!(l.position(0), json!({"line": 0, "character": 0}));
+        assert_eq!(l.position(3), json!({"line": 1, "character": 0}));
         // é is 1 unit, 😀 is 2.
-        assert_eq!(position(text, 9), json!({"line": 1, "character": 3}));
+        assert_eq!(l.position(9), json!({"line": 1, "character": 3}));
+        // Inside 😀 (not a char boundary): back to its start, no panic.
+        assert_eq!(l.position(7), json!({"line": 1, "character": 1}));
+        assert_eq!(l.position(99), json!({"line": 1, "character": 4}));
+        // A lone \r ends a line; \r\n counts once.
+        let l = Lines::new("a\rb\r\nc\nd");
+        assert_eq!(l.position(2), json!({"line": 1, "character": 0}));
+        assert_eq!(l.position(5), json!({"line": 2, "character": 0}));
+        assert_eq!(l.position(7), json!({"line": 3, "character": 0}));
     }
 
     #[test]
@@ -302,6 +414,19 @@ mod tests {
         let uri = path_to_uri(p);
         assert_eq!(uri, "file:///home/a%20b/%C3%B8.ts");
         assert_eq!(uri_to_path(&uri).unwrap(), p);
+        assert_eq!(
+            uri_to_path("file://localhost/x/a.ts").unwrap(),
+            Path::new("/x/a.ts")
+        );
         assert_eq!(uri_to_path("untitled:Untitled-1"), None);
+    }
+
+    #[test]
+    fn only_rule_and_config_saves_reload() {
+        assert!(watched("file:///p/duxit.json"));
+        assert!(watched("file:///p/.duxit/rules/x.md"));
+        assert!(watched("file:///p/src/locale/messages.da.xlf"));
+        assert!(!watched("file:///p/src/a.scss"));
+        assert!(!watched("file:///p/.duxit/cache/index.json"));
     }
 }

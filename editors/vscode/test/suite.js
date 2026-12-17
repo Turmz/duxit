@@ -31,5 +31,12 @@ exports.run = async () => {
   await until("the diagnostic to go away", () => ours(uri).length === 0);
   const text = (await vscode.workspace.openTextDocument(uri)).getText();
   assert.strictEqual(text, ".a { padding: 1.5rem; }\n");
-  console.log("VS Code extension: diagnostic and quick fix work");
+
+  // Restart starts the server again: the problem comes back when typed.
+  await vscode.commands.executeCommand("duxit.restart");
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(uri, new vscode.Range(0, 14, 0, 20), "24px");
+  assert.ok(await vscode.workspace.applyEdit(edit));
+  await until("the diagnostic after a restart", () => ours(uri).length === 1);
+  console.log("VS Code extension: diagnostic, quick fix and restart work");
 };

@@ -114,6 +114,16 @@ pub fn load_each(root: &Path, plugins: &[String]) -> Result<Vec<(PathBuf, Result
     Ok(out)
 }
 
+/// The web page of a built-in rule, from its path (`<plugin>/<file>`).
+pub fn url(path: &str) -> Option<String> {
+    let file = path.strip_prefix("@duxit/angular/")?;
+    RULES.iter().any(|(_, f, _)| *f == file).then(|| {
+        format!(
+            "https://github.com/Turmz/duxit/blob/master/crates/duxit-core/plugins/angular/{file}"
+        )
+    })
+}
+
 /// Parse one built-in rule. Its path is `<plugin>/<file>`.
 pub fn parse(plugin: &str, file: &str, text: &str) -> Result<Rule> {
     let path = format!("{plugin}/{file}");
@@ -139,5 +149,11 @@ mod tests {
         assert_eq!(ids.len(), 8);
         assert_eq!(rules(&["@duxit/angular".into()]).unwrap().len(), 8);
         assert!(rules(&["@acme/x".into()]).unwrap().is_empty());
+        assert!(
+            url("@duxit/angular/no-px.md")
+                .unwrap()
+                .ends_with("/plugins/angular/no-px.md")
+        );
+        assert_eq!(url("@duxit/angular/nope.md"), None);
     }
 }

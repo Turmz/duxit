@@ -196,7 +196,10 @@ impl Index {
             if !ignore.exists() {
                 let _ = std::fs::write(ignore, "*\n");
             }
-            let _ = std::fs::write(path, json);
+            if std::fs::write(path, json).is_ok() {
+                // Written: the next check must not write it again.
+                *self.dirty.borrow_mut() = false;
+            }
         }
     }
 
