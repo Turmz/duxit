@@ -2,6 +2,8 @@
 //! uses one with `builtin: <name>` in its check block and sets it up with
 //! its options (front matter `options`, then `duxit.json`).
 
+mod standard;
+
 use crate::engine::FileCtx;
 use crate::index::{self, Index};
 use serde_json::Value;
@@ -16,6 +18,12 @@ pub const NAMES: &[&str] = &[
     "i18n-id-exists",
     "restricted-import",
     "custom-property-defined",
+    "i18n-attribute-exists",
+    "no-hidden-tabstop",
+    "no-javascript-url",
+    "no-nested-light-dark",
+    "no-positive-tabindex",
+    "no-zoom-lock",
 ];
 
 /// One finding: a source range, what is wrong, and an optional safe fix
@@ -60,6 +68,12 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
         "i18n-id-exists" => i18n_id_exists(file, options, index),
         "restricted-import" => restricted_import(file, options),
         "custom-property-defined" => custom_property_defined(file, options, index),
+        "i18n-attribute-exists"
+        | "no-hidden-tabstop"
+        | "no-javascript-url"
+        | "no-nested-light-dark"
+        | "no-positive-tabindex"
+        | "no-zoom-lock" => standard::run(name, file),
         _ => Vec::new(),
     }
 }

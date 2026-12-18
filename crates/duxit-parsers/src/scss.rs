@@ -27,6 +27,8 @@ pub struct Stylesheet {
     pub defines: Vec<Named>,
     /// Custom properties read with `var(--x)`.
     pub uses: Vec<Named>,
+    /// Nested light-dark() calls, including a direct reference to a locally defined pair.
+    pub nested_light_dark: Vec<Span>,
     /// Style rules whose selector has `:hover`.
     pub hover_rules: Vec<HoverRule>,
     /// `transition*` and `animation*` declarations.
@@ -180,6 +182,20 @@ fn root_font_size(declaration: &CssSyntaxNode) -> bool {
             })
 }
 
+fn light_dark_name(n: &CssSyntaxNode) -> bool {
+    n.text_trimmed()
+        .to_string()
+        .eq_ignore_ascii_case("light-dark")
+}
+
+fn inside_light_dark(n: &CssSyntaxNode) -> bool {
+    n.ancestors()
+        .skip(1)
+        .find(|a| a.kind() == K::CSS_FUNCTION)
+        .and_then(|f| f.children().next())
+        .is_some_and(|name| light_dark_name(&name))
+}
+
 /// Parse `src` and collect its [`Stylesheet`] facts.
 pub fn stylesheet(src: &str) -> Stylesheet {
     let parse = parse(src);
@@ -196,6 +212,9 @@ pub fn stylesheet(src: &str) -> Stylesheet {
             .collect(),
         ..Stylesheet::default()
     };
+    // Resolve only direct references with one unambiguous definition in this block.
+    let mut themed = std::collections::BTreeMap::new();
+    let mut nested_vars = Vec::new();
     for n in parse.syntax().descendants() {
         match n.kind() {
             K::SCSS_USE_AT_RULE | K::SCSS_FORWARD_AT_RULE | K::SCSS_IMPORT_AT_RULE => {
@@ -242,6 +261,17 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                     K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
                 );
                 if dashed && !in_query {
+                    // Biome keeps custom property values as raw tokens. Look only
+                    // at the beginning of a parsed declaration, never inside strings.
+                    let pair = src[span(&name).end..span(&n).end]
+                        .trim_start()
+                        .strip_prefix(':')
+                        .and_then(|v| v.trim_start().get(.."light-dark(".len()))
+                        .is_some_and(|v| v.eq_ignore_ascii_case("light-dark("));
+                    themed
+                        .entry(text.clone())
+                        .and_modify(|v| *v = false)
+                        .or_insert(pair);
                     out.defines.push(Named {
                         name: text,
                         span: span(&name),
@@ -255,7 +285,11 @@ pub fn stylesheet(src: &str) -> Stylesheet {
             }
             K::CSS_FUNCTION => {
                 let mut kids = n.children();
-                if kids.next().is_some_and(|k| k.text_trimmed() == "var")
+                let Some(name) = kids.next() else { continue };
+                if light_dark_name(&name) && inside_light_dark(&n) {
+                    out.nested_light_dark.push(span(&n));
+                }
+                if name.text_trimmed() == "var"
                     && let Some(arg) = kids.next().and_then(|params| {
                         params.descendants().find(|d| {
                             matches!(
@@ -265,8 +299,14 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                         })
                     })
                 {
+                    let property = arg.text_trimmed().to_string();
+                    if inside_light_dark(&n)
+                        && src[span(&n).start..span(&arg).start].trim_end() == "var("
+                    {
+                        nested_vars.push((property.clone(), span(&n)));
+                    }
                     out.uses.push(Named {
-                        name: arg.text_trimmed().to_string(),
+                        name: property,
                         span: span(&arg),
                     });
                 }
@@ -314,6 +354,11 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 out.media_reduced_motion |= is_media_feature(&n, "prefers-reduced-motion", None);
             }
             _ => {}
+        }
+    }
+    for (name, range) in nested_vars {
+        if themed.get(&name) == Some(&true) {
+            out.nested_light_dark.push(range);
         }
     }
     out

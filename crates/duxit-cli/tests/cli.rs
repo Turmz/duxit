@@ -404,11 +404,11 @@ fn init_creates_a_valid_project_once() {
         stdout(&out),
         "No problems in 0 files. Mode advisory, phase ci.\n"
     );
-    // `init` turns on the built-in plugin: its 8 rules pass their fixtures.
+    // `init` turns on both built-in plugins: their 16 rules pass their fixtures.
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(
-        stdout(&out).ends_with("All 8 rules passed.\n"),
+        stdout(&out).ends_with("All 16 rules passed.\n"),
         "{}",
         stdout(&out)
     );
@@ -2015,4 +2015,68 @@ fn discovery_skips_dependencies_without_a_gitignore() {
     let report = json(&duxit(root, &["check", ".", "--format", "json"]));
     assert_eq!(report["summary"]["files"], 2);
     assert!(problems(&report).iter().any(|p| p.1 == dep));
+}
+
+#[test]
+fn standard_rules_are_on_for_new_projects_and_opt_in_for_existing_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(duxit(root, &["init"]).status.success());
+    write(
+        root,
+        "View.tsx",
+        "const view = <button tabIndex={3}>Next</button>;",
+    );
+    write(
+        root,
+        "Card.vue",
+        "<template><input tabindex=\"1\" /></template>",
+    );
+    write(
+        root,
+        "News.svelte",
+        "<p>News</p>\n<style>p { color: light-dark(red, light-dark(black, white)); }</style>",
+    );
+    write(root, "page.html", "<a href=\"javascript:void(0)\">Save</a>");
+    write(root, "app.css", "button { padding: 8px; }");
+    let check = || json(&duxit(root, &["check", "--format", "json", "--cap", "0"]));
+    let out = check();
+    let hits = problems(&out);
+    assert_eq!(hits.len(), 5, "{hits:?}");
+    assert_eq!(out["summary"]["warnings"], 5);
+    assert!(hits.contains(&(
+        "duxit/no-positive-tabindex".into(),
+        "View.tsx".into(),
+        1,
+        22
+    )));
+    assert!(hits.contains(&(
+        "duxit/no-positive-tabindex".into(),
+        "Card.vue".into(),
+        1,
+        18
+    )));
+    assert!(hits.contains(&(
+        "duxit/no-nested-light-dark".into(),
+        "News.svelte".into(),
+        2,
+        35
+    )));
+    let explanation = stdout(&duxit(root, &["explain", "duxit/no-javascript-url"]));
+    assert!(explanation.contains("@duxit/standard-rules/no-javascript-url.md"));
+    write(root, "duxit.json", r#"{"plugins":["@duxit/angular"]}"#);
+    let old = problems(&check());
+    assert_eq!(old.len(), 1);
+    assert_eq!(old[0].0, "duxit/no-px");
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/standard-rules"],"rules":{"duxit/no-positive-tabindex":{"severity":"off"}}}"#,
+    );
+    let standard = problems(&check());
+    assert_eq!(standard.len(), 2, "{standard:?}");
+    assert!(standard.iter().all(|p| matches!(
+        p.0.as_str(),
+        "duxit/no-javascript-url" | "duxit/no-nested-light-dark"
+    )));
 }

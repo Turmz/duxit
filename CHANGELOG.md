@@ -9,6 +9,11 @@ reject colons on every platform to exclude Windows drive paths and streams.
 Editors can request `source.fixAll.duxit` to apply all compatible safe fixes
 in the current file, including unsaved edits. See [editor setup](docs/lsp.md).
 
+New projects enable eight additional warnings through the built-in
+`@duxit/standard-rules` plugin. Existing projects can add it to `plugins`
+in `duxit.json`. JSX numeric and boolean literals now participate in value
+selectors, so existing custom rules may also match these attributes.
+
 ## 0.2.0
 
 Interactive `duxit check` reports group findings by file with severity labels,

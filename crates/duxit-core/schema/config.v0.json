@@ -17,7 +17,7 @@
       "minimum": 0
     },
     "plugins": {
-      "description": "Rule plugins to load: built in (@duxit/angular) or npm packages in node_modules. A plugin that is not installed is an error.",
+      "description": "Rule plugins to load: built in (@duxit/standard-rules and @duxit/angular) or npm packages in node_modules. A plugin that is not installed is an error.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
