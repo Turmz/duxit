@@ -109,21 +109,7 @@ That is per edit and per stop, so it is noticeable but small.
 
 ## Release (owner)
 
-1. On npmjs.com, create the organization `duxit` (free for public packages). The binary
-   packages are `@duxit/cli-*`.
-2. Create an npm access token that can publish, and save it in GitHub as the repository
-   secret `NPM_TOKEN` (Settings → Secrets and variables → Actions).
-3. Set the version in `Cargo.toml` (`[workspace.package] version`) and in every
-   `npm/*/package.json`. `node npm/check.js` tells you if they differ.
-4. Push a tag `v<version>`, for example `v0.1.0`. `.github/workflows/release.yml` first
-   checks that the tag matches the versions, then builds the 4 binaries. linux-x64 and
-   darwin-arm64 are published to a test registry, installed and run; linux-arm64 (cross-built
-   with zig) and darwin-x64 (cross-built on arm64) are built only. Then
-   `scripts/npm-publish.sh` publishes the packages. A version that is already on npm is
-   skipped, so you can run a failed release again ("Re-run failed jobs").
-5. There is no npm provenance: npm gives it only to builds from public repositories. Add
-   `--provenance` to `scripts/npm-publish.sh` and `id-token: write` to the publish job if the
-   repository becomes public.
+See `docs/release.md`: repository protection, the `npm` environment and the release steps.
 
 ## Dogfooding in the Opticaal repo (owner)
 

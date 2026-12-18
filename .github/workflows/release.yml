@@ -81,6 +81,9 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    # The `npm` environment holds NPM_TOKEN and waits for the owner's
+    # approval (docs/release.md), so no other workflow can read the token.
+    environment: npm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
