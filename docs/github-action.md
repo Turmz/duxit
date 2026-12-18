@@ -27,12 +27,24 @@ jobs:
 | Input | Default | What |
 |---|---|---|
 | `working-directory` | `.` | The folder with `duxit.json` (or below it). |
-| `args` | | More arguments for `duxit check`, for example `--changed`. |
+| `args` | | More arguments for `duxit check`, for example `--changed` (see below). |
 | `version` | `latest` | The npm version to run when the project has no `node_modules/.bin/duxit`. |
 | `command` | | A duxit binary to run instead (used by this repository's own CI). |
 
-The action runs the project's `node_modules/.bin/duxit` when there is one, else
-`npx duxit@<version>`, which needs the first npm release.
+The action runs the project's duxit when there is one: `node_modules/.bin/duxit` in the
+working directory or a folder above it, up to the repository root (npm workspaces hoist it
+there). Else it runs `npx duxit@<version>`, which needs the first npm release.
+
+### Full history for `--changed`
+
+`actions/checkout` fetches only one commit by default. Then duxit has no branch to compare
+with, so it cannot tell what a PR changed:
+
+- `--changed` stops with an error that asks for `fetch-depth: 0` (it does not quietly check
+  nothing);
+- a plain check runs, but prints a note that it cannot list rule and config changes.
+
+Set `fetch-depth: 0` on the checkout step, as in the example above.
 
 Annotation paths are relative to the repository (`GITHUB_WORKSPACE`), so they point at the
 right file when `duxit.json` is in a subfolder.

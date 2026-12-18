@@ -545,3 +545,46 @@ fn init_widens_a_narrow_matcher() {
     assert_eq!(pre.len(), 1, "{v}");
     assert_eq!(pre[0]["matcher"], "Edit|Write|MultiEdit|NotebookEdit|Bash");
 }
+
+#[test]
+fn changed_fails_clearly_in_a_shallow_clone_without_a_base() {
+    let dir = demo();
+    let src = dir.path();
+    write(src, "a.html", "<p>x</p>\n");
+    git(src, &["add", "-A"]);
+    git(src, &["commit", "-q", "-m", "second"]);
+    // Like actions/checkout on a PR: one commit, detached, no main branch.
+    let ci = tempfile::tempdir().unwrap();
+    let url = format!("file://{}", src.display());
+    git(ci.path(), &["clone", "-q", "--depth", "1", &url, "repo"]);
+    let repo = ci.path().join("repo");
+    git(&repo, &["checkout", "-q", "--detach"]);
+    let branch = String::from_utf8(
+        Command::new("git")
+            .args(["branch", "--format=%(refname:short)"])
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    for b in branch.lines().filter(|b| !b.starts_with('(')) {
+        git(&repo, &["branch", "-q", "-D", b]);
+    }
+    git(&repo, &["remote", "remove", "origin"]);
+
+    let out = duxit(&repo, &["check", "--changed"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stdout));
+    assert!(
+        text(&out.stderr).contains("fetch-depth: 0"),
+        "{}",
+        text(&out.stderr)
+    );
+    // A plain check still runs, with a note on the missing list.
+    let out = duxit(&repo, &["check"]);
+    assert!(
+        text(&out.stderr).contains("cannot list rule and config changes"),
+        "{}",
+        text(&out.stderr)
+    );
+}

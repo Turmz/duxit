@@ -324,17 +324,18 @@ pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
 
 /// Protected files (see `protected`) this branch changes or deletes,
 /// relative to `root`. Empty outside git.
-pub fn protected_changes(root: &Path) -> Vec<String> {
-    let Ok(root) = root.canonicalize() else {
-        return Vec::new();
-    };
-    changed_paths(&root)
-        .unwrap_or_default()
+pub fn protected_changes(root: &Path) -> Result<Vec<String>, Error> {
+    let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    // Outside git there is no branch, so nothing to list.
+    if git_text(&root, &["rev-parse", "--show-toplevel"]).is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(changed_paths(&root)?
         .iter()
         .filter_map(|p| p.strip_prefix(&root).ok())
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .filter(|rel| protected(rel))
-        .collect()
+        .collect())
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
@@ -368,8 +369,21 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
         "master",
     ]
     .iter()
-    .find_map(|b| git_text(root, &["merge-base", "HEAD", b]))
-    .unwrap_or_else(|| "HEAD".into());
+    .find_map(|b| git_text(root, &["merge-base", "HEAD", b]));
+    let base = match base {
+        Some(b) => b,
+        // A shallow CI checkout (the actions/checkout default) has no base:
+        // comparing with HEAD would quietly check nothing.
+        None if git_text(root, &["rev-parse", "--is-shallow-repository"]).as_deref()
+            == Some("true") =>
+        {
+            return Err(Error::new(
+                "this clone is shallow and has no branch to compare with, so duxit cannot tell what changed; check out the full history (actions/checkout: `fetch-depth: 0`)",
+            ));
+        }
+        // A new repository, or one without a main branch: only uncommitted work.
+        None => "HEAD".into(),
+    };
     Ok((top, base))
 }
 

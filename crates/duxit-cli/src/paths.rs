@@ -101,6 +101,18 @@ pub fn github(outcome: &duxit_core::engine::Outcome, root: &Path, cwd: &Path) ->
     out
 }
 
+/// The GitHub warning for changed rule, config and hook files. Names come
+/// from git and may hold a newline: escaped, they cannot start a command.
+pub fn github_warning(list: &[String]) -> String {
+    format!(
+        "::warning title=duxit::{}\n",
+        escape_data(&format!(
+            "Rules, config or agent hooks changed: {}",
+            list.join(", ")
+        ))
+    )
+}
+
 /// Workflow command escaping (as in `@actions/core`).
 fn escape_data(s: &str) -> String {
     s.replace('%', "%25")
@@ -131,6 +143,16 @@ mod tests {
         // A `\` inside a Unix file name is not a separator.
         let show = shower(Path::new("/p"), Path::new("/p"));
         assert_eq!(show("x/a\\b.scss"), "x/a\\b.scss");
+    }
+
+    #[test]
+    fn github_warning_is_one_line() {
+        let w = github_warning(&["a\n::error::x/duxit.json".into(), "b%0Ac/duxit.json".into()]);
+        assert_eq!(
+            w,
+            "::warning title=duxit::Rules, config or agent hooks changed: a%0A::error::x/duxit.json, b%250Ac/duxit.json\n"
+        );
+        assert_eq!(w.lines().count(), 1);
     }
 
     #[test]

@@ -8,7 +8,7 @@ inputs:
     description: The folder with duxit.json (or below it).
     default: "."
   args:
-    description: Extra arguments for `duxit check`, for example `--changed` or `src/`.
+    description: "Extra arguments for `duxit check`, for example `--changed` (needs `fetch-depth: 0` in actions/checkout) or `src/`."
     default: ""
   version:
     description: The npm version of duxit to use when the project does not install it.
@@ -27,13 +27,25 @@ runs:
         DUXIT_VERSION: ${{ inputs.version }}
         DUXIT_ARGS: ${{ inputs.args }}
       run: |
-        # The project's own duxit (npm i -D duxit) first, so CI and editors agree.
+        # The project's own duxit (npm i -D duxit) first, so CI and editors
+        # agree. npm workspaces may hoist it to a folder above.
+        duxit=()
         if [ -n "$DUXIT_COMMAND" ]; then
           duxit=("$DUXIT_COMMAND")
-        elif [ -x node_modules/.bin/duxit ]; then
-          duxit=(node_modules/.bin/duxit)
         else
+          dir="$PWD"
+          while :; do
+            if [ -x "$dir/node_modules/.bin/duxit" ]; then
+              duxit=("$dir/node_modules/.bin/duxit")
+              break
+            fi
+            if [ "$dir" = "${GITHUB_WORKSPACE:-/}" ] || [ "$dir" = / ]; then break; fi
+            dir="$(dirname "$dir")"
+          done
+        fi
+        if [ ${#duxit[@]} -eq 0 ]; then
           duxit=(npx --yes "duxit@$DUXIT_VERSION")
         fi
+        echo "Running ${duxit[*]}"
         # shellcheck disable=SC2086 # args are split on purpose
         "${duxit[@]}" check --format github $DUXIT_ARGS
