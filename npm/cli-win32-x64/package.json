@@ -1,0 +1,19 @@
+{
+  "name": "@duxit/cli-win32-x64",
+  "version": "0.1.0",
+  "description": "The duxit binary for Windows x64. Install `duxit` instead.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Turmz/duxit.git"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "duxit.exe"
+  ]
+}

@@ -45,13 +45,16 @@ NPMRC
 mkdir -p "$work/release/scripts"
 cp -R "$repo/npm" "$work/release/npm"
 cp "$repo/scripts/npm-publish.sh" "$work/release/scripts/"
-for k in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+for dir in "$repo"/npm/cli-*; do
+  k="${dir##*/cli-}"
+  exe=duxit
+  case "$k" in win32-*) exe=duxit.exe ;; esac
   mkdir -p "$work/artifacts/duxit-$k"
-  cp "$bin" "$work/artifacts/duxit-$k/duxit"
+  cp "$bin" "$work/artifacts/duxit-$k/$exe"
 done
 "$work/release/scripts/npm-publish.sh" "$work/artifacts" >/dev/null
 # Again: every version is already there, so all are skipped.
-test "$("$work/release/scripts/npm-publish.sh" "$work/artifacts" | grep -c 'skipped')" = 5
+test "$("$work/release/scripts/npm-publish.sh" "$work/artifacts" | grep -c 'skipped')" = 7
 
 # The corpus is the project; its plugin is installed like a real one.
 cp -R "$repo/tests/corpus" "$work/project"
@@ -61,7 +64,7 @@ cd "$work/project"
 npm init -y >/dev/null
 npm install --no-audit --no-fund duxit "$work/plugin" >/dev/null
 test -f node_modules/@opticaal/duxit-rules/package.json
-test -x "node_modules/@duxit/cli-$key/duxit"
+case "$key" in win32-*) test -f "node_modules/@duxit/cli-$key/duxit.exe" ;; *) test -x "node_modules/@duxit/cli-$key/duxit" ;; esac
 test "$(ls node_modules/@duxit)" = "cli-$key"
 test -x node_modules/.bin/duxit
 

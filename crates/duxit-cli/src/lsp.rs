@@ -207,9 +207,11 @@ impl Server {
             return Some(publish(uri, Vec::new()));
         };
         // The root is canonical; the editor's path may go through a link.
-        let path = match path.canonicalize() {
+        let path = match dunce::canonicalize(&path) {
             Ok(p) => p,
-            Err(_) => path.parent()?.canonicalize().ok()?.join(path.file_name()?),
+            Err(_) => dunce::canonicalize(path.parent()?)
+                .ok()?
+                .join(path.file_name()?),
         };
         let project = self.projects.entry(root.clone()).or_insert_with(|| {
             Project::load(&root)
@@ -345,45 +347,11 @@ fn link(root: &Path, link: &str) -> Option<String> {
 }
 
 fn uri_to_path(uri: &str) -> Option<PathBuf> {
-    // shortcut: Unix paths only; the VS Code extension does not start on
-    // Windows. Handle drive letters when Windows builds come.
-    let rest = uri
-        .strip_prefix("file://localhost")
-        .or_else(|| uri.strip_prefix("file://"))?;
-    let bytes = rest.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = |b: u8| (b as char).to_digit(16);
-        match (
-            bytes[i],
-            bytes.get(i + 1).copied().and_then(hex),
-            bytes.get(i + 2).copied().and_then(hex),
-        ) {
-            (b'%', Some(h), Some(l)) => {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-            }
-            (b, _, _) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    Some(PathBuf::from(String::from_utf8(out).ok()?))
+    crate::paths::url_path(uri, cfg!(windows)).map(PathBuf::from)
 }
 
 fn path_to_uri(path: &Path) -> String {
-    let mut uri = String::from("file://");
-    for b in path.to_string_lossy().bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                uri.push(b as char)
-            }
-            _ => uri.push_str(&format!("%{b:02X}")),
-        }
-    }
-    uri
+    crate::paths::file_url(&path.to_string_lossy(), cfg!(windows))
 }
 
 #[cfg(test)]
@@ -419,6 +387,28 @@ mod tests {
             Path::new("/x/a.ts")
         );
         assert_eq!(uri_to_path("untitled:Untitled-1"), None);
+    }
+
+    #[test]
+    fn windows_uris_and_paths() {
+        use crate::paths::{file_url, url_path};
+        // VS Code sends a lower-case drive with an encoded colon.
+        let p = url_path("file:///c%3A/Users/a%20b/x.ts", true).unwrap();
+        assert_eq!(p, r"c:\Users\a b\x.ts");
+        assert_eq!(
+            file_url(r"C:\Users\a b\x.ts", true),
+            "file:///C:/Users/a%20b/x.ts"
+        );
+        assert_eq!(
+            url_path("file:///C:/Users/a%20b/x.ts", true).unwrap(),
+            r"C:\Users\a b\x.ts"
+        );
+        // A network share keeps its server name as the URL host.
+        assert_eq!(file_url(r"\\srv\share\x.ts", true), "file://srv/share/x.ts");
+        assert_eq!(
+            url_path("file://srv/share/x.ts", true).unwrap(),
+            r"\\srv\share\x.ts"
+        );
     }
 
     #[test]

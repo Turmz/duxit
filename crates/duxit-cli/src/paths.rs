@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The function that turns a root-relative path into the printed one.
 pub fn shower(root: &Path, cwd: &Path) -> impl Fn(&str) -> String {
-    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let cwd = dunce::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let root = root.to_path_buf();
     let links = hyperlinks();
     move |rel: &str| {
@@ -44,9 +44,9 @@ fn relative(from: &Path, to: &Path) -> PathBuf {
 /// way: VS Code and Cursor already open `path:line:col` at the line, while
 /// a `file://` link would open it at the top.
 fn hyperlinks() -> bool {
-    // shortcut: no links on Windows (`\\?\C:` paths need their own file
-    // URL form); add it with Windows builds.
-    !cfg!(windows)
+    // On Windows only in Windows Terminal: the old console prints the
+    // escape codes as text.
+    (!cfg!(windows) || std::env::var_os("WT_SESSION").is_some())
         && std::io::stdout().is_terminal()
         && std::env::var_os("NO_COLOR").is_none()
         && std::env::var("TERM_PROGRAM").map_or(true, |t| t != "vscode")
@@ -55,16 +55,72 @@ fn hyperlinks() -> bool {
 
 /// `text` as an OSC 8 link to the file `abs`.
 fn link(abs: &Path, text: &str) -> String {
+    let url = file_url(&abs.to_string_lossy(), cfg!(windows));
+    format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
+}
+
+/// A `file://` URL for the absolute path `path`. On Windows, `C:\x` gives
+/// `file:///C:/x` and `\\srv\share` gives `file://srv/share`.
+pub fn file_url(path: &str, windows: bool) -> String {
+    let path = if windows {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    };
+    let path = match path.strip_prefix("//") {
+        Some(share) if windows => share.to_string(),
+        _ if windows => format!("/{path}"),
+        _ => path,
+    };
     let mut url = String::from("file://");
-    for b in abs.to_string_lossy().bytes() {
+    for b in path.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
                 url.push(b as char)
             }
             _ => url.push_str(&format!("%{b:02X}")),
         }
     }
-    format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
+    url
+}
+
+/// The path of a `file://` URL, or `None` for another scheme.
+pub fn url_path(uri: &str, windows: bool) -> Option<String> {
+    let rest = uri
+        .strip_prefix("file://localhost")
+        .or_else(|| uri.strip_prefix("file://"))?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (
+            bytes[i],
+            bytes.get(i + 1).copied().and_then(hex),
+            bytes.get(i + 2).copied().and_then(hex),
+        ) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    let path = String::from_utf8(out).ok()?;
+    if !windows {
+        return Some(path);
+    }
+    let path = match path.strip_prefix('/') {
+        // `/C:/x`: a drive.
+        Some(p) if p.as_bytes().get(1) == Some(&b':') => p.to_string(),
+        Some(_) => path,
+        // `srv/share`: the URL had a host, so a network share.
+        None => format!("//{path}"),
+    };
+    Some(path.replace('/', "\\"))
 }
 
 /// GitHub Actions annotations, one per problem, then the summary. File
@@ -73,7 +129,7 @@ fn link(abs: &Path, text: &str) -> String {
 pub fn github(outcome: &duxit_core::engine::Outcome, root: &Path, cwd: &Path) -> String {
     let base =
         std::env::var_os("GITHUB_WORKSPACE").map_or_else(|| cwd.to_path_buf(), PathBuf::from);
-    let base = base.canonicalize().unwrap_or(base);
+    let base = dunce::canonicalize(&base).unwrap_or(base);
     let mut out = String::new();
     for p in &outcome.problems {
         let file = relative(&base, &root.join(&p.path))

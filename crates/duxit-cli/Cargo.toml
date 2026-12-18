@@ -13,6 +13,7 @@ name = "duxit"
 path = "src/main.rs"
 
 [dependencies]
+dunce = "1.0.5"
 clap = { version = "4.6.10", features = ["derive"] }
 lsp-server = "0.10.0"
 duxit-core = { path = "../duxit-core" }

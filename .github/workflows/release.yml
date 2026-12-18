@@ -37,7 +37,15 @@ jobs:
           - { os: ubuntu-latest, target: aarch64-unknown-linux-musl, npm: linux-arm64, zig: true }
           - { os: macos-latest, target: x86_64-apple-darwin, npm: darwin-x64 }
           - { os: macos-latest, target: aarch64-apple-darwin, npm: darwin-arm64, run: true }
+          # Static C runtime: no Visual C++ Redistributable needed.
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, npm: win32-x64, run: true, exe: .exe }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, npm: win32-arm64, exe: .exe }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: ${{ matrix.exe && '-C target-feature=+crt-static' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -63,11 +71,11 @@ jobs:
       # Cross-built binaries cannot run on the build machine.
       - name: Publish to a test registry, install and run like a user
         if: matrix.run
-        run: scripts/npm-smoke.sh target/${{ matrix.target }}/release/duxit
+        run: scripts/npm-smoke.sh target/${{ matrix.target }}/release/duxit${{ matrix.exe }}
       - uses: actions/upload-artifact@v4
         with:
           name: duxit-${{ matrix.npm }}
-          path: target/${{ matrix.target }}/release/duxit
+          path: target/${{ matrix.target }}/release/duxit${{ matrix.exe }}
           if-no-files-found: error
 
   publish:

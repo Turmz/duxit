@@ -6,7 +6,14 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 
 const key = `${process.platform}-${process.arch}`;
-const supported = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"];
+const supported = [
+  "linux-x64",
+  "linux-arm64",
+  "darwin-x64",
+  "darwin-arm64",
+  "win32-x64",
+  "win32-arm64",
+];
 if (!supported.includes(key)) {
   console.error(`duxit: no binary for ${key} yet (supported: ${supported.join(", ")})`);
   process.exit(2);
@@ -14,7 +21,8 @@ if (!supported.includes(key)) {
 const pkg = `@duxit/cli-${key}`;
 let bin;
 try {
-  bin = require.resolve(`${pkg}/duxit`);
+  const exe = process.platform === "win32" ? "duxit.exe" : "duxit";
+  bin = require.resolve(`${pkg}/${exe}`);
 } catch {
   console.error(
     `duxit: ${pkg} is not installed. Install duxit again without --omit=optional or --no-optional.`,

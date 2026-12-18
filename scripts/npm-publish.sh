@@ -20,8 +20,10 @@ publish() {
 
 for dir in npm/cli-*; do
   key="${dir#npm/cli-}"
-  cp "$art/duxit-$key/duxit" "$dir/duxit"
-  chmod 755 "$dir/duxit"
+  exe=duxit
+  case "$key" in win32-*) exe=duxit.exe ;; esac
+  cp "$art/duxit-$key/$exe" "$dir/$exe"
+  chmod 755 "$dir/$exe"
   publish "$dir"
 done
 publish npm/duxit

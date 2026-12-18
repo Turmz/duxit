@@ -252,9 +252,8 @@ impl Outcome {
 
 /// The nearest folder at or above `start` that has a `duxit.json`.
 pub fn find_root(start: &Path) -> Result<PathBuf> {
-    let start = start
-        .canonicalize()
-        .map_err(|e| Error::new(format!("{}: {e}", start.display())))?;
+    let start =
+        dunce::canonicalize(start).map_err(|e| Error::new(format!("{}: {e}", start.display())))?;
     start
         .ancestors()
         .find(|d| d.join(CONFIG_FILE).is_file())
@@ -405,8 +404,7 @@ impl Project {
         }
         for arg in args {
             let path = cwd.join(arg);
-            let path = path
-                .canonicalize()
+            let path = dunce::canonicalize(&path)
                 .map_err(|e| Error::new(format!("{}: {e}", arg.display())))?;
             if !path.starts_with(&self.root) {
                 return Err(Error::new(format!(
@@ -1176,7 +1174,7 @@ mod tests {
     #[test]
     fn fixes_skip_a_file_that_changed_after_the_check() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
         std::fs::write(root.join(CONFIG_FILE), r#"{"plugins": ["@duxit/angular"]}"#).unwrap();
         std::fs::write(root.join("a.scss"), ".a { margin: 8px; }\n").unwrap();
         std::fs::write(root.join("b.scss"), ".b { margin: 8px; }\n").unwrap();

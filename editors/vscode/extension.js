@@ -13,9 +13,14 @@ const clients = new Map();
 function command(folder) {
   const set = vscode.workspace.getConfiguration("duxit", folder).get("path");
   if (set) return set;
-  // npm workspaces may hoist duxit to a folder above.
+  // npm workspaces may hoist duxit to a folder above. On Windows `.bin` has
+  // only shell and .cmd shims, which need a shell: run the binary itself.
+  const rel =
+    process.platform === "win32"
+      ? ["node_modules", "@duxit", `cli-win32-${process.arch}`, "duxit.exe"]
+      : ["node_modules", ".bin", "duxit"];
   for (let dir = folder.uri.fsPath; ; dir = path.dirname(dir)) {
-    const bin = path.join(dir, "node_modules", ".bin", "duxit");
+    const bin = path.join(dir, ...rel);
     if (fs.existsSync(bin)) return bin;
     if (path.dirname(dir) === dir) return "duxit";
   }
@@ -75,10 +80,6 @@ function restart() {
 }
 
 exports.activate = async (context) => {
-  if (process.platform === "win32") {
-    vscode.window.showWarningMessage("duxit has no Windows build yet.");
-    return;
-  }
   context.subscriptions.push(
     vscode.commands.registerCommand("duxit.restart", restart),
     // VS Code also reports a change when it first loads the workspace

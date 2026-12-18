@@ -152,7 +152,7 @@ fn project_for(cwd: &Path, path: Result<&str, Error>) -> Result<(Project, String
         .find(|d| d.is_dir())
         .ok_or_else(|| Error::new(format!("{}: no such folder", path.display())))?;
     let root = find_root(dir)?;
-    let canonical = dir.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    let canonical = dunce::canonicalize(dir).map_err(|e| Error::new(e.to_string()))?;
     let path = canonical.join(path.strip_prefix(dir).unwrap_or(&path));
     let mut project = Project::load(&root)?;
     project.load_baseline()?;
