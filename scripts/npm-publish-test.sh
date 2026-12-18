@@ -27,16 +27,19 @@ case "$1" in
   publish) ;;
   pack)
     exe=duxit
+    size=1
     case "$2" in
       @duxit/cli-win32-*) exe=duxit.exe ;;
       @duxit/cli-darwin-arm64@*)
         if [[ "$SCENARIO" == broken ]]; then
           exe=package.json
+        elif [[ "$SCENARIO" == empty ]]; then
+          size=0
         elif [[ "$(grep -c "^pack $2$" "$LOG")" == 1 ]]; then
           exit 1
         fi ;;
     esac
-    printf '[{"id":"%s","files":[{"path":"%s","size":1}]}]\n' "$2" "$exe" ;;
+    printf '[{"id":"%s","files":[{"path":"%s","size":%d}]}]\n' "$2" "$exe" "$size" ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -49,10 +52,12 @@ test "$(grep -c '^pack @duxit/cli-darwin-arm64@' "$LOG")" = 2
 test "$(grep '^pack ' "$LOG" | sort -u | wc -l)" -eq 6
 test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
 
-: > "$LOG"
-if SCENARIO=broken "$work/scripts/npm-publish.sh" "$work/artifacts" >"$work/output" 2>&1; then
-  echo "Accepted a package without its binary" >&2
-  exit 1
-fi
-grep -q 'Refusing to publish' "$work/output"
-test "$(grep -c '^publish ./npm/duxit$' "$LOG")" = 0
+for scenario in broken empty; do
+  : > "$LOG"
+  if SCENARIO="$scenario" "$work/scripts/npm-publish.sh" "$work/artifacts" >"$work/output" 2>&1; then
+    echo "Unexpected publish success for scenario $scenario" >&2
+    exit 1
+  fi
+  grep -q 'Refusing to publish' "$work/output"
+  test "$(grep -c '^publish ./npm/duxit$' "$LOG")" = 0
+done
