@@ -989,7 +989,7 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
     );
     let text = stdout(&duxit(dir.path(), &["check", "a.scss"]));
     assert!(
-        text.contains("  fix: replace with `1.5rem` (duxit check --fix)\n"),
+        text.contains("  fix: replace with `1.5rem` (rerun the same check with --fix)\n"),
         "{text}"
     );
 
@@ -1828,4 +1828,152 @@ ts.call: fetchData()
         std::fs::read_to_string(path).unwrap(),
         src.replace("8px", "0.5rem")
     );
+}
+
+#[test]
+fn pretty_report_groups_files_and_keeps_full_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("duxit.json"),r#"{"mode":"strict","plugins":["@duxit/angular"],"rules":{"duxit/no-join-comma":{"severity":"warning"}}}"#).unwrap();
+    std::fs::write(
+        root.join("booking.scss"),
+        ".a { padding: 8px; }\n.b { margin: 4px; }",
+    )
+    .unwrap();
+    std::fs::write(root.join("list.ts"), "names.join(', ');").unwrap();
+    let out = duxit(root, &["check", "--format", "pretty", "--cap", "2"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report = stdout(&out);
+    assert!(!report.contains('\x1b'));
+    assert_eq!(report.matches("booking.scss").count(), 1);
+    for expected in [
+        "1:15",
+        "2:14",
+        "ERROR",
+        "duxit/no-px",
+        "Showing 2 of 3",
+        "Most frequent rules",
+        "duxit/no-join-comma",
+        "BLOCKED",
+        "2 errors",
+        "1 warning",
+        "2 files checked",
+        "2 safe fixes",
+        "Rerun the same check with --fix",
+    ] {
+        assert!(report.contains(expected), "{expected} missing in {report}");
+    }
+    let out = duxit(
+        root,
+        &[
+            "check", "--format", "pretty", "--cap", "0", "--phase", "edit",
+        ],
+    );
+    let report = stdout(&out);
+    assert!(out.status.success());
+    assert!(
+        report.contains("non-blocking") && report.contains("WARN ") && report.contains("list.ts"),
+        "{report}"
+    );
+    assert!(!report.contains("Showing"));
+}
+
+/// util-linux's script(1) gives the real CLI a terminal even on CI.
+#[cfg(target_os = "linux")]
+#[test]
+fn interactive_report_respects_editor_and_agent_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("duxit.json"), r#"{"plugins":["@duxit/angular"]}"#).unwrap();
+    let src = ".a { /* 😀 */ padding: 8px; }";
+    std::fs::write(root.join("a.scss"), src).unwrap();
+    let run = |args: &str, env: &[(&str, &str)]| {
+        let mut cmd = Command::new("script");
+        for key in [
+            "CI",
+            "CODEX_CI",
+            "CODEX_THREAD_ID",
+            "CLAUDECODE",
+            "CURSOR_AGENT",
+            "GITHUB_ACTIONS",
+            "NO_COLOR",
+            "DUXIT_EDITOR",
+            "SSH_CONNECTION",
+            "SSH_TTY",
+            "WSL_DISTRO_NAME",
+            "REMOTE_CONTAINERS",
+            "REMOTE_CONTAINERS_IPC",
+            "VSCODE_REMOTE_NAME",
+            "VSCODE_IPC_HOOK_CLI",
+            "CURSOR_TRACE_ID",
+        ] {
+            cmd.env_remove(key);
+        }
+        let out = cmd
+            .current_dir(root)
+            .env("DUXIT_BIN", env!("CARGO_BIN_EXE_duxit"))
+            .env("TERM", "xterm-256color")
+            .env("TERM_PROGRAM", "vscode")
+            .envs(env.iter().copied())
+            .args([
+                "-qec",
+                &format!(r#""$DUXIT_BIN" check {args}"#),
+                "/dev/null",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{} {}", stdout(&out), stderr(&out));
+        stdout(&out)
+    };
+    let report = run("", &[]);
+    let prefix = &src[..src.find("8px").unwrap()];
+    assert!(report.contains("vscode://file"));
+    assert!(
+        report.contains(&format!("a.scss:1:{}", prefix.encode_utf16().count() + 1)),
+        "{report}"
+    );
+    assert!(report.contains(&format!("1:{}", prefix.chars().count() + 1)));
+    assert!(report.contains("Rerun the same check with --fix"));
+    for key in [
+        "SSH_CONNECTION",
+        "WSL_DISTRO_NAME",
+        "REMOTE_CONTAINERS",
+        "VSCODE_IPC_HOOK_CLI",
+    ] {
+        assert!(!run("", &[(key, "1")]).contains("vscode://file"));
+    }
+    assert!(
+        run(
+            "",
+            &[("VSCODE_IPC_HOOK_CLI", "1"), ("DUXIT_EDITOR", "cursor")]
+        )
+        .contains("cursor://file")
+    );
+    assert!(
+        !run("", &[("SSH_CONNECTION", "1"), ("DUXIT_EDITOR", "cursor")]).contains("cursor://file")
+    );
+    for format in ["--format pretty", "--format text"] {
+        assert!(
+            !run(
+                format,
+                &[("DUXIT_EDITOR", "off"), ("TERM_PROGRAM", "other")]
+            )
+            .contains("\x1b]8;")
+        );
+    }
+    for report in [
+        run("--phase done a.scss", &[("TERM_PROGRAM", "other")]),
+        run("", &[("CI", "1")]),
+        run("", &[("CLAUDECODE", "1")]),
+    ] {
+        for part in [
+            "why:",
+            "see:",
+            "fix: replace with",
+            "rerun the same check with --fix",
+        ] {
+            assert!(report.contains(part), "{report}");
+        }
+        assert!(!report.contains('\x1b'));
+    }
 }

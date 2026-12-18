@@ -39,6 +39,9 @@ pub struct Problem {
     pub path: String,
     pub line: usize,
     pub column: usize,
+    /// UTF-16 column for editor links. Text and JSON use Unicode scalar columns.
+    #[serde(skip)]
+    pub editor_column: usize,
     pub end_line: usize,
     pub end_column: usize,
     /// Short "what is wrong".
@@ -87,6 +90,7 @@ impl Problem {
             path: rel.into(),
             line,
             column,
+            editor_column: index.editor_column(line, start),
             end_line,
             end_column,
             message,
@@ -107,6 +111,9 @@ pub struct Suppressed {
     pub path: String,
     pub line: usize,
     pub column: usize,
+    /// UTF-16 column for editor links. Text and JSON use Unicode scalar columns.
+    #[serde(skip)]
+    pub editor_column: usize,
     pub message: String,
     pub reason: String,
 }
@@ -1191,6 +1198,7 @@ fn apply_directives(
                 path: p.path,
                 line: p.line,
                 column: p.column,
+                editor_column: p.editor_column,
                 message: p.message,
                 reason: reason.to_string(),
             }),

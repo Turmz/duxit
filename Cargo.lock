@@ -884,6 +884,8 @@ dependencies = [
  "lsp-server",
  "serde_json",
  "tempfile",
+ "terminal_size",
+ "textwrap",
 ]
 
 [[package]]

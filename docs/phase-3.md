@@ -101,7 +101,7 @@ builtin: no-px                               # a Rust check, set up by the rule'
 
 `duxit check --fix` applies safe fixes (rules with `fix: safe`; now only `duxit/no-px`), writes
 the files, checks again and reports what is left. Without `--fix`, each fixable problem shows
-`fix: replace with `1.5rem` (duxit check --fix)`, and JSON has a `fix` field. The px fix:
+`fix: replace with `1.5rem` (rerun the same check with --fix)`, and JSON has a `fix` field. The px fix:
 
 - `24px` → `1.5rem` with `base` 16; `0px` → `0rem` (a bare `0` is a number in `calc()` and
   custom properties).

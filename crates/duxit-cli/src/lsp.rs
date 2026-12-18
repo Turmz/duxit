@@ -4,11 +4,11 @@
 
 use duxit_core::engine::{EXTENSIONS, Project, find_root};
 use duxit_core::policy::Phase;
-use duxit_core::{CONFIG_FILE, Error, plugins, report};
+use duxit_core::{CONFIG_FILE, Error, report};
 use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Files that change what the rules are, so the project loads again. Other
 /// files (token sources, translations) are re-read by the index when their
@@ -257,7 +257,10 @@ impl Server {
                 "source": "duxit",
                 "message": p.message,
             });
-            if let Some(href) = info.get(&p.rule).and_then(|i| link(&root, &i.link)) {
+            if let Some(href) = info
+                .get(&p.rule)
+                .and_then(|i| crate::paths::rule_url(&root, &i.link))
+            {
                 d["codeDescription"] = json!({"href": href});
             }
             if let Some(fix) = &p.fix {
@@ -333,25 +336,8 @@ fn overlaps(a: &Value, b: &Value) -> bool {
     pos(&a["start"]) <= pos(&b["end"]) && pos(&b["start"]) <= pos(&a["end"])
 }
 
-/// A rule's link as a URI: web links as they are, built-in rules on
-/// GitHub, the project's rule files as `file:`.
-fn link(root: &Path, link: &str) -> Option<String> {
-    if link.starts_with("http://") || link.starts_with("https://") {
-        return Some(link.to_string());
-    }
-    if let Some(url) = plugins::url(link) {
-        return Some(url);
-    }
-    let path = root.join(link);
-    path.is_file().then(|| path_to_uri(&path))
-}
-
 fn uri_to_path(uri: &str) -> Option<PathBuf> {
     crate::paths::url_path(uri, cfg!(windows)).map(PathBuf::from)
-}
-
-fn path_to_uri(path: &Path) -> String {
-    crate::paths::file_url(&path.to_string_lossy(), cfg!(windows))
 }
 
 #[cfg(test)]

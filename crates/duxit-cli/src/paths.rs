@@ -6,23 +6,27 @@ use std::io::IsTerminal;
 use std::path::{Component, Path, PathBuf};
 
 /// The function that turns a root-relative path into the printed one.
-pub fn shower(root: &Path, cwd: &Path) -> impl Fn(&str) -> String {
+pub fn shower(root: &Path, cwd: &Path, automation: bool) -> impl Fn(&str) -> String {
     let cwd = dunce::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let root = root.to_path_buf();
-    let links = hyperlinks();
+    let links = !automation && hyperlinks();
     move |rel: &str| {
         let abs = root.join(rel);
-        // Join real separators with `/`; a `\` in a Unix file name stays.
-        let shown = relative(&cwd, &abs)
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
+        let shown = display_path(&cwd, &abs);
         match links {
             true => link(&abs, &shown),
             false => shown,
         }
     }
+}
+
+// Join real separators with `/`; a backslash in a Unix file name stays.
+pub fn display_path(cwd: &Path, abs: &Path) -> String {
+    relative(cwd, abs)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// `to` as seen from folder `from` (both absolute), with `..` where needed.
@@ -40,6 +44,26 @@ fn relative(from: &Path, to: &Path) -> PathBuf {
     out
 }
 
+/// Local file URIs cannot address files on a remote editor host.
+pub fn links_allowed() -> bool {
+    let editor = std::env::var("DUXIT_EDITOR");
+    // VS Code can set its IPC hook locally too. Allow an explicit local
+    // editor choice when this is the only indication of a remote session.
+    let explicit = matches!(editor.as_deref(), Ok("vscode" | "cursor"));
+    editor.as_deref() != Ok("off")
+        && (explicit || std::env::var_os("VSCODE_IPC_HOOK_CLI").is_none())
+        && ![
+            "SSH_CONNECTION",
+            "SSH_TTY",
+            "REMOTE_CONTAINERS",
+            "REMOTE_CONTAINERS_IPC",
+            "WSL_DISTRO_NAME",
+            "VSCODE_REMOTE_NAME",
+        ]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+}
+
 /// OSC 8 hyperlinks only on a terminal, and not where they would get in the
 /// way: VS Code and Cursor already open `path:line:col` at the line, while
 /// a `file://` link would open it at the top.
@@ -47,6 +71,7 @@ fn hyperlinks() -> bool {
     // On Windows only in Windows Terminal: the old console prints the
     // escape codes as text.
     (!cfg!(windows) || std::env::var_os("WT_SESSION").is_some())
+        && links_allowed()
         && std::io::stdout().is_terminal()
         && std::env::var_os("NO_COLOR").is_none()
         && std::env::var("TERM_PROGRAM").map_or(true, |t| t != "vscode")
@@ -82,6 +107,20 @@ pub fn file_url(path: &str, windows: bool) -> String {
         }
     }
     url
+}
+
+/// A rule's link as a URI: web links as they are, built-in rules on
+/// GitHub, the project's rule files as `file:`.
+pub fn rule_url(root: &Path, link: &str) -> Option<String> {
+    if link.starts_with("http://") || link.starts_with("https://") {
+        return Some(link.to_string());
+    }
+    if let Some(url) = duxit_core::plugins::url(link) {
+        return Some(url);
+    }
+    let path = root.join(link);
+    path.is_file()
+        .then(|| file_url(&path.to_string_lossy(), cfg!(windows)))
 }
 
 /// The path of a `file://` URL, or `None` for another scheme.
@@ -198,7 +237,7 @@ mod tests {
         );
         // A `\` inside a Unix file name is not a separator.
         if cfg!(unix) {
-            let show = shower(Path::new("/p"), Path::new("/p"));
+            let show = shower(Path::new("/p"), Path::new("/p"), false);
             assert_eq!(show("x/a\\b.scss"), "x/a\\b.scss");
         }
     }
