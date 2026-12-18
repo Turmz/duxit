@@ -237,7 +237,14 @@ fn check(
             let show = paths::shower(&project.root, cwd);
             print!("{}", report::text_with(&outcome, &rules, cap, &show));
             if !list.is_empty() {
-                println!("Changed in this branch, for a person to review: {list}");
+                // From the current folder, like the problems; the GitHub
+                // annotation below keeps root-relative paths.
+                let shown: Vec<String> =
+                    outcome.protected_changes.iter().map(|p| show(p)).collect();
+                println!(
+                    "Changed in this branch, for a person to review: {}",
+                    shown.join(", ")
+                );
                 if std::env::var_os("GITHUB_ACTIONS").is_some() {
                     println!("::warning title=duxit::Rules, config or agent hooks changed: {list}");
                 }

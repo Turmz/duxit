@@ -32,8 +32,8 @@ ts/quoted-template.component.ts:5:37  error  opticaal/no-native-checkbox
   when you click it in the VS Code or Cursor terminal (Ctrl-click on Ubuntu, Cmd-click on
   macOS). In other terminals that support OSC 8 links (GNOME Terminal, iTerm2, kitty,
   WezTerm), the path is also a hidden `file://` link that opens the file, usually not at the
-  line. Links are off when the output is not a terminal, with `NO_COLOR`, and in the VS Code
-  terminal. JSON output and the agent hooks keep paths relative to the project root.
+  line. Links are off when the output is not a terminal, with `NO_COLOR`, in the VS Code
+  terminal, and on Windows. The "for a person to review" list uses the same paths. JSON output and the agent hooks keep paths relative to the project root.
 - Line 2: the "what": the rule's `message`, or the matched pattern.
 - `why`: the first paragraph of the rule prose, once per rule per run, then `see:` the rule
   file (built-in rules link to `docs/rules.md`).

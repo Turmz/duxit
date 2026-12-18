@@ -12,7 +12,12 @@ pub fn shower(root: &Path, cwd: &Path) -> impl Fn(&str) -> String {
     let links = hyperlinks();
     move |rel: &str| {
         let abs = root.join(rel);
-        let shown = relative(&cwd, &abs).to_string_lossy().replace('\\', "/");
+        // Join real separators with `/`; a `\` in a Unix file name stays.
+        let shown = relative(&cwd, &abs)
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
         match links {
             true => link(&abs, &shown),
             false => shown,
@@ -39,7 +44,10 @@ fn relative(from: &Path, to: &Path) -> PathBuf {
 /// way: VS Code and Cursor already open `path:line:col` at the line, while
 /// a `file://` link would open it at the top.
 fn hyperlinks() -> bool {
-    std::io::stdout().is_terminal()
+    // shortcut: no links on Windows (`\\?\C:` paths need their own file
+    // URL form); add it with Windows builds.
+    !cfg!(windows)
+        && std::io::stdout().is_terminal()
         && std::env::var_os("NO_COLOR").is_none()
         && std::env::var("TERM_PROGRAM").map_or(true, |t| t != "vscode")
         && std::env::var("TERM").map_or(true, |t| t != "dumb")
@@ -75,6 +83,9 @@ mod tests {
             r("/p/apps/web", "/p/libs/ui/b.scss"),
             Path::new("../../libs/ui/b.scss")
         );
+        // A `\` inside a Unix file name is not a separator.
+        let show = shower(Path::new("/p"), Path::new("/p"));
+        assert_eq!(show("x/a\\b.scss"), "x/a\\b.scss");
     }
 
     #[test]

@@ -363,6 +363,24 @@ fn ci_lists_changes_to_rules_config_and_hooks() {
         "{s}"
     );
     assert!(s.contains("::warning title=duxit::"), "{s}");
+    // From a subfolder, the list is relative to it; the annotation is not.
+    let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .args(["check", ".."])
+        .current_dir(root.join("src"))
+        .env("GITHUB_ACTIONS", "true")
+        .output()
+        .unwrap();
+    let s = text(&out.stdout);
+    assert!(
+        s.contains("for a person to review: ../.claude/settings.local.json, ../.duxit/rules/no-native-checkbox.md, ../duxit.json\n"),
+        "{s}"
+    );
+    assert!(
+        s.contains(
+            "changed: .claude/settings.local.json, .duxit/rules/no-native-checkbox.md, duxit.json"
+        ),
+        "{s}"
+    );
     // Not while the agent edits.
     let out = duxit(root, &["check", "--phase", "edit", "--format", "json"]);
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
