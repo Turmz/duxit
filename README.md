@@ -84,6 +84,21 @@ Locations and safe fixes refer to the original component.
 Duxit skips expressions in `v-pre` subtrees. External `src` references are not followed. Duxit skips unsupported block
 languages such as Less. It does not evaluate dynamic bindings.
 
+## Svelte components
+
+Duxit checks markup, JavaScript and TypeScript scripts, and CSS and SCSS styles
+in `.svelte` files. It checks calls inside expressions, including `{#if}`,
+`{#each}` (including keys), `{#await}` and event handlers.
+
+Use `template.element` with the names as written, such as `input[bind:checked]`
+or `Button[onclick]`. The shorthand `{name}` matches `[name]`. String literals
+support value comparisons. Dynamic values support presence checks only, and
+Duxit does not infer prop names from spreads.
+
+Add `**/*.svelte` to explicit rule globs and use `fail svelte` and `pass svelte`
+for whole-component fixtures. Duxit does not run preprocessors or follow external
+`src` references.
+
 ## A rule
 
 `.duxit/rules/no-native-checkbox.md`:
@@ -92,7 +107,7 @@ languages such as Less. It does not evaluate dynamic bindings.
 ---
 id: acme/no-native-checkbox
 severity: error
-files: ["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/*.vue"]
+files: ["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte"]
 message: Use `ui-checkbox`, not a native checkbox.
 ---
 Use `ui-checkbox`, never a native checkbox, so styling and accessibility stay the same

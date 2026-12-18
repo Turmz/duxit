@@ -23,6 +23,7 @@
     "onLanguage:javascriptreact",
     "onLanguage:typescriptreact",
     "onLanguage:vue",
+    "onLanguage:svelte",
     "onLanguage:scss",
     "onLanguage:css"
   ],

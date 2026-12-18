@@ -68,6 +68,7 @@ pub const DEFAULT_TEMPLATE_FILES: &[&str] = &[
     "**/*.jsx",
     "**/*.tsx",
     "**/*.vue",
+    "**/*.svelte",
     "**/*.js",
     "**/*.mjs",
     "**/*.cjs",

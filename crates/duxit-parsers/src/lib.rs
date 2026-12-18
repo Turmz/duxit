@@ -7,7 +7,9 @@
 //!   [`template::mask_blocks`]).
 //! - [`scss`]: Biome's CSS parser in SCSS mode.
 
+mod component;
 pub mod scss;
+pub mod svelte;
 pub mod template;
 pub mod typescript;
 pub mod vue;
