@@ -14,6 +14,14 @@ impl<'s> LineIndex<'s> {
         Self { src, starts }
     }
 
+    /// One-based UTF-16 column for an editor link, given the diagnostic line.
+    pub fn editor_column(&self, line: usize, offset: usize) -> usize {
+        self.src[self.starts[line - 1]..offset.min(self.src.len())]
+            .encode_utf16()
+            .count()
+            + 1
+    }
+
     /// 1-based `(line, column)` of a byte offset.
     pub fn line_col(&self, offset: usize) -> (usize, usize) {
         let offset = offset.min(self.src.len());
@@ -33,5 +41,6 @@ mod tests {
         assert_eq!(idx.line_col(2), (1, 2));
         assert_eq!(idx.line_col(src.find('x').unwrap()), (2, 5));
         assert_eq!(idx.line_col(src.len()), (2, 6));
+        assert_eq!(idx.editor_column(2, src.find('x').unwrap()), 7);
     }
 }

@@ -116,7 +116,7 @@ pub fn text_with(
         ));
         if let Some(fix) = &p.fix {
             out.push_str(&format!(
-                "  fix: replace with `{fix}` (duxit check --fix)\n"
+                "  fix: replace with `{fix}` (rerun the same check with --fix)\n"
             ));
         }
         if explained.insert(p.rule.as_str())

@@ -26,7 +26,7 @@ rules cover the full check. Use `--cap 0` to see every finding.
 
 In terminals with OSC 8 support, Ctrl-click (Cmd-click on macOS) a file name or
 line and column to open the source. Click a rule ID to open its definition.
-VS Code and Cursor links target the exact location. Other terminals use file
+Local VS Code and Cursor links target the exact location. Other terminals use file
 links by default and may open at the top. To choose an editor in a standalone
 terminal on Ubuntu or macOS, run one of these commands.
 
@@ -35,11 +35,16 @@ DUXIT_EDITOR=vscode npx duxit check
 DUXIT_EDITOR=cursor npx duxit check
 ```
 
+- Duxit skips terminal hyperlinks in SSH, WSL and container sessions and when
+  VS Code sets `VSCODE_IPC_HOOK_CLI`. If only that variable is set locally,
+  choose an editor explicitly to enable links. Use `--format text` for native editor
+  detection of `path:line:column`.
 - `DUXIT_EDITOR=off` disables hyperlinks. `NO_COLOR=1` disables terminal escapes.
 - `--format text` keeps compact `path:line:column` output with rule explanations.
-  Pipes use this format by default. Use `--format pretty` for grouped text in a file.
-- `duxit explain <rule-id>` prints the rule details. `duxit check --fix` applies
-  safe fixes. Hooks, JSON and GitHub annotations keep their existing formats.
+  Pipes, CI, detected agent sessions and the `edit` and `done` phases use this
+  format by default. Use `--format pretty` to request grouped output explicitly.
+- `duxit explain <rule-id>` prints the rule details. To apply safe fixes, add `--fix`
+  to the same command, keeping any paths and `--changed`. Hooks, JSON and GitHub annotations keep their existing formats.
 
 ## Why
 

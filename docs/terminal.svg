@@ -34,8 +34,8 @@
 <text x="198.1" y="295" fill="#e1e6f0">  ·  </text>
 <text x="245.35" y="295" fill="#ffcc65" font-weight="bold">2 warnings</text>
 <text x="339.85" y="295" fill="#e1e6f0">  ·  1 blocking  ·  2 files checked</text>
-<text x="28" y="318" fill="#67dca0" font-weight="bold">duxit check --fix</text>
-<text x="188.65" y="318" fill="#e1e6f0">  2 safe fixes available</text>
+<text x="28" y="318" fill="#67dca0" font-weight="bold">Rerun the same check with --fix</text>
+<text x="320.95" y="318" fill="#e1e6f0">  2 safe fixes available</text>
 <text x="28" y="341" fill="#99a5bc">Explain a rule</text>
 <text x="179.2" y="341" fill="#e1e6f0" font-weight="bold">duxit explain duxit/no-join-comma</text>
 </g>

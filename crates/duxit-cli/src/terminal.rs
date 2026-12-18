@@ -10,12 +10,31 @@ use std::fmt::Write;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
-pub fn default_format() -> Format {
-    if std::io::stdout().is_terminal() && std::env::var("TERM").as_deref() != Ok("dumb") {
+pub fn default_format(phase: duxit_core::policy::Phase) -> Format {
+    if !automation(phase)
+        && std::io::stdout().is_terminal()
+        && std::env::var("TERM").as_deref() != Ok("dumb")
+    {
         Format::Pretty
     } else {
         Format::Text
     }
+}
+
+/// A pseudo-terminal alone is not proof of an interactive user.
+pub fn automation(phase: duxit_core::policy::Phase) -> bool {
+    use duxit_core::policy::Phase;
+    matches!(phase, Phase::Edit | Phase::Done)
+        || [
+            "CI",
+            "CODEX_CI",
+            "CODEX_THREAD_ID",
+            "CLAUDECODE",
+            "CURSOR_AGENT",
+            "GITHUB_ACTIONS",
+        ]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
 }
 
 pub struct Terminal<'a> {
@@ -56,7 +75,7 @@ impl<'a> Terminal<'a> {
                 .map_or(100, |(w, _)| usize::from(w.0))
                 .clamp(32, 132),
             color: styled,
-            links: styled && std::env::var("DUXIT_EDITOR").as_deref() != Ok("off"),
+            links: styled && paths::links_allowed(),
             editor,
         }
     }
@@ -105,7 +124,12 @@ impl<'a> Terminal<'a> {
 
     fn finding(&self, out: &mut String, p: &Problem, rule: Option<&RuleInfo>, pos_width: usize) {
         let pos = format!("{}:{}", p.line, p.column);
-        let location = self.source(&p.path, p.line, p.column, &format!("{pos:>pos_width$}"));
+        let location = self.source(
+            &p.path,
+            p.line,
+            p.editor_column,
+            &format!("{pos:>pos_width$}"),
+        );
         let badge = if p.is_error() {
             self.paint("1;30;101", " ERROR ")
         } else {
@@ -197,7 +221,7 @@ impl<'a> Terminal<'a> {
             writeln!(
                 out,
                 "\n{}",
-                self.source(&first.path, first.line, first.column, &heading)
+                self.source(&first.path, first.line, first.editor_column, &heading)
             )
             .unwrap();
             for p in group {
@@ -246,7 +270,7 @@ impl<'a> Terminal<'a> {
                 writeln!(
                     out,
                     "  {}  {}  {}",
-                    self.source(&s.path, s.line, s.column, &label),
+                    self.source(&s.path, s.line, s.editor_column, &label),
                     clean(&s.rule),
                     clean(&s.reason)
                 )
@@ -318,7 +342,7 @@ impl<'a> Terminal<'a> {
             writeln!(
                 out,
                 "{}  {}",
-                self.paint("1;32", "duxit check --fix"),
+                self.paint("1;32", "Rerun the same check with --fix"),
                 if fixes == 1 {
                     "1 safe fix available".into()
                 } else {

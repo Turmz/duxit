@@ -38,7 +38,7 @@ enum Command {
     Check {
         /// Files or folders to check (relative to the current folder).
         paths: Vec<PathBuf>,
-        /// Interactive terminals use pretty output. Pipes use text.
+        /// Interactive terminals use pretty output. Pipes, CI and edit/done phases use text.
         #[arg(long, value_enum)]
         format: Option<Format>,
         /// Where the run happens. `edit` only advises; `done`, `push` and
@@ -154,7 +154,7 @@ fn main() -> ExitCode {
         } => check(
             &cwd,
             &paths,
-            format.unwrap_or_else(terminal::default_format),
+            format.unwrap_or_else(|| terminal::default_format(phase.into())),
             phase.into(),
             cap,
             fix,
@@ -265,7 +265,7 @@ fn check(
             }
         }
         Format::Text => {
-            let show = paths::shower(&project.root, cwd);
+            let show = paths::shower(&project.root, cwd, terminal::automation(phase));
             print!("{}", report::text_with(&outcome, &rules, cap, &show));
             if !list.is_empty() {
                 // From the current folder, like the problems; the GitHub
