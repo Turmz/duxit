@@ -10,6 +10,7 @@
 pub mod scss;
 pub mod template;
 pub mod typescript;
+pub mod vue;
 
 /// A byte range `start..end` in the source text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]

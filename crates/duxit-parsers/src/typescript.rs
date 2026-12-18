@@ -292,7 +292,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             });
         }
         self.out.jsx_elements.push(Element {
-            jsx: true,
+            case_sensitive: true,
             name: text(it.name.span()),
             span: span_of(it.span),
             attrs,

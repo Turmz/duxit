@@ -1,7 +1,7 @@
 ---
 id: duxit/no-px
 severity: error
-files: ["**/*.scss", "**/*.css"]
+files: ["**/*.scss", "**/*.css", "**/*.vue"]
 fix: safe
 options:
   allow: []

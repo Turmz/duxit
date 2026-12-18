@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Vue single-file components now participate in element, call, import and
+stylesheet checks. Existing projects can see new findings inside `.vue` files.
+
 Element selectors now also check JSX in `.js`, `.mjs` and `.cjs` by default and when included by explicit file globs.
 
 React projects can now check `.jsx` and `.tsx` files with existing template,

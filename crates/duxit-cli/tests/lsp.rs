@@ -289,6 +289,11 @@ fn javascript_diagnostics() {
             "export const list = names => names.join(', ');",
         ),
         (
+            "List.vue",
+            "vue",
+            "<template><p>😀 {{ names.join(', ') }}</p></template>",
+        ),
+        (
             "List.tsx",
             "typescriptreact",
             "const List = (names: string[]) => <p>{names.join(', ')}</p>;",
@@ -306,7 +311,9 @@ fn javascript_diagnostics() {
         assert_eq!(diagnostics[0]["code"], "duxit/no-join-comma");
         assert_eq!(
             diagnostics[0]["range"]["start"]["character"],
-            text.find("names.join").unwrap()
+            text[..text.find("names.join").unwrap()]
+                .encode_utf16()
+                .count()
         );
     }
     assert_eq!(c.request("shutdown", Value::Null), Value::Null);

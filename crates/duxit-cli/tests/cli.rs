@@ -1610,3 +1610,76 @@ fn jsx_defaults_and_wrapped_ignores() {
         assert_eq!(report["summary"]["suppressed"], 1);
     }
 }
+
+#[test]
+fn vue_diagnostics_and_fixes_use_original_ranges() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".duxit/rules")).unwrap();
+    std::fs::write(
+        root.join("duxit.json"),
+        r#"{
+        "plugins":["@duxit/angular"], "cap": 20,
+        "rules":{"duxit/no-restricted-import":{"paths":["legacy"]}}
+    }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".duxit/rules/vue.md"),
+        r#"---
+id: demo/vue
+severity: error
+---
+Check Vue bindings and event handlers.
+```check
+template.element: input[:checked][@change], section[v-if]
+ts.call: legacy()
+```
+
+```fail vue
+<template><input :checked="ready" @change="update" /></template>
+```
+
+```pass vue
+<template><input checked /></template>
+```
+"#,
+    )
+    .unwrap();
+    let path = root.join("Picker.vue");
+    let src = include_str!("../../../tests/vue/Picker.vue");
+    std::fs::write(&path, src).unwrap();
+    let out = duxit(root, &["test-rules"]);
+    assert!(out.status.success(), "{} {}", stdout(&out), stderr(&out));
+    let out = duxit(root, &["check", "--format", "json"]);
+    let mut hits = problems(&json(&out));
+    hits.sort();
+    let expected = [
+        ("demo/vue", "<section"),
+        ("demo/vue", "<input"),
+        ("demo/vue", "legacy()"),
+        ("duxit/no-join-comma", "names.join"),
+        ("duxit/no-px", "16px"),
+        ("duxit/no-px", "8px"),
+        ("duxit/no-restricted-import", "\"legacy/ui\""),
+    ]
+    .map(|(rule, needle)| {
+        let (line, col) = src
+            .lines()
+            .enumerate()
+            .find_map(|(i, l)| l.find(needle).map(|p| (i + 1, p + 1)))
+            .unwrap();
+        (
+            rule.to_owned(),
+            "Picker.vue".to_owned(),
+            line as u64,
+            col as u64,
+        )
+    });
+    assert_eq!(hits, expected);
+    let out = duxit(root, &["check", "--fix"]);
+    assert!(out.status.success(), "{} {}", stdout(&out), stderr(&out));
+    let fixed = std::fs::read_to_string(path).unwrap();
+    // A Sass variable can participate in arithmetic. Only the CSS declaration is safe.
+    assert_eq!(fixed, src.replace("8px", "0.5rem"));
+}

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 /// Extensions duxit checks when it walks a folder.
 pub const EXTENSIONS: &[&str] = &[
-    "html", "ts", "js", "mjs", "cjs", "jsx", "tsx", "scss", "css",
+    "html", "ts", "js", "mjs", "cjs", "jsx", "tsx", "vue", "scss", "css",
 ];
 
 /// One problem in one file.
@@ -725,6 +725,23 @@ fn parse_file(
                 });
             }
             module = Some(m);
+        }
+        "vue" => {
+            let component = duxit_parsers::vue::parse(src);
+            for error in component.errors {
+                let span = error.span.unwrap_or_default();
+                errors.push((
+                    span.start,
+                    span.end,
+                    format!("Vue syntax error: {}", error.message),
+                ));
+            }
+            templates.push(Parsed {
+                inline: None,
+                template: component.template,
+            });
+            module = Some(component.script);
+            sheet = component.styles;
         }
         "html" => templates.push(Parsed {
             inline: None,

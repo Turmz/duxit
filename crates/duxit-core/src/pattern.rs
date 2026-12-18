@@ -256,7 +256,7 @@ impl Selector {
             return false;
         }
         let component =
-            el.jsx && (el.name.starts_with(char::is_uppercase) || el.name.contains('.'));
+            el.case_sensitive && (el.name.starts_with(char::is_uppercase) || el.name.contains('.'));
         self.attrs.iter().all(|t| {
             let ignore_case = t.ignore_case.unwrap_or_else(|| {
                 !component

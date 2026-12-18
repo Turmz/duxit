@@ -1,7 +1,7 @@
 ---
 id: duxit/reduced-motion
 severity: warning
-files: ["**/*.scss", "**/*.css"]
+files: ["**/*.scss", "**/*.css", "**/*.vue"]
 ---
 Some people get dizzy or ill from motion on screen and ask their system for less of it. A
 stylesheet with `transition` or `animation` must also have a
