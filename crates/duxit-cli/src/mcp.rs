@@ -15,11 +15,20 @@ const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-0
 
 pub fn run() -> Result<(), Error> {
     let cwd = std::env::current_dir().map_err(|e| Error::new(format!("current folder: {e}")))?;
-    let stdin = std::io::stdin();
+    let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|e| Error::new(format!("mcp: {e}")))?;
-        if line.trim().is_empty() {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        // Bytes, not `lines()`: a line that is not UTF-8 gets a parse error
+        // reply instead of stopping the server.
+        let n = stdin
+            .read_until(b'\n', &mut line)
+            .map_err(|e| Error::new(format!("mcp: {e}")))?;
+        if n == 0 {
+            break;
+        }
+        if line.trim_ascii().is_empty() {
             continue;
         }
         if let Some(reply) = handle(&cwd, &line) {
@@ -31,11 +40,24 @@ pub fn run() -> Result<(), Error> {
     Ok(())
 }
 
-/// The reply to one message; `None` for a notification.
-fn handle(cwd: &Path, line: &str) -> Option<Value> {
-    let Ok(msg) = serde_json::from_str::<Value>(line) else {
+/// The reply to one line; `None` when it holds only notifications.
+fn handle(cwd: &Path, line: &[u8]) -> Option<Value> {
+    let Ok(msg) = serde_json::from_slice::<Value>(line) else {
         return Some(error(Value::Null, -32700, "not valid JSON"));
     };
+    match msg {
+        // A batch (protocol 2025-03-26): one reply array for its requests.
+        Value::Array(batch) if batch.is_empty() => Some(error(Value::Null, -32600, "empty batch")),
+        Value::Array(batch) => {
+            let replies: Vec<Value> = batch.into_iter().filter_map(|m| reply(cwd, m)).collect();
+            (!replies.is_empty()).then_some(Value::Array(replies))
+        }
+        msg => reply(cwd, msg),
+    }
+}
+
+/// The reply to one message; `None` for a notification.
+fn reply(cwd: &Path, msg: Value) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let params = &msg["params"];
     let result = match msg["method"].as_str().unwrap_or("") {
@@ -183,25 +205,40 @@ fn check(cwd: &Path, path: Result<&str, Error>, content: Option<&str>) -> Result
 mod tests {
     use super::*;
 
+    fn handle(line: &[u8]) -> Option<Value> {
+        super::handle(Path::new("/"), line)
+    }
+
     #[test]
     fn negotiates_the_protocol_version() {
         let init = |v: &str| {
             let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": v}});
-            handle(Path::new("/"), &msg.to_string()).unwrap()["result"]["protocolVersion"].clone()
+            handle(msg.to_string().as_bytes()).unwrap()["result"]["protocolVersion"].clone()
         };
         assert_eq!(init("2025-06-18"), "2025-06-18");
         assert_eq!(init("2099-01-01"), VERSIONS[0]);
-        // Notifications get no reply; bad JSON gets a parse error.
-        assert_eq!(
-            handle(
-                Path::new("/"),
-                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
-            ),
-            None
-        );
-        assert_eq!(
-            handle(Path::new("/"), "{").unwrap()["error"]["code"],
-            -32700
-        );
+        // Notifications get no reply; bad JSON and bad UTF-8 get a parse error.
+        let note = br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+        assert_eq!(handle(note), None);
+        assert_eq!(handle(b"{").unwrap()["error"]["code"], -32700);
+        assert_eq!(handle(b"\xff\xfe").unwrap()["error"]["code"], -32700);
+    }
+
+    #[test]
+    fn batches_get_one_reply_array() {
+        let batch = br#"[{"jsonrpc":"2.0","id":1,"method":"ping"},
+            {"jsonrpc":"2.0","method":"notifications/initialized"},
+            {"jsonrpc":"2.0","id":2,"method":"tools/list"}]"#;
+        let r = handle(batch).unwrap();
+        let ids: Vec<_> = r
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!(1), json!(2)]);
+        // Only notifications: no reply. Empty: invalid request.
+        assert_eq!(handle(br#"[{"jsonrpc":"2.0","method":"x"}]"#), None);
+        assert_eq!(handle(b"[]").unwrap()["error"]["code"], -32600);
     }
 }
