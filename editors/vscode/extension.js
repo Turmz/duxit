@@ -47,7 +47,7 @@ async function start(folder) {
     await client.start();
   } catch (e) {
     vscode.window.showErrorMessage(
-      `duxit: cannot start \`${cmd} lsp\` for ${folder.name} (${e.message}). Install duxit (npm i -D duxit) or set duxit.path.`,
+      `duxit: cannot start \`${cmd} lsp\` for ${folder.name} (${e.message}). Install duxit (npm i -D @duxit/cli) or set duxit.path.`,
     );
   }
 }

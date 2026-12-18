@@ -19,7 +19,7 @@ path (`rules_for_file`, `check`). Relative paths are relative to the folder it s
 
 ## Set up
 
-The commands are the same on Ubuntu and macOS. Use `npx duxit mcp` after `npm i -D duxit`,
+The commands are the same on Ubuntu and macOS. Use `npx duxit mcp` after `npm i -D @duxit/cli`,
 or the full path to a built binary (`/path/to/duxit/target/release/duxit mcp`) until the
 first npm release.
 

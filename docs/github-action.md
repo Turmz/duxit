@@ -33,7 +33,7 @@ jobs:
 
 The action runs the project's duxit when there is one: `node_modules/.bin/duxit` in the
 working directory or a folder above it, up to the repository root (npm workspaces hoist it
-there). Else it runs `npx duxit@<version>`, which needs the first npm release.
+there). Else it runs `duxit` from the npm package `@duxit/cli@<version>` (with `npx`).
 
 ### Full history for `--changed`
 

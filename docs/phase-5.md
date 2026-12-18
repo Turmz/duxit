@@ -93,7 +93,7 @@ A plugin is an npm package with rule files:
 ## Install from npm (after the first release)
 
 ```sh
-npm i -D duxit
+npm i -D @duxit/cli
 npx duxit init --agent claude
 ```
 
@@ -125,7 +125,7 @@ See `docs/release.md`: repository protection, the `npm` environment and the rele
 
 | Check | Status |
 |---|---|
-| `npm i -D duxit` works on Ubuntu and macOS | CI job `npm install (ubuntu-latest / macos-latest)` publishes all packages with `scripts/npm-publish.sh` to a local Verdaccio registry, runs `npm install duxit` plus the plugin in a fresh project, checks that npm picked only the binary package for the machine, and runs `duxit`. From npmjs.com: after the first release. |
+| `npm i -D @duxit/cli` works on Ubuntu and macOS | CI job `npm install (ubuntu-latest / macos-latest)` publishes all packages with `scripts/npm-publish.sh` to a local Verdaccio registry, runs `npm install @duxit/cli` plus the plugin in a fresh project, checks that npm picked only the binary package for the machine, and runs `duxit`. From npmjs.com: after the first release. |
 | One JS rule runs with no Node process | `opticaal/clickable-needs-keyboard` runs in QuickJS inside the binary; the same CI job checks its 2 corpus problems. |
 | CI in the owner's repo runs `npx duxit check` | After the first release; steps above. |
 

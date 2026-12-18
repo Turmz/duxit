@@ -67,10 +67,10 @@ mv "$work/project/node_modules/@opticaal/duxit-rules" "$work/plugin"
 rm -rf "$work/project/node_modules"
 cd "$work/project"
 npm init -y >/dev/null
-npm install --no-audit --no-fund duxit "$work/plugin" >/dev/null
+npm install --no-audit --no-fund @duxit/cli "$work/plugin" >/dev/null
 test -f node_modules/@opticaal/duxit-rules/package.json
 case "$key" in win32-*) test -f "node_modules/@duxit/cli-$key/duxit.exe" ;; *) test -x "node_modules/@duxit/cli-$key/duxit" ;; esac
-test "$(ls node_modules/@duxit)" = "cli-$key"
+test "$(ls node_modules/@duxit)" = "$(printf 'cli\ncli-%s' "$key")"
 test -x node_modules/.bin/duxit
 
 npx --no-install duxit --version

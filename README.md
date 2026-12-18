@@ -1,0 +1,88 @@
+# duxit
+
+**Fast code checks for TypeScript, Angular templates and SCSS, made to work with AI agents.**
+
+duxit (Latin *dux*, "guide") is one Rust binary that checks your TypeScript, your Angular
+templates (also the inline `template:` strings) and your SCSS, and the links between them.
+Your rules and their checks live together in one Markdown file, so people and agents see
+*why* a check fired.
+
+```sh
+npm i -D @duxit/cli
+npx duxit init
+npx duxit check
+```
+
+Runs on Linux, macOS and Windows (x64 and arm64). No Node process runs the checks: npm only
+installs the binary.
+
+## Why
+
+- **One tool for three languages.** ESLint sees TS, Stylelint sees SCSS, and Angular
+  templates fall between them. duxit reads all three.
+- **Checks across files.** A template uses an i18n `@@id` that is missing from your `.xlf`
+  file. SCSS uses a `--token` that nobody defines. duxit sees it.
+- **The rule and its check in one file.** A rule is Markdown: the "why" for people and
+  agents, the check, and `fail` / `pass` examples that test it.
+- **Made for agents.** Short output with a cap, the reason for every problem, safe fixes, and
+  hooks so an agent's work and your CI run the same checks.
+
+## A rule
+
+`.duxit/rules/no-native-checkbox.md`:
+
+````md
+---
+id: acme/no-native-checkbox
+severity: error
+files: ["**/*.html", "**/*.ts"]
+message: Use `ui-checkbox`, not a native checkbox.
+---
+Use `ui-checkbox`, never a native checkbox, so styling and accessibility stay the same
+across the app.
+
+```check
+template.element: input[type=checkbox]
+```
+
+```fail
+<input type="checkbox">
+```
+
+```pass
+<ui-checkbox [(checked)]="remember" />
+```
+````
+
+`npx duxit test-rules` runs every `fail` and `pass` example. Rules can also be small
+JavaScript functions, and rules can come from npm packages (`"plugins"` in `duxit.json`).
+
+## Built in
+
+The plugin `@duxit/angular` (`"plugins": ["@duxit/angular"]`) has eight rules, for example
+`duxit/no-px` (with a fix to `rem`), `duxit/i18n-id-exists`, `duxit/no-legacy-control-flow`,
+`duxit/hover-needs-fallback` and `duxit/reduced-motion`. See [docs/rules.md](docs/rules.md).
+
+## Where it runs
+
+| Where | How | Docs |
+|---|---|---|
+| Terminal and CI | `duxit check`, `--changed`, `--format json` | `duxit --help` |
+| Existing code | `duxit baseline`: old problems stay warnings, new ones block | [phase 2](docs/phase-2.md) |
+| Claude Code | `duxit init --agent claude` adds hooks: check after each edit, block a bad push | [phase 4](docs/phase-4.md) |
+| Editors | `duxit lsp` and a VS Code extension: problems as you type, quick fixes | [docs/lsp.md](docs/lsp.md) |
+| AI agents | `duxit mcp`: the rules for a file, a rule's text, a check of unsaved text | [docs/mcp.md](docs/mcp.md) |
+| GitHub | `uses: Turmz/duxit@master`: problems as notes on the pull request | [docs/github-action.md](docs/github-action.md) |
+
+## Status
+
+Early (0.1). The plan and every design decision are in [PLAN.md](PLAN.md). Windows notes:
+[docs/windows.md](docs/windows.md).
+
+## Support
+
+If duxit helps you, you can [buy me a coffee](https://buymeacoffee.com/turmz). ☕
+
+## License
+
+[MIT](LICENSE)

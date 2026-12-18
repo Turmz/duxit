@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duxit: code checks for TypeScript, Angular and SCSS, made for AI agents</title>
+<meta name="description" content="duxit is one fast Rust binary that checks TypeScript, Angular templates and SCSS, and the links between them. Rules live in Markdown, with the why, the check and tests together.">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1c1b19; --muted: #5d5a53; --accent: #9a3412;
+    --line: rgb(28 27 25 / 0.12); --code-bg: rgb(28 27 25 / 0.05);
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151412; --fg: #ece9e2; --muted: #a8a397; --accent: #fb923c;
+      --line: rgb(236 233 226 / 0.14); --code-bg: rgb(236 233 226 / 0.06);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding: 4rem 1.25rem 3rem; }
+  a { color: var(--accent); text-underline-offset: 0.18em; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  h1 { font: 700 3rem/1 var(--mono); letter-spacing: -0.04em; margin: 0 0 0.5rem; }
+  h1 span { color: var(--accent); }
+  .lead { font-size: 1.3rem; line-height: 1.45; margin: 0 0 0.4rem; text-wrap: balance; }
+  .meta { color: var(--muted); margin: 0 0 2rem; }
+  h2 { font-size: 1.2rem; margin: 3rem 0 0.75rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+  pre, code { font-family: var(--mono); font-size: 0.88em; }
+  code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 4px; }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 1rem 1.1rem; overflow-x: auto; line-height: 1.5;
+  }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  .c { color: var(--muted); }
+  ul.why { padding: 0; list-style: none; display: grid; gap: 1rem; }
+  ul.why li { padding-left: 1rem; border-left: 2px solid var(--line); }
+  ul.why strong { display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; }
+  td code { white-space: nowrap; }
+  .coffee {
+    display: inline-block; margin-top: 0.25rem; padding: 0.55rem 1rem; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--code-bg); color: var(--fg); text-decoration: none; font-weight: 600;
+  }
+  .coffee:hover { border-color: var(--accent); }
+  footer { color: var(--muted); font-size: 0.9rem; margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>dux<span>it</span></h1>
+    <p class="lead">Fast code checks for TypeScript, Angular templates and SCSS, made to work with AI agents.</p>
+    <p class="meta">One Rust binary · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a></p>
+  </header>
+
+<pre><code>npm i -D @duxit/cli
+npx duxit init
+npx duxit check</code></pre>
+
+  <h2>Why duxit</h2>
+  <ul class="why">
+    <li><strong>One tool for three languages.</strong> ESLint sees TS, Stylelint sees SCSS, and Angular templates fall between them. duxit reads all three, inline <code>template:</code> strings too.</li>
+    <li><strong>Checks across files.</strong> A template uses an i18n <code>@@id</code> that is missing from your <code>.xlf</code> file. SCSS uses a <code>--token</code> that nobody defines. duxit sees it.</li>
+    <li><strong>The rule and its check in one file.</strong> A rule is Markdown: the why for people and agents, the check, and <code>fail</code> / <code>pass</code> examples that test it.</li>
+    <li><strong>Made for agents.</strong> Short output with a cap, the reason for every problem, safe fixes, and hooks so an agent's work and your CI run the same checks.</li>
+  </ul>
+
+  <h2>A rule is a Markdown file</h2>
+<pre><code><span class="c">&lt;!-- .duxit/rules/no-native-checkbox.md --&gt;</span>
+---
+id: acme/no-native-checkbox
+severity: error
+files: ["**/*.html", "**/*.ts"]
+message: Use `ui-checkbox`, not a native checkbox.
+---
+Use `ui-checkbox`, never a native checkbox, so styling
+and accessibility stay the same across the app.
+
+```check
+template.element: input[type=checkbox]
+```
+
+```fail
+&lt;input type="checkbox"&gt;
+```
+
+```pass
+&lt;ui-checkbox [(checked)]="remember" /&gt;
+```</code></pre>
+  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. The built-in plugin <code>@duxit/angular</code> adds eight rules, such as <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>.</p>
+
+  <h2>Where it runs</h2>
+  <table>
+    <thead><tr><th scope="col">Where</th><th scope="col">How</th></tr></thead>
+    <tbody>
+      <tr><td>Terminal and CI</td><td><code>duxit check</code>, <code>--changed</code>, <code>--format json</code></td></tr>
+      <tr><td>Existing code</td><td><code>duxit baseline</code>: old problems stay warnings, new ones block</td></tr>
+      <tr><td>Claude Code</td><td><code>duxit init --agent claude</code>: check after each edit, block a bad push</td></tr>
+      <tr><td>Editors</td><td><code>duxit lsp</code> and a <a href="https://github.com/Turmz/duxit/blob/master/docs/lsp.md">VS Code extension</a>: problems as you type, quick fixes</td></tr>
+      <tr><td>AI agents</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/mcp.md"><code>duxit mcp</code></a>: the rules for a file, a rule's text, a check of unsaved text</td></tr>
+      <tr><td>GitHub</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/github-action.md">GitHub Action</a>: problems as notes on the pull request</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Status</h2>
+  <p>Early: version 0.1. The plan and every design decision are in <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">PLAN.md</a>. Questions and bugs: <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a>.</p>
+
+  <h2>Support</h2>
+  <p>duxit is free and open source. If it helps you, you can buy me a coffee.</p>
+  <a class="coffee" href="https://buymeacoffee.com/turmz">☕ Buy me a coffee</a>
+
+  <footer>duxit · MIT license · <a href="https://github.com/Turmz/duxit">github.com/Turmz/duxit</a></footer>
+</main>
+</body>
+</html>

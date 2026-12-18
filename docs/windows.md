@@ -1,6 +1,6 @@
 # Windows
 
-duxit runs on Windows x64 and arm64. `npm i -D duxit` installs `@duxit/cli-win32-x64` or
+duxit runs on Windows x64 and arm64. `npm i -D @duxit/cli` installs `@duxit/cli-win32-x64` or
 `@duxit/cli-win32-arm64`, which ship `duxit.exe`. The binaries use a static C runtime, so no
 Visual C++ Redistributable is needed.
 
