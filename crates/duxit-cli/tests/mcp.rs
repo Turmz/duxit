@@ -259,3 +259,41 @@ fn proposals_cannot_follow_redirected_directories() {
     assert_eq!(replies[1]["isError"], true);
     assert_eq!(rules.read_dir().unwrap().count(), 0);
 }
+
+#[cfg(unix)]
+#[test]
+fn proposals_cannot_be_loaded_as_active_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "duxit.json", "{}");
+    let drafts = root.join(".duxit/proposals");
+    std::fs::create_dir_all(&drafts).unwrap();
+    std::os::unix::fs::symlink("proposals", root.join(".duxit/rules")).unwrap();
+    let replies = proposals(root, true, &[json!({"content":RULE})]);
+    assert_eq!(replies[1]["isError"], true);
+    assert_eq!(drafts.read_dir().unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn proposals_cannot_activate_a_dangling_rule_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "duxit.json", "{}");
+    let rules = root.join(".duxit/rules");
+    std::fs::create_dir_all(&rules).unwrap();
+    let draft = root.join(".duxit/proposals/team--no-marquee.md");
+    std::os::unix::fs::symlink(&draft, rules.join("active.md")).unwrap();
+    let replies = proposals(root, true, &[json!({"content":RULE})]);
+    assert_eq!(replies[1]["isError"], true);
+    assert!(!draft.exists());
+    std::fs::remove_file(rules.join("active.md")).unwrap();
+    write(
+        root,
+        ".duxit/rules/other.md",
+        &RULE.replace("team/no-marquee", "team/other"),
+    );
+    let replies = proposals(root, true, &[json!({"content":RULE})]);
+    assert_eq!(replies[1]["isError"], false);
+    assert_eq!(std::fs::read_to_string(draft).unwrap(), RULE);
+}

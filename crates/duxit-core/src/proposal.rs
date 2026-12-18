@@ -61,12 +61,39 @@ pub fn propose_new(root: &Path, text: &str) -> Result<(String, RuleTest)> {
             )));
         }
     }
+    check_active_rules(&root.join(RULES_DIR), &dir)?;
     let path = dir.join(format!("{id}.md"));
     let error = |e: std::io::Error| Error::new(format!("{}: {e}", test.path));
     let mut draft = tempfile::NamedTempFile::new_in(&dir).map_err(error)?;
     draft.write_all(text.as_bytes()).map_err(error)?;
     draft.persist_noclobber(path).map_err(|e| error(e.error))?;
     Ok((id, test))
+}
+
+// The loader follows both directory and Markdown file links. A dangling
+// link can become an active rule as soon as the new draft appears.
+fn check_active_rules(rules: &Path, drafts: &Path) -> Result<()> {
+    let error = |e| Error::new(format!("cannot verify {}: {e}", rules.display()));
+    let active = match dunce::canonicalize(rules) {
+        Ok(path) => path,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(error(e)),
+    };
+    if active == drafts {
+        return Err(Error::new(format!(
+            "{RULES_DIR} and {PROPOSALS_DIR} must be separate directories"
+        )));
+    }
+    for entry in std::fs::read_dir(active).map_err(error)? {
+        let path = entry.map_err(error)?.path();
+        if path.extension().is_some_and(|ext| ext == "md") && !path.try_exists().map_err(error)? {
+            return Err(Error::new(format!(
+                "resolve the broken rule link at {} before proposing",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn not_built_in(rule_id: &str) -> Result<()> {

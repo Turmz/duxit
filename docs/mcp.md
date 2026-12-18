@@ -61,6 +61,10 @@ For example, a successful proposal for `team/no-marquee` creates
 `.duxit/proposals/team--no-marquee.md`. The client cannot choose a path,
 replace a pending draft, or activate the rule. A person reviews the proposal
 and runs `duxit accept team--no-marquee` in a terminal to accept it.
+Keep `.duxit/rules` separate from `.duxit/proposals`. The server also refuses
+to save proposals while an active Markdown rule link is broken, because
+creating a draft could make that link load the rule before review.
+
 To revise a pending proposal, use `duxit propose <file>` from the CLI.
 
 ## Tests
