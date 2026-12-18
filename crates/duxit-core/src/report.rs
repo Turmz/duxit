@@ -88,15 +88,26 @@ fn label(p: &Problem) -> String {
     }
 }
 
-/// Text report.
+/// Text report, with paths relative to the project root.
 pub fn text(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -> String {
+    text_with(outcome, rules, cap, &|rel| rel.to_string())
+}
+
+/// Text report; `show` turns a root-relative path (a problem's file, or a
+/// rule file in `see:`) into what is printed.
+pub fn text_with(
+    outcome: &Outcome,
+    rules: &BTreeMap<String, RuleInfo>,
+    cap: usize,
+    show: &dyn Fn(&str) -> String,
+) -> String {
     let mut out = String::new();
     let shown = shown(outcome, cap);
     let mut explained = std::collections::BTreeSet::new();
     for p in shown {
         out.push_str(&format!(
             "{}:{}:{}  {}  {}\n  {}\n",
-            p.path,
+            show(&p.path),
             p.line,
             p.column,
             label(p),
@@ -115,8 +126,11 @@ pub fn text(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -
             if !why.is_empty() {
                 out.push_str(&format!("  why: {why}\n"));
             }
-            if !info.link.is_empty() {
+            // Built-in rules (`@duxit/...`) and web links are not project files.
+            if info.link.starts_with('@') || info.link.contains("://") {
                 out.push_str(&format!("  see: {}\n", info.link));
+            } else if !info.link.is_empty() {
+                out.push_str(&format!("  see: {}\n", show(&info.link)));
             }
         }
     }
@@ -138,7 +152,10 @@ pub fn text(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -
         for s in &outcome.suppressed[..n] {
             out.push_str(&format!(
                 "  {}:{}  {}: {}\n",
-                s.path, s.line, s.rule, s.reason
+                show(&s.path),
+                s.line,
+                s.rule,
+                s.reason
             ));
         }
         if n < outcome.suppressed.len() {

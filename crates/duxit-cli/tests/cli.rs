@@ -130,16 +130,17 @@ fn corpus_flags_exactly_the_expected_files() {
 
 #[test]
 fn text_format_and_single_file() {
+    // Run in html/: paths are relative to it, so they open on click.
     let out = duxit(&corpus().join("html"), &["check", "self-closing.html"]);
     assert_eq!(out.status.code(), Some(1));
     let text = stdout(&out);
     assert!(
         text.starts_with(&format!(
-            "html/self-closing.html:8:3  error  {ID}\n  Use `ui-checkbox`"
+            "self-closing.html:8:3  error  {ID}\n  Use `ui-checkbox`"
         )),
         "{text}"
     );
-    assert!(text.contains("\n  why: Use `ui-checkbox` (or `ui-radio-list`, `ui-switch`), never a native checkbox or radio, so styling and accessibility stay consistent across the app.\n  see: node_modules/@opticaal/duxit-rules/rules/no-native-checkbox.md\nhtml/self-closing.html:9:3"), "{text}");
+    assert!(text.contains("\n  why: Use `ui-checkbox` (or `ui-radio-list`, `ui-switch`), never a native checkbox or radio, so styling and accessibility stay consistent across the app.\n  see: ../node_modules/@opticaal/duxit-rules/rules/no-native-checkbox.md\nself-closing.html:9:3"), "{text}");
     assert!(
         text.ends_with(
             "2 problems (2 errors, 0 warnings) in 1 file. Mode strict, phase ci: 2 blocking.\n"
@@ -1347,4 +1348,32 @@ fn js_rules_use_utf16_offsets_messages_and_rule_errors() {
     assert!(text.contains("ok    acme/marquee"), "{text}");
     assert!(text.contains("rule `acme/broken` failed: boom"), "{text}");
     assert!(text.contains("bad.md"), "{text}");
+}
+
+#[test]
+fn text_paths_are_relative_to_the_current_folder() {
+    let dir = pack_project(
+        &[
+            ("apps/web/a.scss", ".a { padding: 24px; }\n"),
+            ("libs/ui/b.scss", ".b { margin: 8px; }\n"),
+        ],
+        r#"{"plugins": ["@duxit/angular"]}"#,
+    );
+    // Run in a subfolder: paths open on click from there.
+    let out = duxit(&dir.path().join("apps/web"), &["check", "../.."]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("\na.scss:1:15  ") || text.starts_with("a.scss:1:15  "),
+        "{text}"
+    );
+    assert!(text.contains("../../libs/ui/b.scss:1:14  "), "{text}");
+    // Not a terminal: no hyperlink codes.
+    assert!(!text.contains('\x1b'), "{text}");
+    // JSON keeps paths from the project root.
+    let out = duxit(
+        &dir.path().join("apps/web"),
+        &["check", "../..", "--format", "json"],
+    );
+    let paths: Vec<_> = problems(&json(&out)).into_iter().map(|p| p.1).collect();
+    assert_eq!(paths, ["apps/web/a.scss", "libs/ui/b.scss"]);
 }
