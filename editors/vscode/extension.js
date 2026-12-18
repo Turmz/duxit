@@ -6,7 +6,7 @@ const path = require("node:path");
 const vscode = require("vscode");
 const { LanguageClient } = require("vscode-languageclient/node");
 
-/** Workspace folder URI → its client. */
+/** Workspace folder URI → its client and the duxit it runs. */
 const clients = new Map();
 
 /** The duxit for `folder`: the setting, else its npm install, else PATH. */
@@ -37,7 +37,7 @@ async function start(folder) {
       workspaceFolder: folder,
     },
   );
-  clients.set(folder.uri.toString(), client);
+  clients.set(folder.uri.toString(), { client, cmd });
   try {
     await client.start();
   } catch (e) {
@@ -49,11 +49,11 @@ async function start(folder) {
 
 async function stop(folder) {
   const key = folder.uri.toString();
-  const client = clients.get(key);
+  const entry = clients.get(key);
   clients.delete(key);
   // A client that failed to start throws on stop: nothing to stop then.
   try {
-    await client?.stop();
+    await entry?.client.stop();
   } catch {}
 }
 
@@ -71,8 +71,15 @@ exports.activate = async (context) => {
   }
   context.subscriptions.push(
     vscode.commands.registerCommand("duxit.restart", restart),
-    vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("duxit.path")) restart();
+    // VS Code also reports a change when it first loads the workspace
+    // settings: restart only a folder whose duxit really changed.
+    vscode.workspace.onDidChangeConfiguration(async (e) => {
+      if (!e.affectsConfiguration("duxit.path")) return;
+      for (const folder of vscode.workspace.workspaceFolders ?? []) {
+        if (clients.get(folder.uri.toString())?.cmd === command(folder)) continue;
+        await stop(folder);
+        await start(folder);
+      }
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(async (e) => {
       for (const folder of e.removed) await stop(folder);
@@ -83,7 +90,7 @@ exports.activate = async (context) => {
 };
 
 exports.deactivate = async () => {
-  for (const client of clients.values()) {
+  for (const { client } of clients.values()) {
     try {
       await client.stop();
     } catch {}

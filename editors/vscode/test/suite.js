@@ -35,11 +35,16 @@ exports.run = async () => {
   );
   const [d] = await until("a duxit diagnostic", () => ours(uri).length > 0 && ours(uri));
   assert.strictEqual(typeof d.code === "object" ? d.code.value : d.code, "duxit/no-px");
-  const actions = await step("ask for quick fixes", () =>
-    vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, d.range),
-  );
-  const fix = actions.find((a) => a.title.includes("1.5rem"));
-  assert.ok(fix, `no quick fix in ${JSON.stringify(actions.map((a) => a.title))}`);
+  // The server may still be (re)starting: ask until the fix is offered.
+  let fix;
+  for (let i = 0; i < 50 && !fix; i++) {
+    const actions = await step("ask for quick fixes", () =>
+      vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, d.range),
+    );
+    fix = actions.find((a) => a.title.includes("1.5rem"));
+    if (!fix) await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.ok(fix, "no duxit quick fix after 10 s");
   assert.ok(await step("apply the quick fix", () => vscode.workspace.applyEdit(fix.edit)));
   await until("the diagnostic to go away", () => ours(uri).length === 0);
   const text = (await vscode.workspace.openTextDocument(uri)).getText();
