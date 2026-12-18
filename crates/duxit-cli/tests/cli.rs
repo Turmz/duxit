@@ -1514,3 +1514,52 @@ fn javascript_checks_jsx_and_respects_bundle_ignores() {
         [("duxit/no-join-comma".into(), "App.js".into(), 1, 28)]
     );
 }
+
+#[test]
+fn react_template_and_script_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".duxit/rules")).unwrap();
+    std::fs::write(root.join("duxit.json"), r#"{"plugins":["@duxit/angular"]}"#).unwrap();
+    std::fs::write(
+        root.join(".duxit/rules/native.md"),
+        r#"---
+id: demo/native
+severity: error
+---
+Use the shared control.
+```check
+template.element: input[type=checkbox], input[type=radio]
+```
+
+```fail jsx
+const node = <input type="checkbox" />;
+```
+
+```pass tsx
+const node = <Input type="checkbox" />;
+```
+"#,
+    )
+    .unwrap();
+    for file in ["Controls.jsx", "List.tsx"] {
+        std::fs::copy(
+            corpus().parent().unwrap().join("react").join(file),
+            root.join(file),
+        )
+        .unwrap();
+    }
+    let out = duxit(root, &["test-rules"]);
+    assert!(out.status.success(), "{} {}", stdout(&out), stderr(&out));
+    let out = duxit(root, &["check", "--format", "json"]);
+    let mut hits = problems(&json(&out));
+    hits.sort();
+    assert_eq!(
+        hits,
+        [
+            ("demo/native".into(), "Controls.jsx".into(), 7, 5),
+            ("demo/native".into(), "List.tsx".into(), 4, 24),
+            ("duxit/no-join-comma".into(), "List.tsx".into(), 3, 31),
+        ]
+    );
+}

@@ -251,13 +251,13 @@ impl Check {
 impl Selector {
     pub fn matches(&self, el: &Element) -> bool {
         if let Some(name) = &self.element
-            && !name.eq_ignore_ascii_case(&el.name)
+            && !el.name_matches(&el.name, name)
         {
             return false;
         }
         self.attrs.iter().all(|t| {
             el.attrs.iter().any(|a| {
-                a.name.eq_ignore_ascii_case(&t.name)
+                el.name_matches(&a.name, &t.name)
                     && match (&t.value, &a.value) {
                         (None, _) => true,
                         (Some(want), Some(got)) if t.ignore_case => want.eq_ignore_ascii_case(got),

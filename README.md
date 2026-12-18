@@ -39,7 +39,19 @@ script or module syntax from the source. It does not read the package.json `type
 field. A top-level `return` needs the CommonJS parser (`.cjs`).
 
 Duxit also checks calls and imports in JavaScript files that contain JSX.
-Discovery of separate `.jsx` and `.tsx` files is still planned.
+
+## React (JSX and TSX)
+
+Duxit discovers `.jsx` and `.tsx` files and checks calls, imports and JSX opening
+tags. Existing `template.element` selectors work in both. If a rule specifies
+`files`, add `**/*.jsx` and `**/*.tsx` to include them. Use `fail jsx` and
+`pass tsx` fences to test rules.
+
+JSX tag and prop names are case-sensitive. For example, `input[type=checkbox]`
+matches `<input type="checkbox" />` and `<input type={'checkbox'} />` but
+leaves `<Input type="checkbox" />` alone. A dynamic prop such as `type={kind}`
+matches `input[type]` only. Duxit does not evaluate spreads or resolve values
+at runtime.
 
 ### Upgrading an existing project
 
@@ -61,7 +73,7 @@ minified files and third-party scripts, add these patterns to the top-level
 ---
 id: acme/no-native-checkbox
 severity: error
-files: ["**/*.html", "**/*.ts"]
+files: ["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx"]
 message: Use `ui-checkbox`, not a native checkbox.
 ---
 Use `ui-checkbox`, never a native checkbox, so styling and accessibility stay the same

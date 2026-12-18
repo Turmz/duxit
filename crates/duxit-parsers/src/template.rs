@@ -46,6 +46,8 @@ pub struct Template {
 /// An element: `<name attr ...>` or `<name ... />`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
+    /// JSX names distinguish components from native tags (Input vs input).
+    pub jsx: bool,
     /// The tag name as written (`input`, `app-card`, `svg:rect`).
     pub name: String,
     /// The opening tag, from `<` to `>`.
@@ -54,11 +56,18 @@ pub struct Element {
 }
 
 impl Element {
-    /// The first attribute with this name (ASCII case-insensitive).
+    /// Match a tag or attribute name using the source language's casing.
+    pub fn name_matches(&self, actual: &str, expected: &str) -> bool {
+        if self.jsx {
+            actual == expected
+        } else {
+            actual.eq_ignore_ascii_case(expected)
+        }
+    }
+
+    /// The first attribute with this name.
     pub fn attr(&self, name: &str) -> Option<&Attr> {
-        self.attrs
-            .iter()
-            .find(|a| a.name.eq_ignore_ascii_case(name))
+        self.attrs.iter().find(|a| self.name_matches(&a.name, name))
     }
 }
 
@@ -141,6 +150,7 @@ pub fn parse(src: &str) -> Template {
         }
         if let Some(name) = name {
             elements.push(Element {
+                jsx: false,
                 name,
                 span: span(node.text_trimmed_range()),
                 attrs,

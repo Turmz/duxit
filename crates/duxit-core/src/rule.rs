@@ -62,7 +62,7 @@ pub struct Rule {
 }
 
 /// Files a template rule applies to when it has no `files`.
-pub const DEFAULT_TEMPLATE_FILES: &[&str] = &["**/*.html", "**/*.ts"];
+pub const DEFAULT_TEMPLATE_FILES: &[&str] = &["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
