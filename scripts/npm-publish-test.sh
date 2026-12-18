@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Simulate delayed and broken downloads without contacting any registry.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/scripts" "$work/bin"
+cp scripts/npm-publish.sh "$work/scripts/"
+for dir in npm/cli-* npm/duxit; do
+  mkdir -p "$work/$dir"
+  cp "$dir/package.json" "$work/$dir/"
+  if [[ "$dir" == npm/cli-* ]]; then
+    dest="$work/artifacts/duxit-${dir#npm/cli-}"
+    mkdir -p "$dest"
+    touch "$dest/duxit" "$dest/duxit.exe"
+  fi
+done
+
+export LOG="$work/log"
+cat > "$work/bin/npm" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+echo "$1 $2" >> "$LOG"
+case "$1" in
+  config) echo "https://registry.invalid/" ;;
+  view) exit 1 ;;
+  publish) ;;
+  pack)
+    exe=duxit
+    size=1
+    case "$2" in
+      @duxit/cli-win32-*) exe=duxit.exe ;;
+      @duxit/cli-darwin-arm64@*)
+        if [[ "$SCENARIO" == broken ]]; then
+          exe=package.json
+        elif [[ "$SCENARIO" == empty ]]; then
+          size=0
+        elif [[ "$(grep -c "^pack $2$" "$LOG")" == 1 ]]; then
+          exit 1
+        fi ;;
+    esac
+    printf '[{"id":"%s","files":[{"path":"%s","size":%d}]}]\n' "$2" "$exe" "$size" ;;
+  *) exit 1 ;;
+esac
+MOCK
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/sleep"
+chmod +x "$work/bin/"*
+export PATH="$work/bin:$PATH"
+
+SCENARIO=delayed "$work/scripts/npm-publish.sh" "$work/artifacts"
+test "$(grep -c '^pack @duxit/cli-darwin-arm64@' "$LOG")" = 2
+test "$(grep '^pack ' "$LOG" | sort -u | wc -l)" -eq 6
+test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
+
+for scenario in broken empty; do
+  : > "$LOG"
+  if SCENARIO="$scenario" "$work/scripts/npm-publish.sh" "$work/artifacts" >"$work/output" 2>&1; then
+    echo "Unexpected publish success for scenario $scenario" >&2
+    exit 1
+  fi
+  grep -q 'Refusing to publish' "$work/output"
+  test "$(grep -c '^publish ./npm/duxit$' "$LOG")" = 0
+done
