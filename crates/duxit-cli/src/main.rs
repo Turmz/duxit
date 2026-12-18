@@ -6,6 +6,7 @@
 
 mod agent;
 mod lsp;
+mod paths;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use duxit_core::baseline::{BASELINE_FILE, Baseline};
@@ -233,7 +234,8 @@ fn check(
     let list = outcome.protected_changes.join(", ");
     match format {
         Format::Text => {
-            print!("{}", report::text(&outcome, &rules, cap));
+            let show = paths::shower(&project.root, cwd);
+            print!("{}", report::text_with(&outcome, &rules, cap, &show));
             if !list.is_empty() {
                 println!("Changed in this branch, for a person to review: {list}");
                 if std::env::var_os("GITHUB_ACTIONS").is_some() {

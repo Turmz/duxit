@@ -28,6 +28,12 @@ ts/quoted-template.component.ts:5:37  error  opticaal/no-native-checkbox
 ```
 
 - Line 1: location, effective severity (`warning (baseline)` for baselined problems), rule id.
+  The path is relative to the folder you run duxit in, so `path:line:col` opens at the line
+  when you click it in the VS Code or Cursor terminal (Ctrl-click on Ubuntu, Cmd-click on
+  macOS). In other terminals that support OSC 8 links (GNOME Terminal, iTerm2, kitty,
+  WezTerm), the path is also a hidden `file://` link that opens the file, usually not at the
+  line. Links are off when the output is not a terminal, with `NO_COLOR`, and in the VS Code
+  terminal. JSON output and the agent hooks keep paths relative to the project root.
 - Line 2: the "what": the rule's `message`, or the matched pattern.
 - `why`: the first paragraph of the rule prose, once per rule per run, then `see:` the rule
   file (built-in rules link to `docs/rules.md`).
