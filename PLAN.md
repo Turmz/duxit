@@ -266,8 +266,26 @@ Goal: prove Rust can parse real code correctly and fast.
 
 ### Later (not v0)
 LSP server (started: `duxit lsp` and a VS Code extension, see `docs/lsp.md`) · MCP server (started: `duxit mcp`, see `docs/mcp.md`) · GitHub Action with PR annotations (started: `action.yml`, see `docs/github-action.md`) · `openPurpose` setting in
-`duxit.json` · Windows binaries (started: win32-x64 and win32-arm64, see `docs/windows.md`) · React/JSX support · optional ESLint bridge · duxit.dev docs
-site.
+`duxit.json` · Windows binaries (started: win32-x64 and win32-arm64, see `docs/windows.md`) · optional ESLint bridge · duxit.dev docs
+site (started: `docs/index.html` on GitHub Pages).
+
+### Later: more languages and frameworks
+Today duxit checks `.html`, `.ts`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
+and CSS already work, because Angular templates are HTML. In this order, one PR each:
+
+1. **Vanilla JS**: `.js`, `.mjs`, `.cjs`. oxc already parses them; add the extensions and run
+   the TS rules on them. Small (about 1 day).
+2. **React (JSX/TSX)**: `.jsx`, `.tsx`. oxc parses JSX; map JSX elements and attributes to
+   the template facts, so `template.element` rules (for example `no-native-checkbox`) work
+   unchanged. About 1 week.
+3. **Vue**: `.vue` single-file components: split `<template>`, `<script>` and `<style>` with
+   line offsets (like inline Angular templates), then reuse the HTML, TS and SCSS parsers.
+   Vue directives (`v-if`, `:prop`, `@event`) need their own attribute layer. About 1–2 weeks.
+4. **Svelte**: `.svelte`: same split as Vue; blocks (`{#if}`, `{#each}`) need a small parser
+   of their own. About 2 weeks.
+
+Each one first gets a synthetic corpus and expected facts, like Phase 0 (decision 27), and
+its parser choice is checked against current versions and licenses, not memory.
 
 ---
 
