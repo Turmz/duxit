@@ -29,11 +29,16 @@ YAML
 npx --yes verdaccio@6 --config "$work/registry/config.yaml" --listen "127.0.0.1:$port" \
   >"$work/registry/log" 2>&1 &
 reg=$!
-for _ in $(seq 60); do
+# npx downloads Verdaccio first: slow on Windows runners.
+for _ in $(seq 240); do
   curl -sf "http://127.0.0.1:$port/-/ping" >/dev/null 2>&1 && break
   sleep 1
 done
-curl -sf "http://127.0.0.1:$port/-/ping" >/dev/null || { cat "$work/registry/log"; exit 1; }
+curl -sf "http://127.0.0.1:$port/-/ping" >/dev/null || {
+  echo "npm-smoke: the test registry did not start in 240 s" >&2
+  cat "$work/registry/log"
+  exit 1
+}
 export NPM_CONFIG_USERCONFIG="$work/npmrc"
 cat > "$NPM_CONFIG_USERCONFIG" <<NPMRC
 registry=http://127.0.0.1:$port/

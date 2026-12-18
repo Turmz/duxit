@@ -7,6 +7,19 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+/// The `file://` URL of `rel` in `root`, as an editor sends it.
+fn url(root: &Path, rel: &str) -> String {
+    let p = root.join(rel).to_string_lossy().into_owned();
+    // `canonicalize` on Windows gives `\\?\C:\...`; editors send `C:/...`.
+    let p = p.trim_start_matches(r"\\?\").replace('\\', "/");
+    let p = p.trim_end_matches('/');
+    if cfg!(windows) {
+        format!("file:///{p}")
+    } else {
+        format!("file://{p}")
+    }
+}
+
 struct Client {
     child: Child,
     stdin: ChildStdin,
@@ -60,7 +73,7 @@ impl Client {
             messages,
             next_id: 0,
         };
-        let uri = format!("file://{}", root.display());
+        let uri = url(root, "");
         let init = c.request(
             "initialize",
             json!({"processId": null, "rootUri": uri, "capabilities": capabilities}),
@@ -128,7 +141,7 @@ fn diagnostics_while_typing_and_quick_fixes() {
     let text = "/* é😀 */ .a { padding: 24px; }\n";
     write(&root, "a.scss", text);
     write(&root, "gen/b.scss", text);
-    let uri = format!("file://{}/a.scss", root.display());
+    let uri = url(&root, "a.scss");
     let mut c = Client::start(&root, json!({}));
 
     c.notify(
@@ -175,7 +188,7 @@ fn diagnostics_while_typing_and_quick_fixes() {
     assert_eq!(c.diagnostics(&uri), Vec::<Value>::new());
 
     // `ignore` in duxit.json applies in the editor too.
-    let ignored = format!("file://{}/gen/b.scss", root.display());
+    let ignored = url(&root, "gen/b.scss");
     c.notify(
         "textDocument/didOpen",
         json!({"textDocument": {"uri": ignored, "languageId": "scss", "version": 1, "text": text}}),
@@ -196,7 +209,7 @@ fn diagnostics_while_typing_and_quick_fixes() {
         json!({"textDocument": {"uri": uri}}),
     );
     assert_eq!(c.diagnostics(&uri)[0]["code"], "duxit/no-px");
-    let config = format!("file://{}/duxit.json", root.display());
+    let config = url(&root, "duxit.json");
     c.notify(
         "workspace/didChangeWatchedFiles",
         json!({"changes": [{"uri": config, "type": 2}]}),
@@ -226,7 +239,7 @@ fn watches_rule_files_and_versions_its_edits() {
     let root = dir.path().canonicalize().unwrap();
     write(&root, "duxit.json", r#"{"plugins": ["@duxit/angular"]}"#);
     let text = ".a {\r  padding: 24px;\r}\r";
-    let uri = format!("file://{}/a.scss", root.display());
+    let uri = url(&root, "a.scss");
     let caps = json!({"workspace": {
         "didChangeWatchedFiles": {"dynamicRegistration": true},
         "workspaceEdit": {"documentChanges": true},

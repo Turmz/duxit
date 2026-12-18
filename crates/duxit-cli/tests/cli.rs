@@ -1410,3 +1410,36 @@ fn github_format_annotates_from_the_repository_root() {
         "{text}"
     );
 }
+
+/// Copy `from` to `to`, with every line break in text files as CRLF.
+fn copy_crlf(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let p = e.unwrap().path();
+        let dest = to.join(p.file_name().unwrap());
+        if p.is_dir() {
+            copy_crlf(&p, &dest);
+        } else {
+            let bytes = std::fs::read(&p).unwrap();
+            match String::from_utf8(bytes.clone()) {
+                Ok(t) => std::fs::write(&dest, t.replace("\r\n", "\n").replace('\n', "\r\n")),
+                Err(_) => std::fs::write(&dest, bytes),
+            }
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn crlf_files_give_the_same_problems() {
+    // Windows editors and git often write CRLF.
+    let dir = tempfile::tempdir().unwrap();
+    copy_crlf(&corpus(), dir.path());
+    let args = ["check", "--cap", "0", "--format", "json"];
+    let lf = problems(&json(&duxit(&corpus(), &args)));
+    let crlf = problems(&json(&duxit(dir.path(), &args)));
+    assert!(!lf.is_empty());
+    assert_eq!(crlf, lf);
+    let out = duxit(dir.path(), &["test-rules"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
+}

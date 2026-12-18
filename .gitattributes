@@ -1,0 +1,3 @@
+# Check out text with LF on every OS, so test fixtures match byte for byte.
+# duxit itself reads CRLF files the same (see the crlf_corpus test).
+* text=auto eol=lf
