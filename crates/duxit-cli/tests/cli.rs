@@ -1750,3 +1750,82 @@ ts.call: legacy()
     });
     assert_eq!(found, expected, "{}", stdout(&out));
 }
+
+#[test]
+fn svelte_checks_script_blocks_markup_and_styles() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".duxit/rules")).unwrap();
+    std::fs::write(
+        root.join("duxit.json"),
+        r#"{
+        "plugins":["@duxit/angular"], "cap": 20,
+        "rules":{"duxit/no-restricted-import":{"paths":["legacy"]}}
+    }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".duxit/rules/svelte.md"),
+        r#"---
+id: demo/svelte
+severity: error
+---
+Check nested markup and block expressions.
+```check
+template.element: input[type=checkbox][on:change], Label[name][class:active]
+ts.call: ready()
+ts.call: visible(*)
+ts.call: legacy(*)
+ts.call: fetchData()
+```
+
+```fail svelte
+{#if ready()}<div />{/if}
+```
+
+```pass svelte
+<p>ready()</p>
+```
+"#,
+    )
+    .unwrap();
+    let src = include_str!("../../../tests/svelte/Picker.svelte");
+    let path = root.join("Picker.svelte");
+    std::fs::write(&path, src).unwrap();
+    let out = duxit(root, &["test-rules"]);
+    assert!(out.status.success(), "{} {}", stdout(&out), stderr(&out));
+    let out = duxit(root, &["check", "--format", "json"]);
+    let mut hits = problems(&json(&out));
+    hits.sort();
+    let expected = [
+        ("demo/svelte", "ready()"),
+        ("demo/svelte", "visible(names)"),
+        ("demo/svelte", "<input"),
+        ("demo/svelte", "legacy(name)"),
+        ("demo/svelte", "<Label"),
+        ("demo/svelte", "fetchData()"),
+        ("duxit/no-join-comma", "names.join"),
+        ("duxit/no-px", "8px"),
+        ("duxit/no-restricted-import", "\"legacy/ui\""),
+    ]
+    .map(|(rule, needle)| {
+        let (line, col) = src
+            .lines()
+            .enumerate()
+            .find_map(|(i, l)| l.find(needle).map(|p| (i + 1, p + 1)))
+            .unwrap();
+        (
+            rule.to_owned(),
+            "Picker.svelte".to_owned(),
+            line as u64,
+            col as u64,
+        )
+    });
+    assert_eq!(hits, expected, "{}", stdout(&out));
+    let out = duxit(root, &["check", "--fix"]);
+    assert!(out.status.success(), "{}", stdout(&out));
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        src.replace("8px", "0.5rem")
+    );
+}

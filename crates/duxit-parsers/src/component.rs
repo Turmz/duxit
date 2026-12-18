@@ -1,0 +1,130 @@
+//! Shared script and style handling for single-file components.
+use crate::template::{Template, opening_tag, span};
+use crate::{SyntaxError, scss, typescript};
+use biome_html_syntax::HtmlSyntaxKind as K;
+
+#[derive(Default)]
+pub struct Component {
+    pub template: Template,
+    pub script: typescript::Module,
+    pub styles: Option<scss::Stylesheet>,
+    pub errors: Vec<SyntaxError>,
+}
+
+pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
+    let tree =
+        biome_html_parser::parse_html(src, biome_html_parser::HtmlParserOptions::from(&source));
+    let mut out = Component::default();
+    out.errors
+        .extend(tree.diagnostics().iter().map(|d| SyntaxError {
+            message: d.message.to_string(),
+            span: d.span().map(span),
+        }));
+
+    // Only direct children are SFC blocks. A nested <template> is a real tag.
+    for block in tree
+        .syntax()
+        .children()
+        .filter(|n| n.kind() == K::HTML_ELEMENT_LIST)
+        .flat_map(|list| list.children())
+    {
+        let tag = block
+            .children()
+            .find(|n| n.kind() == K::HTML_OPENING_ELEMENT)
+            .and_then(|n| opening_tag(&n));
+        // Svelte markup is at the root, unlike Vue's template wrapper.
+        if source.is_svelte()
+            && !(block.kind() == K::HTML_ELEMENT
+                && tag
+                    .as_ref()
+                    .is_some_and(|t| matches!(t.name.as_str(), "script" | "style")))
+        {
+            crate::svelte::collect_template(&block, src, &mut out);
+            continue;
+        }
+        let Some(tag) = tag else { continue };
+        let Some(body) = block.children().find(|n| n.kind() == K::HTML_ELEMENT_LIST) else {
+            continue;
+        };
+        let lang = tag
+            .attr("lang")
+            .and_then(|a| a.value.as_deref())
+            .unwrap_or("");
+        let range = span(body.text_trimmed_range());
+        match (tag.name.as_str(), lang) {
+            ("template", "" | "html") => crate::vue::collect_template(&body, &mut out.template),
+            ("script", "" | "js" | "ts" | "jsx" | "tsx") => {
+                let ext = if matches!(lang, "" | "js") {
+                    "mjs"
+                } else {
+                    lang
+                };
+                let module = typescript::module_for_extension(&src[range.start..range.end], ext);
+                out.add_script(module, range.start);
+            }
+            ("style", "" | "css" | "scss") => {
+                let sheet = scss::stylesheet(&src[range.start..range.end]);
+                out.add_style(sheet, range.start);
+            }
+            // Custom blocks can contain JSON, Markdown or other non-HTML text.
+            _ => out.errors.retain(|e| {
+                !e.span
+                    .is_some_and(|s| (range.start..range.end).contains(&s.start))
+            }),
+        }
+    }
+    out
+}
+
+impl Component {
+    // Parse blocks separately so comments and malformed syntax cannot
+    // leak from one stylesheet to the next. Rules see the file's combined facts.
+    fn add_style(&mut self, sheet: scss::Stylesheet, offset: usize) {
+        let styles = self.styles.get_or_insert_with(Default::default);
+        macro_rules! append_shifted {
+            ($field:ident) => {
+                styles
+                    .$field
+                    .extend(sheet.$field.into_iter().map(|mut item| {
+                        item.span = item.span.shift(offset);
+                        item
+                    }));
+            };
+        }
+        append_shifted!(imports);
+        append_shifted!(defines);
+        append_shifted!(uses);
+        append_shifted!(motion);
+        append_shifted!(px);
+        append_shifted!(hover_rules);
+        styles.media_hover_none |= sheet.media_hover_none;
+        styles.media_reduced_motion |= sheet.media_reduced_motion;
+        for mut error in sheet.errors {
+            error.span = Some(error.span.unwrap_or_default().shift(offset));
+            self.errors.push(error);
+        }
+    }
+
+    fn add_script(&mut self, mut m: typescript::Module, offset: usize) {
+        if let Some(mut error) = m.syntax_error {
+            error.span = Some(error.span.unwrap_or_default().shift(offset));
+            self.errors.push(error);
+        }
+        for item in &mut m.imports {
+            item.span = item.span.shift(offset);
+        }
+        for call in &mut m.calls {
+            call.span = call.span.shift(offset);
+        }
+        for mut el in m.jsx_elements {
+            el.span = el.span.shift(offset);
+            for attr in &mut el.attrs {
+                attr.span = attr.span.shift(offset);
+                attr.value_span = attr.value_span.map(|s| s.shift(offset));
+            }
+            self.template.elements.push(el);
+        }
+        self.script.imports.extend(m.imports);
+        self.script.calls.extend(m.calls);
+    }
+}

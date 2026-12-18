@@ -288,6 +288,7 @@ fn javascript_diagnostics() {
             "javascript",
             "export const list = names => names.join(', ');",
         ),
+        ("List.svelte", "svelte", "<p>😀 {names.join(', ')}</p>"),
         (
             "List.vue",
             "vue",

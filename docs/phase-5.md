@@ -53,7 +53,7 @@ function check(file, report) {
 
 | `file.` | What |
 |---|---|
-| `path`, `lang` | Path from the project root; `html`, `ts`, `js`, `mjs`, `cjs`, `jsx`, `tsx`, `vue`, `scss` or `css`. |
+| `path`, `lang` | Path from the project root; `html`, `ts`, `js`, `mjs`, `cjs`, `jsx`, `tsx`, `vue`, `svelte`, `scss` or `css`. |
 | `source` | The whole file. |
 | `options` | The rule's options, with `duxit.json` values applied. |
 | `elements` | Template elements: `{name, start, end, attrs: [{name, value, start, end}]}`. Inline templates in `.ts` files too. |

@@ -256,6 +256,16 @@ fn span_of(s: oxc_span::Span) -> Span {
     Span::new(s.start as usize, s.end as usize)
 }
 
+pub(crate) fn literal_string(src: &str) -> Option<(String, Span)> {
+    let alloc = Allocator::default();
+    let expr = oxc_parser::Parser::new(&alloc, src, oxc_span::SourceType::ts())
+        .parse_expression()
+        .ok()?;
+    let inner = expr.get_inner_expression();
+    let s = span_of(inner.span());
+    Some((static_string(inner)?, Span::new(s.start + 1, s.end - 1)))
+}
+
 fn static_string(e: &ast::Expression) -> Option<String> {
     match e {
         ast::Expression::StringLiteral(s) => s.value.as_str().map(str::to_string),

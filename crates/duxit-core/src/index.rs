@@ -407,11 +407,11 @@ pub fn is_defined(defined: &BTreeSet<String>, name: &str, rule_prefix: &str) -> 
 
 fn facts_of(path: &Path, src: &str) -> Facts {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
-        ext @ ("scss" | "css" | "vue") => {
-            let s = if ext == "vue" {
-                duxit_parsers::vue::parse(src).styles.unwrap_or_default()
-            } else {
-                scss::stylesheet(src)
+        ext @ ("scss" | "css" | "vue" | "svelte") => {
+            let s = match ext {
+                "vue" => duxit_parsers::vue::parse(src).styles.unwrap_or_default(),
+                "svelte" => duxit_parsers::svelte::parse(src).styles.unwrap_or_default(),
+                _ => scss::stylesheet(src),
             };
             Facts {
                 defines: s.defines.into_iter().map(|d| d.name).collect(),

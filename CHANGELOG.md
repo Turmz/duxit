@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Svelte components now participate in element, call, import and stylesheet checks,
+including expressions in conditional, loop and await blocks.
+
 Vue single-file components now participate in element, call, import and
 stylesheet checks. Existing projects can see new findings inside `.vue` files.
 
