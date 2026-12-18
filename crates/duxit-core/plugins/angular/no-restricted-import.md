@@ -1,7 +1,7 @@
 ---
 id: duxit/no-restricted-import
 severity: error
-files: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.tsx"]
+files: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.tsx", "**/*.vue"]
 options:
   paths: []
 ---

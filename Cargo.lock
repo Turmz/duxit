@@ -948,6 +948,7 @@ dependencies = [
  "oxc_ast_visit",
  "oxc_parser",
  "oxc_span",
+ "swc_html_utils",
 ]
 
 [[package]]

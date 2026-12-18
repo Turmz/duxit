@@ -270,7 +270,7 @@ LSP server (started: `duxit lsp` and a VS Code extension, see `docs/lsp.md`) · 
 site (started: `docs/index.html` on GitHub Pages).
 
 ### Later: more languages and frameworks
-Today duxit checks `.html`, `.ts`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.tsx`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
+Today duxit checks `.html`, `.ts`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.tsx`, `.vue`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
 and CSS already work, because Angular templates are HTML. In this order, one PR each:
 
 1. **Vanilla JS** (implemented): Oxc parses `.js`, `.mjs` and `.cjs` for `ts.call` and
@@ -278,9 +278,9 @@ and CSS already work, because Angular templates are HTML. In this order, one PR 
 2. **React (JSX/TSX)** (implemented): Oxc maps JSX opening tags and props to template
    facts for `template.element` rules. Synthetic examples live in `tests/react` and
    expected facts in the parser and CLI tests.
-3. **Vue**: `.vue` single-file components: split `<template>`, `<script>` and `<style>` with
-   line offsets (like inline Angular templates), then reuse the HTML, TS and SCSS parsers.
-   Vue directives (`v-if`, `:prop`, `@event`) need their own attribute layer. About 1–2 weeks.
+3. **Vue** (implemented): Biome's Vue parser identifies component blocks and directives,
+   Oxc checks scripts and Biome checks CSS and SCSS. See `tests/vue` and the parser
+   and CLI tests for expected facts and source locations.
 4. **Svelte**: `.svelte`: same split as Vue; blocks (`{#if}`, `{#each}`) need a small parser
    of their own. About 2 weeks.
 

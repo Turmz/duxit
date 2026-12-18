@@ -43,11 +43,18 @@ pub struct Template {
     pub expressions: Vec<Span>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Names {
+    Html,
+    Exact,
+    Vue,
+}
+
 /// An element: `<name attr ...>` or `<name ... />`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
-    /// JSX names distinguish components from native tags (Input vs input).
-    pub jsx: bool,
+    /// JSX and Vue names distinguish components from native tags (Input vs input).
+    pub names: Names,
     /// The tag name as written (`input`, `app-card`, `svg:rect`).
     pub name: String,
     /// The opening tag, from `<` to `>`.
@@ -58,11 +65,12 @@ pub struct Element {
 impl Element {
     /// Match a tag or attribute name using the source language's casing.
     pub fn name_matches(&self, actual: &str, expected: &str) -> bool {
-        if self.jsx {
-            actual == expected
-        } else {
-            actual.eq_ignore_ascii_case(expected)
-        }
+        actual == expected
+            || match self.names {
+                Names::Html => actual.eq_ignore_ascii_case(expected),
+                Names::Exact => false,
+                Names::Vue => crate::vue::equivalent(actual, expected),
+            }
     }
 
     /// The first attribute with this name.
@@ -93,6 +101,45 @@ pub struct Block {
     pub span: Span,
 }
 
+/// Read an HTML opening tag without interpreting framework expressions.
+pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode) -> Option<Element> {
+    let mut name = None;
+    let mut attrs = Vec::new();
+    for child in node.children() {
+        match child.kind() {
+            K::HTML_TAG_NAME | K::HTML_COMPONENT_NAME | K::HTML_MEMBER_NAME => {
+                name = Some(child.text_trimmed().to_string());
+            }
+            K::HTML_ATTRIBUTE_LIST => {
+                for attr in child.children() {
+                    let text = attr.text_trimmed().to_string();
+                    let (name, value) = split_attr(&text);
+                    let range = span(attr.text_trimmed_range());
+                    // The value is the end of the attribute, before any quote.
+                    let value_span = value.map(|v| {
+                        let quoted = text.ends_with(['"', '\'']) && text.len() > v.len();
+                        let end = range.end - usize::from(quoted);
+                        Span::new(end - v.len(), end)
+                    });
+                    attrs.push(Attr {
+                        name: name.to_string(),
+                        value: value.map(str::to_string),
+                        span: range,
+                        value_span,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(Element {
+        names: Names::Html,
+        name: name?,
+        span: span(node.text_trimmed_range()),
+        attrs,
+    })
+}
+
 /// Parse an Angular template.
 pub fn parse(src: &str) -> Template {
     let (masked, blocks, interpolations) = mask(src);
@@ -116,45 +163,13 @@ pub fn parse(src: &str) -> Template {
         ) {
             continue;
         }
-        let mut name = None;
-        let mut attrs = Vec::new();
-        for child in node.children() {
-            match child.kind() {
-                K::HTML_TAG_NAME | K::HTML_COMPONENT_NAME | K::HTML_MEMBER_NAME => {
-                    name = Some(child.text_trimmed().to_string());
+        if let Some(el) = opening_tag(&node) {
+            for attr in &el.attrs {
+                if let Some(v) = attr.value_span {
+                    attr_expressions(src, &attr.name, v, &mut expressions);
                 }
-                K::HTML_ATTRIBUTE_LIST => {
-                    for attr in child.children() {
-                        let text = attr.text_trimmed().to_string();
-                        let (name, value) = split_attr(&text);
-                        let range = span(attr.text_trimmed_range());
-                        // The value is the end of the attribute, before any quote.
-                        let value_span = value.map(|v| {
-                            let quoted = text.ends_with(['"', '\'']) && text.len() > v.len();
-                            let end = range.end - usize::from(quoted);
-                            Span::new(end - v.len(), end)
-                        });
-                        if let Some(v) = value_span {
-                            attr_expressions(src, name, v, &mut expressions);
-                        }
-                        attrs.push(Attr {
-                            name: name.to_string(),
-                            value: value.map(str::to_string),
-                            span: range,
-                            value_span,
-                        });
-                    }
-                }
-                _ => {}
             }
-        }
-        if let Some(name) = name {
-            elements.push(Element {
-                jsx: false,
-                name,
-                span: span(node.text_trimmed_range()),
-                attrs,
-            });
+            elements.push(el);
         }
     }
     errors.extend(parse.diagnostics().iter().map(|d| SyntaxError {
@@ -286,7 +301,7 @@ fn expression(b: &[u8], start: usize, end: usize, shape: Shape) -> Span {
     Span::new(start, end)
 }
 
-fn span(r: biome_rowan::TextRange) -> Span {
+pub(crate) fn span(r: biome_rowan::TextRange) -> Span {
     Span::new(usize::from(r.start()), usize::from(r.end()))
 }
 

@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The cache file, relative to the project root.
 pub const CACHE_FILE: &str = ".duxit/cache/index.json";
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 
 /// One `@use`, `@forward` or `@import`: the kind decides which file Sass
 /// loads (`@import` prefers `x.import.scss`).
@@ -407,8 +407,12 @@ pub fn is_defined(defined: &BTreeSet<String>, name: &str, rule_prefix: &str) -> 
 
 fn facts_of(path: &Path, src: &str) -> Facts {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
-        "scss" | "css" => {
-            let s = scss::stylesheet(src);
+        ext @ ("scss" | "css" | "vue") => {
+            let s = if ext == "vue" {
+                duxit_parsers::vue::parse(src).styles.unwrap_or_default()
+            } else {
+                scss::stylesheet(src)
+            };
             Facts {
                 defines: s.defines.into_iter().map(|d| d.name).collect(),
                 imports: s.imports.iter().map(SassImport::from).collect(),

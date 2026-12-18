@@ -1,7 +1,7 @@
 ---
 id: duxit/hover-needs-fallback
 severity: warning
-files: ["**/*.scss", "**/*.css"]
+files: ["**/*.scss", "**/*.css", "**/*.vue"]
 options:
   properties: ["opacity", "visibility", "display"]
 ---

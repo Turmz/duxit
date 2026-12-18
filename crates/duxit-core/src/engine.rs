@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 /// Extensions duxit checks when it walks a folder.
 pub const EXTENSIONS: &[&str] = &[
-    "html", "ts", "js", "mjs", "cjs", "jsx", "tsx", "scss", "css",
+    "html", "ts", "js", "mjs", "cjs", "jsx", "tsx", "vue", "scss", "css",
 ];
 
 /// One problem in one file.
@@ -726,6 +726,27 @@ fn parse_file(
             }
             module = Some(m);
         }
+        "vue" => {
+            let component = duxit_parsers::vue::parse(src);
+            if let Some(error) = component.errors.first() {
+                let span = error.span.unwrap_or_default();
+                errors.push((
+                    span.start,
+                    span.end,
+                    format!(
+                        "Vue syntax error: {}{}",
+                        error.message,
+                        more(component.errors.len())
+                    ),
+                ));
+            }
+            templates.push(Parsed {
+                inline: None,
+                template: component.template,
+            });
+            module = Some(component.script);
+            sheet = component.styles;
+        }
         "html" => templates.push(Parsed {
             inline: None,
             template: template::parse(src),
@@ -830,7 +851,12 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
                         Some(t) => &t.text()[e.start..e.end],
                         None => &file.src[e.start..e.end],
                     };
-                    for c in typescript::module(text).calls {
+                    let calls = if extension(file.rel) == "vue" {
+                        duxit_parsers::vue::expression_calls(text)
+                    } else {
+                        typescript::expression_calls(text)
+                    };
+                    for c in calls {
                         if call.matches(&c) {
                             let (s, t) = (e.start + c.span.start, e.start + c.span.end);
                             out.push(hit(p.pos(s), p.pos(t), message(&c)));

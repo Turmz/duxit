@@ -228,6 +228,24 @@ pub fn module_for_extension(src: &str, ext: &str) -> Module {
     }
 }
 
+/// Object literals and spreads in bindings need expression grammar.
+/// Multi-statement event handlers use the script grammar instead.
+pub fn expression_calls(src: &str) -> Vec<Call> {
+    let alloc = Allocator::default();
+    let Ok(expr) =
+        oxc_parser::Parser::new(&alloc, src, oxc_span::SourceType::ts()).parse_expression()
+    else {
+        return module(src).calls;
+    };
+    let mut finder = Finder {
+        javascript: false,
+        src,
+        out: Module::default(),
+    };
+    finder.visit_expression(&expr);
+    finder.out.calls
+}
+
 struct Finder<'s> {
     javascript: bool,
     src: &'s str,
@@ -292,7 +310,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             });
         }
         self.out.jsx_elements.push(Element {
-            jsx: true,
+            names: crate::template::Names::Exact,
             name: text(it.name.span()),
             span: span_of(it.span),
             attrs,

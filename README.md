@@ -66,6 +66,24 @@ minified files and third-party scripts, add these patterns to the top-level
 }
 ```
 
+## Vue single-file components
+
+Duxit checks `.vue` files in place. It reads HTML templates, JavaScript and
+TypeScript scripts (including `<script setup>`), and CSS and SCSS style blocks.
+Locations and safe fixes refer to the original component.
+
+- Component selectors match both `UiCheckbox` and `ui-checkbox`, and bound props
+  match both `:modelValue` and `:model-value`.
+- Match directives as written, for example `template.element: input[:checked][@change]`
+  or `template.element: section[v-if]`. The long form `v-bind:checked` and shorthand
+  `:checked` are distinct attribute names.
+- Use `ts.call` in interpolations, directive expressions and scripts, and
+  `ts.import` for script imports. Add `**/*.vue` to explicit rule globs.
+- Test a whole component in a `fail vue` or `pass vue` fixture.
+
+Duxit skips expressions in `v-pre` subtrees. External `src` references are not followed. Duxit skips unsupported block
+languages such as Less. It does not evaluate dynamic bindings.
+
 ## A rule
 
 `.duxit/rules/no-native-checkbox.md`:
@@ -74,7 +92,7 @@ minified files and third-party scripts, add these patterns to the top-level
 ---
 id: acme/no-native-checkbox
 severity: error
-files: ["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx"]
+files: ["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/*.vue"]
 message: Use `ui-checkbox`, not a native checkbox.
 ---
 Use `ui-checkbox`, never a native checkbox, so styling and accessibility stay the same
