@@ -12,6 +12,7 @@ fn corpus() -> PathBuf {
 
 fn duxit(cwd: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(args)
         .current_dir(cwd)
         // The corpus sits in duxit's own repository: without this, a branch
@@ -1390,6 +1391,7 @@ fn github_format_annotates_from_the_repository_root() {
     );
     write(&root, "src/a.scss", ".a {\n  padding: 24px;\n}\n");
     let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(["check", "--format", "github"])
         .current_dir(&root)
         .env("GITHUB_WORKSPACE", repo.path())

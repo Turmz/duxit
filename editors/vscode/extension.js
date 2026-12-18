@@ -57,11 +57,21 @@ async function stop(folder) {
   } catch {}
 }
 
-async function restart() {
-  for (const folder of vscode.workspace.workspaceFolders ?? []) {
-    await stop(folder);
-    await start(folder);
-  }
+// VS Code does not wait for async event handlers: run every start and
+// stop one after another, so two quick events cannot start two servers.
+let queue = Promise.resolve();
+function serial(job) {
+  queue = queue.then(job, job);
+  return queue;
+}
+
+function restart() {
+  return serial(async () => {
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      await stop(folder);
+      await start(folder);
+    }
+  });
 }
 
 exports.activate = async (context) => {
@@ -73,23 +83,30 @@ exports.activate = async (context) => {
     vscode.commands.registerCommand("duxit.restart", restart),
     // VS Code also reports a change when it first loads the workspace
     // settings: restart only a folder whose duxit really changed.
-    vscode.workspace.onDidChangeConfiguration(async (e) => {
+    vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("duxit.path")) return;
-      for (const folder of vscode.workspace.workspaceFolders ?? []) {
-        if (clients.get(folder.uri.toString())?.cmd === command(folder)) continue;
-        await stop(folder);
-        await start(folder);
-      }
+      serial(async () => {
+        for (const folder of vscode.workspace.workspaceFolders ?? []) {
+          if (clients.get(folder.uri.toString())?.cmd === command(folder)) continue;
+          await stop(folder);
+          await start(folder);
+        }
+      });
     }),
-    vscode.workspace.onDidChangeWorkspaceFolders(async (e) => {
-      for (const folder of e.removed) await stop(folder);
-      for (const folder of e.added) await start(folder);
-    }),
+    vscode.workspace.onDidChangeWorkspaceFolders((e) =>
+      serial(async () => {
+        for (const folder of e.removed) await stop(folder);
+        for (const folder of e.added) await start(folder);
+      }),
+    ),
   );
-  for (const folder of vscode.workspace.workspaceFolders ?? []) await start(folder);
+  await serial(async () => {
+    for (const folder of vscode.workspace.workspaceFolders ?? []) await start(folder);
+  });
 };
 
 exports.deactivate = async () => {
+  await queue;
   for (const { client } of clients.values()) {
     try {
       await client.stop();

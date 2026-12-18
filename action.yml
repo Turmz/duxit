@@ -14,7 +14,7 @@ inputs:
     description: The npm version of duxit to use when the project does not install it.
     default: latest
   command:
-    description: Run this duxit binary instead (for testing a build).
+    description: "Run this duxit binary instead (for testing a build). Use an absolute path: a relative one is resolved from `working-directory`."
     default: ""
 runs:
   using: composite
@@ -47,5 +47,7 @@ runs:
           duxit=(npx --yes "duxit@$DUXIT_VERSION")
         fi
         echo "Running ${duxit[*]}"
-        # shellcheck disable=SC2086 # args are split on purpose
-        "${duxit[@]}" check --format github $DUXIT_ARGS
+        # Split args on spaces, but pass globs such as `src/**/*.scss` to duxit.
+        set -f
+        read -ra args <<< "$DUXIT_ARGS"
+        "${duxit[@]}" check --format github "${args[@]}"

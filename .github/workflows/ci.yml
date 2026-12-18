@@ -86,17 +86,21 @@ jobs:
           if-no-files-found: error
       # The GitHub Action (action.yml), on a tiny project with one problem,
       # in a subfolder, with duxit "installed" only in the folder above it
-      # (as npm workspaces hoist it). Its annotation points outside the
-      # repository, so GitHub drops it.
+      # (as npm workspaces hoist it).
       - name: Make a project for the action
         run: |
-          demo="$RUNNER_TEMP/action-demo"
+          demo="$GITHUB_WORKSPACE/action-demo"
           mkdir -p "$demo/node_modules/.bin" "$demo/app"
           ln -s "$GITHUB_WORKSPACE/target/release/duxit" "$demo/node_modules/.bin/duxit"
           echo '{"plugins": ["@duxit/angular"]}' > "$demo/app/duxit.json"
           echo '.a { padding: 24px; }' > "$demo/app/a.scss"
       - name: GitHub Action
-        id: action
         uses: ./
         with:
-          working-directory: ${{ runner.temp }}/action-demo/app
+          working-directory: action-demo/app
+      - name: GitHub Action output has the annotation
+        working-directory: action-demo/app
+        run: |
+          out="$(../node_modules/.bin/duxit check --format github)" || true
+          echo "$out"
+          grep -q '^::warning file=action-demo/app/a.scss,line=1,' <<< "$out"

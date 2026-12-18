@@ -29,7 +29,7 @@ jobs:
 | `working-directory` | `.` | The folder with `duxit.json` (or below it). |
 | `args` | | More arguments for `duxit check`, for example `--changed` (see below). |
 | `version` | `latest` | The npm version to run when the project has no `node_modules/.bin/duxit`. |
-| `command` | | A duxit binary to run instead (used by this repository's own CI). |
+| `command` | | A duxit binary to run instead, for testing a build. Give an absolute path: a relative one is resolved from `working-directory`. |
 
 The action runs the project's duxit when there is one: `node_modules/.bin/duxit` in the
 working directory or a folder above it, up to the repository root (npm workspaces hoist it
@@ -45,6 +45,10 @@ with, so it cannot tell what a PR changed:
 - a plain check runs, but prints a note that it cannot list rule and config changes.
 
 Set `fetch-depth: 0` on the checkout step, as in the example above.
+
+In a pull request, duxit compares with the branch the PR targets (`GITHUB_BASE_REF`, for
+example `origin/release`), not with `main`. If that branch was not fetched, `--changed`
+stops with an error.
 
 Annotation paths are relative to the repository (`GITHUB_WORKSPACE`), so they point at the
 right file when `duxit.json` is in a subfolder.

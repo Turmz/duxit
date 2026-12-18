@@ -353,23 +353,35 @@ fn git_text(dir: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// The repository's top folder (resolved) and the commit to compare with:
-/// the merge-base with the upstream branch; without one (a new branch
+/// the merge-base with the pull request's base branch (`GITHUB_BASE_REF`),
+/// else with the upstream branch; without one (a new branch
 /// before its first push), with the default branch; else `HEAD`.
 fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
     let top = git_text(root, &["rev-parse", "--show-toplevel"])
         .ok_or_else(|| Error::new("--changed needs a git repository"))?;
     let top = PathBuf::from(top);
     let top = top.canonicalize().unwrap_or(top);
-    let base = [
-        "@{upstream}",
-        "origin/HEAD",
-        "origin/main",
-        "origin/master",
-        "main",
-        "master",
-    ]
-    .iter()
-    .find_map(|b| git_text(root, &["merge-base", "HEAD", b]));
+    // In a GitHub pull request, compare with the branch it targets, not a
+    // guess: a PR into `release` must not count `main`'s files as changed.
+    let pr_base = std::env::var("GITHUB_BASE_REF")
+        .ok()
+        .filter(|b| !b.is_empty());
+    let base = match &pr_base {
+        Some(b) => git_text(
+            root,
+            &["merge-base", "HEAD", &format!("refs/remotes/origin/{b}")],
+        ),
+        None => [
+            "@{upstream}",
+            "origin/HEAD",
+            "origin/main",
+            "origin/master",
+            "main",
+            "master",
+        ]
+        .iter()
+        .find_map(|b| git_text(root, &["merge-base", "HEAD", b])),
+    };
     let base = match base {
         Some(b) => b,
         // A shallow CI checkout (the actions/checkout default) has no base:
@@ -380,6 +392,11 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
             return Err(Error::new(
                 "this clone is shallow and has no branch to compare with, so duxit cannot tell what changed; check out the full history (actions/checkout: `fetch-depth: 0`)",
             ));
+        }
+        None if let Some(b) = pr_base => {
+            return Err(Error::new(format!(
+                "cannot find the pull request's base branch `origin/{b}` (GITHUB_BASE_REF), so duxit cannot tell what changed; fetch it (actions/checkout: `fetch-depth: 0`)"
+            )));
         }
         // A new repository, or one without a main branch: only uncommitted work.
         None => "HEAD".into(),
