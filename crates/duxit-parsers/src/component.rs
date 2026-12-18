@@ -39,7 +39,7 @@ pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) ->
                     .as_ref()
                     .is_some_and(|t| matches!(t.name.as_str(), "script" | "style")))
         {
-            crate::svelte::collect_template(&block, src, &mut out.template);
+            crate::svelte::collect_template(&block, src, &mut out);
             continue;
         }
         let Some(tag) = tag else { continue };

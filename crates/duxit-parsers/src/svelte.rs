@@ -1,6 +1,6 @@
 //! Svelte markup, including expressions embedded in block headers and props.
 pub use crate::component::Component;
-use crate::template::{Names, Template, opening_tag, span};
+use crate::template::{Names, opening_tag, span};
 use crate::typescript;
 use biome_html_syntax::{HtmlSyntaxKind as K, HtmlSyntaxNode};
 
@@ -8,13 +8,33 @@ pub fn parse(src: &str) -> Component {
     crate::component::parse(src, biome_languages::html::HtmlFileSource::svelte())
 }
 
-pub(crate) fn collect_template(block: &HtmlSyntaxNode, src: &str, out: &mut Template) {
+pub(crate) fn collect_template(block: &HtmlSyntaxNode, src: &str, component: &mut Component) {
+    let out = &mut component.template;
     for node in block.descendants() {
         match node.kind() {
             // Biome separates each/await expressions from their bindings.
             K::HTML_TEXT_EXPRESSION => {
                 let mut s = span(node.text_trimmed_range());
                 let text = &src[s.start..s.end];
+                if node
+                    .parent()
+                    .is_some_and(|p| p.kind() == K::SVELTE_SNIPPET_OPENING_BLOCK)
+                {
+                    // The signature declares a function. Parse it as one so only
+                    // calls in parameter initializers count, including nested calls.
+                    const PREFIX: &str = "function ";
+                    let declaration = format!("{PREFIX}{text} {{}}");
+                    for mut call in typescript::module(&declaration).calls {
+                        if call.span.start >= PREFIX.len()
+                            && call.span.end <= PREFIX.len() + text.len()
+                        {
+                            call.span.start = s.start + (call.span.start - PREFIX.len());
+                            call.span.end = s.start + (call.span.end - PREFIX.len());
+                            component.script.calls.push(call);
+                        }
+                    }
+                    continue;
+                }
                 if let Some(spread) = text.trim_start().strip_prefix("...") {
                     s.start = s.end - spread.len();
                 }
@@ -107,7 +127,7 @@ mod tests {
         let src = r#"<script module lang="ts">export const title: string = label()</script>
 <script>let ready = $state(false)</script>
 <input bind:checked={ready} />
-{#snippet row(x)}<p>{renderName(x)}</p>{/snippet}
+{#snippet row(x = fallback())}<p>{renderName(x)}</p>{/snippet}
 {@render row(title)}"#;
         let c = parse(src);
         assert!(c.errors.is_empty(), "{:?}", c.errors);
@@ -118,15 +138,20 @@ mod tests {
                 .iter()
                 .map(|call| text(call.span))
                 .collect::<Vec<_>>(),
-            ["label()", "$state(false)"]
+            ["label()", "$state(false)", "fallback()"]
         );
         assert!(c.template.elements[0].attr("bind:checked").is_some());
-        assert!(
-            c.template
-                .expressions
-                .iter()
-                .any(|s| text(*s).trim() == "renderName(x)")
-        );
+        let calls: Vec<_> = c
+            .template
+            .expressions
+            .iter()
+            .flat_map(|s| {
+                typescript::expression_calls(text(*s))
+                    .into_iter()
+                    .map(|call| text(call.span.shift(s.start)))
+            })
+            .collect();
+        assert_eq!(calls, ["renderName(x)", "row(title)"]);
     }
 
     #[test]
