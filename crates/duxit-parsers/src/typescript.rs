@@ -277,6 +277,7 @@ impl<'a> Visit<'a> for Finder<'_> {
                 Some(ast::JSXAttributeValue::ExpressionContainer(c)) => c
                     .expression
                     .as_expression()
+                    .map(ast::Expression::get_inner_expression)
                     .and_then(|expr| static_string(expr).map(|v| (v, expr.span()))),
                 _ => None,
             };

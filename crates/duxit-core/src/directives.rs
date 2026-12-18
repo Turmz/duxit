@@ -29,20 +29,32 @@ pub struct Directive {
     pub target_line: usize,
 }
 
-/// Find every `duxit-ignore` comment in `src`. `html`: only `<!-- -->`
-/// comments exist (an `.html` file); otherwise also `//` and `/* */`.
-pub fn parse(src: &str, html: bool) -> Vec<Directive> {
+/// Find directives using the comment syntax of the source file.
+pub fn parse(src: &str, ext: &str) -> Vec<Directive> {
+    let html = ext == "html";
+    let jsx = matches!(ext, "jsx" | "tsx" | "js" | "mjs" | "cjs");
     let index = LineIndex::new(src);
     let found = scan(src, html);
     let mut out = Vec::new();
     for (start, end, body) in &found {
         let (start_line, _) = index.line_col(*start);
         let line_start = src[..*start].rfind('\n').map_or(0, |p| p + 1);
-        let trailing = !src[line_start..*start].trim().is_empty();
+        let before = src[line_start..*start].trim();
+        let wrapped = jsx
+            && before == "{"
+            && src[*start..].starts_with("/*")
+            && src[*end..].trim_start().starts_with('}');
+        let trailing = !before.is_empty() && !wrapped;
         let target_line = if trailing {
             start_line
         } else {
-            next_code_line(src, &index, *end, html)
+            next_code_line(
+                src,
+                &index,
+                if wrapped { line_start } else { *end },
+                html,
+                jsx,
+            )
         };
         let (ids, reason) = match body.split_once(':') {
             Some((ids, reason)) => (ids, Some(reason.trim())),
@@ -68,7 +80,7 @@ pub fn parse(src: &str, html: bool) -> Vec<Directive> {
 /// directive), skipping whitespace and comments, also several comments on
 /// one line. Code right after the directive on its own line counts. Past
 /// the last line when there is no code.
-fn next_code_line(src: &str, index: &LineIndex, from: usize, html: bool) -> usize {
+fn next_code_line(src: &str, index: &LineIndex, from: usize, html: bool, jsx: bool) -> usize {
     let mut pos = from;
     loop {
         let rest = &src[pos..];
@@ -76,6 +88,8 @@ fn next_code_line(src: &str, index: &LineIndex, from: usize, html: bool) -> usiz
         pos += rest.len() - text.len();
         let skip = if text.is_empty() {
             None
+        } else if jsx && let Some(n) = jsx_comment_len(text) {
+            Some(n)
         } else if let Some(body) = text.strip_prefix("<!--") {
             body.find("-->").map(|p| 4 + p + 3)
         } else if let Some(body) = text.strip_prefix("/*").filter(|_| !html) {
@@ -91,6 +105,14 @@ fn next_code_line(src: &str, index: &LineIndex, from: usize, html: bool) -> usiz
         }
     }
     index.line_col(src.len()).0 + 1
+}
+
+/// Skip the entire JSX expression, including braces, for stacked comments.
+fn jsx_comment_len(text: &str) -> Option<usize> {
+    let body = text.strip_prefix('{')?.trim_start().strip_prefix("/*")?;
+    let (_, after) = body.split_once("*/")?;
+    let rest = after.trim_start().strip_prefix('}')?;
+    Some(text.len() - rest.len())
 }
 
 /// `(comment start, comment end, body after the keyword)`.
@@ -139,7 +161,7 @@ mod tests {
     use super::*;
 
     fn parse(src: &str) -> Vec<Directive> {
-        super::parse(src, false)
+        super::parse(src, "ts")
     }
 
     fn summary(src: &str) -> Vec<(Vec<String>, Option<String>, usize)> {
@@ -236,7 +258,7 @@ mod tests {
     fn html_has_only_html_comments() {
         let src = "<!-- duxit-ignore a/b: x -->\n// not a comment\n<input>\n\
                    <p>// duxit-ignore a/b: text</p>\n<p>/* duxit-ignore a/b: text */</p>\n";
-        let found = super::parse(src, true);
+        let found = super::parse(src, "html");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].target_line, 2);
     }

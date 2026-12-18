@@ -38,7 +38,8 @@ Duxit parses `.mjs` as ES modules and `.cjs` as CommonJS. For `.js` it detects
 script or module syntax from the source. It does not read the package.json `type`
 field. A top-level `return` needs the CommonJS parser (`.cjs`).
 
-Duxit also checks calls and imports in JavaScript files that contain JSX.
+Duxit also runs element selectors on JSX in `.js`, `.mjs` and `.cjs` files.
+Place `{/* duxit-ignore demo/native: reason */}` above a JSX tag to suppress a finding.
 
 ## React (JSX and TSX)
 
@@ -47,7 +48,7 @@ tags. Existing `template.element` selectors work in both. If a rule specifies
 `files`, add `**/*.jsx` and `**/*.tsx` to include them. Use `fail jsx` and
 `pass tsx` fences to test rules.
 
-JSX tag and prop names are case-sensitive. For example, `input[type=checkbox]`
+JSX tag and prop names are case-sensitive. Component string values match exactly unless a selector uses the `i` flag. For example, `input[type=checkbox]`
 matches `<input type="checkbox" />` and `<input type={'checkbox'} />` but
 leaves `<Input type="checkbox" />` alone. A dynamic prop such as `type={kind}`
 matches `input[type]` only. Duxit does not evaluate spreads or resolve values

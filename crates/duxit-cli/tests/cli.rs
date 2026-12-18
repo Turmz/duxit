@@ -1563,3 +1563,50 @@ const node = <Input type="checkbox" />;
         ]
     );
 }
+
+#[test]
+fn jsx_defaults_and_wrapped_ignores() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".duxit/rules")).unwrap();
+    std::fs::write(root.join("duxit.json"), "{}").unwrap();
+    for (name, pattern) in [
+        ("native", "template.element: input[type=checkbox]"),
+        ("menu", "builtin: menu-keys"),
+        ("exact", "template.element: Button[type=primary]"),
+        ("fold", "template.element: Button[type=primary i]"),
+    ] {
+        std::fs::write(
+            root.join(format!(".duxit/rules/{name}.md")),
+            format!("---\nid: demo/{name}\nseverity: error\n---\nTest\n```check\n{pattern}\n```\n"),
+        )
+        .unwrap();
+    }
+    for ext in ["js", "mjs", "cjs", "jsx", "tsx"] {
+        let path = format!("App.{ext}");
+        std::fs::write(
+            root.join(&path),
+            r#"const app = <>
+  {/* duxit-ignore demo/native: legacy */}
+  {/* another comment */}
+  <input type="checkbox" />
+  <input type="CHECKBOX" />
+  <ul role="menu" onKeyDown={handle} />
+  <Button type="PRIMARY" />
+</>;"#,
+        )
+        .unwrap();
+        let out = duxit(root, &["check", &path, "--format", "json"]);
+        let report = json(&out);
+        let mut hits = problems(&report);
+        hits.sort();
+        assert_eq!(
+            hits,
+            [
+                ("demo/fold".into(), path.clone(), 7, 3),
+                ("demo/native".into(), path, 5, 3)
+            ]
+        );
+        assert_eq!(report["summary"]["suppressed"], 1);
+    }
+}
