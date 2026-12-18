@@ -437,6 +437,7 @@ fn renames_and_rule_only_changes_are_listed() {
 }
 
 #[test]
+#[cfg(unix)] // Windows needs extra rights to make links.
 fn protection_holds_through_links_and_outside_projects() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -467,6 +468,7 @@ fn protection_holds_through_links_and_outside_projects() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_changed_link_out_of_the_project_does_not_turn_off_the_gate() {
     let dir = demo();
     let root = dir.path();

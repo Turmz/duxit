@@ -456,7 +456,8 @@ pub fn explain_text(project: &Project, id: &str) -> Result<String, Error> {
         }
         if let Some(p) = &r.rule.path {
             let p = p.strip_prefix(&project.root).unwrap_or(p);
-            out.push_str(&format!("Source: {}\n", p.display()));
+            let p = p.to_string_lossy().replace('\\', "/");
+            out.push_str(&format!("Source: {p}\n"));
         }
         return Ok(out);
     }

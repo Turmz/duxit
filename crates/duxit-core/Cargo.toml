@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 duxit-parsers = { path = "../duxit-parsers" }
+dunce = "1.0.5"
 globset = "0.4.22"
 ignore = "0.4.35"
 # No network or file resolving: duxit validates against its own embedded schemas.

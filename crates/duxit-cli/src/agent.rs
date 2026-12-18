@@ -70,7 +70,15 @@ pub fn hook() -> Result<Option<Value>, Error> {
             // is not protected, and a link to it from elsewhere to one that is.
             // Outside a project too: `~/.claude/settings.json` can turn the
             // hooks off.
-            let is = |p: &Path| protected(&p.to_string_lossy().replace('\\', "/"));
+            // Windows and macOS ignore case: `DUXIT.JSON` is `duxit.json`.
+            let is = |p: &Path| {
+                let p = p.to_string_lossy().replace('\\', "/");
+                protected(&if cfg!(any(windows, target_os = "macos")) {
+                    p.to_lowercase()
+                } else {
+                    p
+                })
+            };
             if !is(&given) && !is(&file) {
                 return Ok(None);
             }
@@ -168,7 +176,7 @@ fn canonical(path: &Path) -> PathBuf {
     path.ancestors()
         .find_map(|a| {
             let rest = path.strip_prefix(a).ok()?;
-            let mut out = a.canonicalize().ok()?;
+            let mut out = dunce::canonicalize(a).ok()?;
             // The part that does not exist yet: resolve `..` and `.` by
             // hand, or `new/../duxit.json` would hide a protected file.
             for c in rest.components() {
@@ -308,12 +316,12 @@ pub fn blocked_command(command: &str) -> Option<String> {
 /// pushed yet, staged and unstaged changes, and untracked files. Only files
 /// duxit checks, under `root`.
 pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
-    let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    let root = dunce::canonicalize(root).map_err(|e| Error::new(e.to_string()))?;
     Ok(changed_paths(&root)?
         .into_iter()
         .filter(|p| {
             // A symlink to a file outside the project is not ours to check.
-            p.canonicalize().is_ok_and(|c| c.starts_with(&root))
+            dunce::canonicalize(p).is_ok_and(|c| c.starts_with(&root))
                 && p.is_file()
                 && p.extension()
                     .and_then(|e| e.to_str())
@@ -325,7 +333,7 @@ pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
 /// Protected files (see `protected`) this branch changes or deletes,
 /// relative to `root`. Empty outside git.
 pub fn protected_changes(root: &Path) -> Result<Vec<String>, Error> {
-    let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    let root = dunce::canonicalize(root).map_err(|e| Error::new(e.to_string()))?;
     // Outside git there is no branch, so nothing to list.
     if git_text(&root, &["rev-parse", "--show-toplevel"]).is_none() {
         return Ok(Vec::new());
@@ -360,7 +368,7 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
     let top = git_text(root, &["rev-parse", "--show-toplevel"])
         .ok_or_else(|| Error::new("--changed needs a git repository"))?;
     let top = PathBuf::from(top);
-    let top = top.canonicalize().unwrap_or(top);
+    let top = dunce::canonicalize(&top).unwrap_or(top);
     // In a GitHub pull request, compare with the branch it targets, not a
     // guess: a PR into `release` must not count `main`'s files as changed.
     let pr_base = std::env::var("GITHUB_BASE_REF")
@@ -434,7 +442,7 @@ fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
         names.extend(git(root, args).unwrap_or_default());
         names.push(0);
     }
-    let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    let root = dunce::canonicalize(root).map_err(|e| Error::new(e.to_string()))?;
     let mut out = under(&top, &root, &names);
     out.sort();
     out.dedup();
@@ -458,7 +466,7 @@ fn outgoing(root: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
         ],
     )
     .unwrap_or_default();
-    let root = root.canonicalize().map_err(|e| Error::new(e.to_string()))?;
+    let root = dunce::canonicalize(root).map_err(|e| Error::new(e.to_string()))?;
     let mut out = Vec::new();
     for path in under(&top, &root, &names) {
         let checked = path

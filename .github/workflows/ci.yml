@@ -17,24 +17,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      # The facts do not depend on the OS.
       - name: Oracle self-test
+        if: runner.os != 'Windows'
         run: python3 -I scripts/corpus_facts.py --self-test
       - name: Corpus facts are up to date
+        if: runner.os != 'Windows'
         run: python3 -I scripts/corpus_facts.py --check
       - name: cargo fmt --check
         run: cargo fmt --all --check
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   perf:
     # Timing checks run apart from the main job, in a release build, so a
@@ -48,15 +54,35 @@ jobs:
       - name: One file checks well under 100 ms
         run: cargo test --release -p duxit-cli --locked -- --ignored
 
+  windows-arm64:
+    # No Windows arm64 runner here: check that the release build compiles.
+    name: build (win32-arm64)
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p duxit-cli --target aarch64-pc-windows-msvc
+
   npm:
-    # PLAN.md Phase 5 acceptance: `npm i -D duxit` works on Ubuntu and macOS,
-    # and a JS rule runs with no Node process (Node only starts the binary).
+    # PLAN.md Phase 5 acceptance: `npm i -D duxit` works on Ubuntu, macOS
+    # and Windows, and a JS rule runs with no Node process (Node only starts
+    # the binary).
     name: npm install (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXE: ${{ matrix.os == 'windows-latest' && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -66,7 +92,7 @@ jobs:
           node-version: 22
       - run: cargo build --release --locked -p duxit-cli
       - name: Pack, install and run like a user
-        run: scripts/npm-smoke.sh target/release/duxit
+        run: scripts/npm-smoke.sh "target/release/duxit$EXE"
       # The VS Code extension, in a real VS Code: a diagnostic and its quick fix.
       - name: VS Code extension
         working-directory: editors/vscode
@@ -76,7 +102,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a node test/run.js ../../target/release/duxit
           else
-            node test/run.js ../../target/release/duxit
+            node test/run.js "../../target/release/duxit$EXE"
           fi
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest'
@@ -89,9 +115,15 @@ jobs:
       # (as npm workspaces hoist it).
       - name: Make a project for the action
         run: |
-          demo="$GITHUB_WORKSPACE/action-demo"
+          demo=action-demo
           mkdir -p "$demo/node_modules/.bin" "$demo/app"
-          ln -s "$GITHUB_WORKSPACE/target/release/duxit" "$demo/node_modules/.bin/duxit"
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Like npm on Windows: `.bin/duxit` is a shell script.
+            printf '#!/bin/sh\nexec "%s" "$@"\n' "$PWD/target/release/duxit.exe" > "$demo/node_modules/.bin/duxit"
+            chmod +x "$demo/node_modules/.bin/duxit"
+          else
+            ln -s "$PWD/target/release/duxit" "$demo/node_modules/.bin/duxit"
+          fi
           echo '{"plugins": ["@duxit/angular"]}' > "$demo/app/duxit.json"
           echo '.a { padding: 24px; }' > "$demo/app/a.scss"
       - name: GitHub Action

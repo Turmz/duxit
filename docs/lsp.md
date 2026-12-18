@@ -97,5 +97,5 @@ language-servers = ["vscode-css-language-server", "duxit"]
   file takes well under 100 ms in a release build; the time per keystroke in a real editor is
   not measured yet.
 - No "ignore this problem" quick fix yet, and no "fix all" action.
-- Unix paths only. The VS Code extension does not start on Windows; Windows paths come with
-  Windows binaries.
+- On Windows the extension runs `node_modules/@duxit/cli-win32-<arch>/duxit.exe` (see
+  `docs/windows.md`).

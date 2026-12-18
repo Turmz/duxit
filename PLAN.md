@@ -266,7 +266,7 @@ Goal: prove Rust can parse real code correctly and fast.
 
 ### Later (not v0)
 LSP server (started: `duxit lsp` and a VS Code extension, see `docs/lsp.md`) · MCP server (started: `duxit mcp`, see `docs/mcp.md`) · GitHub Action with PR annotations (started: `action.yml`, see `docs/github-action.md`) · `openPurpose` setting in
-`duxit.json` · Windows binaries · React/JSX support · optional ESLint bridge · duxit.dev docs
+`duxit.json` · Windows binaries (started: win32-x64 and win32-arm64, see `docs/windows.md`) · React/JSX support · optional ESLint bridge · duxit.dev docs
 site.
 
 ---
