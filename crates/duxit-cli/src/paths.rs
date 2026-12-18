@@ -67,6 +67,51 @@ fn link(abs: &Path, text: &str) -> String {
     format!("\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\")
 }
 
+/// GitHub Actions annotations, one per problem, then the summary. File
+/// paths are from the repository (`GITHUB_WORKSPACE`), so they also work
+/// when duxit runs in a subfolder of it.
+pub fn github(outcome: &duxit_core::engine::Outcome, root: &Path, cwd: &Path) -> String {
+    let base =
+        std::env::var_os("GITHUB_WORKSPACE").map_or_else(|| cwd.to_path_buf(), PathBuf::from);
+    let base = base.canonicalize().unwrap_or(base);
+    let mut out = String::new();
+    for p in &outcome.problems {
+        let file = relative(&base, &root.join(&p.path))
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        out.push_str(&format!(
+            "::{} file={},line={},col={},endLine={},endColumn={},title={}::{}\n",
+            if p.severity == "error" {
+                "error"
+            } else {
+                "warning"
+            },
+            escape_property(&file),
+            p.line,
+            p.column,
+            p.end_line,
+            p.end_column,
+            escape_property(&p.rule),
+            escape_data(&p.message),
+        ));
+    }
+    out.push_str(&duxit_core::report::summary_line(outcome));
+    out
+}
+
+/// Workflow command escaping (as in `@actions/core`).
+fn escape_data(s: &str) -> String {
+    s.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+fn escape_property(s: &str) -> String {
+    escape_data(s).replace(':', "%3A").replace(',', "%2C")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +131,12 @@ mod tests {
         // A `\` inside a Unix file name is not a separator.
         let show = shower(Path::new("/p"), Path::new("/p"));
         assert_eq!(show("x/a\\b.scss"), "x/a\\b.scss");
+    }
+
+    #[test]
+    fn github_escaping() {
+        assert_eq!(escape_data("50% a\nb"), "50%25 a%0Ab");
+        assert_eq!(escape_property("a:b,c"), "a%3Ab%2Cc");
     }
 
     #[test]

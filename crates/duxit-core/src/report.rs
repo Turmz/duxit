@@ -166,7 +166,8 @@ pub fn text_with(
     out
 }
 
-fn summary_line(o: &Outcome) -> String {
+/// The last line of the text report: counts, mode and phase.
+pub fn summary_line(o: &Outcome) -> String {
     let files = plural(o.files, "file");
     let mut s = if o.problems.is_empty() {
         format!("No problems in {files}")

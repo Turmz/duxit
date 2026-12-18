@@ -1,0 +1,39 @@
+name: duxit
+description: Check TypeScript, Angular templates and SCSS with duxit, and show problems as notes on the pull request.
+branding:
+  icon: check-square
+  color: green
+inputs:
+  working-directory:
+    description: The folder with duxit.json (or below it).
+    default: "."
+  args:
+    description: Extra arguments for `duxit check`, for example `--changed` or `src/`.
+    default: ""
+  version:
+    description: The npm version of duxit to use when the project does not install it.
+    default: latest
+  command:
+    description: Run this duxit binary instead (for testing a build).
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: duxit check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        DUXIT_COMMAND: ${{ inputs.command }}
+        DUXIT_VERSION: ${{ inputs.version }}
+        DUXIT_ARGS: ${{ inputs.args }}
+      run: |
+        # The project's own duxit (npm i -D duxit) first, so CI and editors agree.
+        if [ -n "$DUXIT_COMMAND" ]; then
+          duxit=("$DUXIT_COMMAND")
+        elif [ -x node_modules/.bin/duxit ]; then
+          duxit=(node_modules/.bin/duxit)
+        else
+          duxit=(npx --yes "duxit@$DUXIT_VERSION")
+        fi
+        # shellcheck disable=SC2086 # args are split on purpose
+        "${duxit[@]}" check --format github $DUXIT_ARGS

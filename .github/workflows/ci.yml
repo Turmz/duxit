@@ -84,3 +84,15 @@ jobs:
           name: duxit-vscode
           path: editors/vscode/duxit.vsix
           if-no-files-found: error
+      # The GitHub Action (action.yml), on a tiny project with one problem.
+      # Its annotation points outside the repository, so GitHub drops it.
+      - name: Make a project for the action
+        run: |
+          mkdir -p "$RUNNER_TEMP/action-demo"
+          echo '{"plugins": ["@duxit/angular"]}' > "$RUNNER_TEMP/action-demo/duxit.json"
+          echo '.a { padding: 24px; }' > "$RUNNER_TEMP/action-demo/a.scss"
+      - name: GitHub Action
+        uses: ./
+        with:
+          working-directory: ${{ runner.temp }}/action-demo
+          command: ${{ github.workspace }}/target/release/duxit

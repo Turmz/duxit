@@ -109,6 +109,8 @@ enum Agent {
 enum Format {
     Text,
     Json,
+    /// GitHub Actions annotations: problems show on the PR's changed lines.
+    Github,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -256,6 +258,12 @@ fn check(
             }
         }
         Format::Json => print!("{}", report::json(&outcome, &rules, cap)),
+        Format::Github => {
+            print!("{}", paths::github(&outcome, &project.root, cwd));
+            if !list.is_empty() {
+                println!("::warning title=duxit::Rules, config or agent hooks changed: {list}");
+            }
+        }
     }
     Ok(if outcome.blocking() > 0 { 1 } else { 0 })
 }
@@ -335,7 +343,8 @@ fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
             });
             println!("{}", serde_json::to_string_pretty(&v).expect("serializes"));
         }
-        Format::Text => {
+        // Rule tests have no file positions to annotate.
+        Format::Text | Format::Github => {
             for r in &results {
                 if r.ok() {
                     println!(
