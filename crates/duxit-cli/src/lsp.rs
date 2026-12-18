@@ -378,17 +378,23 @@ mod tests {
 
     #[test]
     fn fix_all_skips_conflicts_but_keeps_adjacent_edits() {
-        let fix = |start, end| Fix {
+        let fix = |start, end, text: &str| Fix {
             range: json!({"start":{"line":0,"character":start},"end":{"line":0,"character":end}}),
             diagnostic: Value::Null,
-            text: format!("{start}-{end}"),
+            text: text.to_owned(),
             version: json!(1),
         };
-        let fixes = [fix(0, 3), fix(2, 5), fix(3, 5), fix(3, 6), fix(3, 6)];
+        let fixes = [
+            fix(0, 3, "adjacent"),
+            fix(2, 5, "overlapping"),
+            fix(3, 5, "shorter"),
+            fix(3, 6, "first"),
+            fix(3, 6, "second"),
+        ];
         let edits = compatible_fixes(&fixes);
         assert_eq!(
             edits.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(),
-            ["3-6", "0-3"]
+            ["first", "adjacent"]
         );
     }
 
