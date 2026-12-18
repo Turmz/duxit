@@ -19,6 +19,9 @@ pub struct Config {
     /// Globs of files no rule checks (like ESLint `ignores`).
     #[serde(default)]
     pub ignore: Vec<String>,
+    /// Traverse node_modules during discovery, subject to normal ignore rules.
+    #[serde(default, rename = "includeNodeModules")]
+    pub include_node_modules: bool,
     #[serde(default)]
     pub scss: ScssSettings,
     #[serde(default)]

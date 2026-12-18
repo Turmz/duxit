@@ -27,6 +27,11 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },
+    "includeNodeModules": {
+      "description": "Scan node_modules during folder checks. Normal ignore rules still apply.",
+      "type": "boolean",
+      "default": false
+    },
     "scss": {
       "description": "How SCSS imports resolve.",
       "type": "object",

@@ -21,7 +21,8 @@ Duxit now checks `.js`, `.mjs` and `.cjs` files, including calls inside JSX
 expressions. Existing projects using `@duxit/angular` can see new findings
 from `no-join-comma` and configured restricted imports.
 
-Folder scans skip `node_modules` even without a `.gitignore`. Explicit file paths still work.
+Folder scans skip `node_modules` even without a `.gitignore`. Pass a file or directory directly, or set
+`"includeNodeModules": true` in `duxit.json` to restore normal ignore rules.
 
 **Before upgrading**, review committed JavaScript bundles. To avoid checking
 minified or third-party code, add the relevant paths to `ignore` in `duxit.json`.
