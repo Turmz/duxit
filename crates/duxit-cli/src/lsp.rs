@@ -378,13 +378,14 @@ mod tests {
 
     #[test]
     fn uris_and_paths_round_trip() {
-        let p = Path::new("/home/a b/ø.ts");
-        let uri = path_to_uri(p);
+        use crate::paths::{file_url, url_path};
+        let p = "/home/a b/ø.ts";
+        let uri = file_url(p, false);
         assert_eq!(uri, "file:///home/a%20b/%C3%B8.ts");
-        assert_eq!(uri_to_path(&uri).unwrap(), p);
+        assert_eq!(url_path(&uri, false).unwrap(), p);
         assert_eq!(
-            uri_to_path("file://localhost/x/a.ts").unwrap(),
-            Path::new("/x/a.ts")
+            url_path("file://localhost/x/a.ts", false).unwrap(),
+            "/x/a.ts"
         );
         assert_eq!(uri_to_path("untitled:Untitled-1"), None);
     }

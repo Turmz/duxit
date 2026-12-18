@@ -197,8 +197,10 @@ mod tests {
             Path::new("../../libs/ui/b.scss")
         );
         // A `\` inside a Unix file name is not a separator.
-        let show = shower(Path::new("/p"), Path::new("/p"));
-        assert_eq!(show("x/a\\b.scss"), "x/a\\b.scss");
+        if cfg!(unix) {
+            let show = shower(Path::new("/p"), Path::new("/p"));
+            assert_eq!(show("x/a\\b.scss"), "x/a\\b.scss");
+        }
     }
 
     #[test]
@@ -218,6 +220,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // Windows forms: lsp::tests::windows_uris_and_paths.
     fn hyperlinks_are_osc_8() {
         assert_eq!(
             link(Path::new("/p/a b.ts"), "a b.ts"),
