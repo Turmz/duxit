@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+`duxit mcp --allow-proposals` lets agents submit tested Markdown rules for
+human review. The default server stays read-only. Fixture file paths now
+reject colons on every platform to exclude Windows drive paths and streams.
+
 Editors can request `source.fixAll.duxit` to apply all compatible safe fixes
 in the current file, including unsaved edits. See [editor setup](docs/lsp.md).
 

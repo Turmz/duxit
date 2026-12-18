@@ -213,13 +213,14 @@ impl Rule {
                     let path = lang.unwrap_or_default();
                     let safe = !path.is_empty()
                         && !path.starts_with('/')
-                        && !path.contains('\\')
+                        // Exclude Windows drive prefixes and alternate streams on every host.
+                        && !path.contains(['\\', ':'])
                         && path
                             .split('/')
                             .all(|c| !c.is_empty() && c != "." && c != "..");
                     if !safe {
                         return Err(err(format!(
-                            "line {line}: a ```file block needs a relative path without `..` (```file src/x.xlf)"
+                            "line {line}: a ```file block needs a relative path without `..` or `:` (```file src/x.xlf)"
                         )));
                     }
                     files.retain(|(p, _)| p != &path);
@@ -457,6 +458,14 @@ mod tests {
             ),
             (
                 &RULE.replace("```fail\n", "```file ../x\n"),
+                "relative path",
+            ),
+            (
+                &RULE.replace("```fail\n", "```file C:/outside.ts\n"),
+                "relative path",
+            ),
+            (
+                &RULE.replace("```fail\n", "```file src/demo.ts:stream\n"),
                 "relative path",
             ),
             (&RULE.replace("input[type=checkbox]", "input["), "line 8"),
