@@ -38,6 +38,21 @@ Duxit parses `.mjs` as ES modules and `.cjs` as CommonJS. For `.js` it detects
 script or module syntax from the source. It does not read the package.json `type`
 field. A top-level `return` needs the CommonJS parser (`.cjs`).
 
+Duxit also checks calls and imports in JavaScript files that contain JSX.
+Discovery of separate `.jsx` and `.tsx` files is still planned.
+
+### Upgrading an existing project
+
+Committed bundles can slow checks and trigger new errors in strict mode. To skip
+minified files and third-party scripts, add these patterns to the top-level
+`ignore` list in `duxit.json`. Adjust `vendor/**` to match your project.
+
+```json
+{
+  "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "vendor/**"]
+}
+```
+
 ## A rule
 
 `.duxit/rules/no-native-checkbox.md`:

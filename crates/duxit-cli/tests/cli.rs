@@ -1479,3 +1479,38 @@ fn javascript_modules_scripts_and_commonjs() {
         stdout(&out)
     );
 }
+
+#[test]
+fn javascript_checks_jsx_and_respects_bundle_ignores() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("duxit.json"),
+        r#"{
+        "plugins": ["@duxit/angular"],
+        "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "vendor/**"]
+    }"#,
+    )
+    .unwrap();
+    std::fs::create_dir(root.join("vendor")).unwrap();
+    for file in [
+        "chart.min.js",
+        "chart.min.mjs",
+        "chart.min.cjs",
+        "vendor/chart.js",
+    ] {
+        std::fs::write(root.join(file), "names.join(', ');").unwrap();
+    }
+    std::fs::write(
+        root.join("App.js"),
+        r#"export default () => <div>{names.join(", ")}</div>;"#,
+    )
+    .unwrap();
+    let out = duxit(root, &["check", "--format", "json"]);
+    let report = json(&out);
+    assert_eq!(report["summary"]["files"], 1);
+    assert_eq!(
+        problems(&report),
+        [("duxit/no-join-comma".into(), "App.js".into(), 1, 28)]
+    );
+}

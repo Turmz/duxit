@@ -195,9 +195,9 @@ pub fn module(src: &str) -> Module {
 pub fn module_for_extension(src: &str, ext: &str) -> Module {
     use oxc_span::SourceType;
     let kind = match ext {
-        "js" => SourceType::unambiguous(),
-        "mjs" => SourceType::mjs(),
-        "cjs" => SourceType::cjs(),
+        "js" => SourceType::unambiguous().with_jsx(true),
+        "mjs" => SourceType::mjs().with_jsx(true),
+        "cjs" => SourceType::cjs().with_jsx(true),
         _ => SourceType::ts(),
     };
     let alloc = Allocator::default();
@@ -359,10 +359,11 @@ mod tests {
     #[test]
     fn javascript_imports_and_spans() {
         let cases = [
+            ("js", "import mod from 'pkg';"),
             ("js", "const mod = import('pkg');"),
             ("js", "const mod = require('pkg');"),
             ("mjs", "import mod from 'pkg';"),
-            ("cjs", "module.exports = require('pkg');"),
+            ("cjs", "if (!ok) return; module.exports = require('pkg');"),
         ];
         for (ext, src) in cases {
             let m = module_for_extension(src, ext);

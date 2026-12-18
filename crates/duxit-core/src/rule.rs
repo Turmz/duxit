@@ -232,7 +232,8 @@ impl Rule {
                     let lang = lang.unwrap_or_else(|| "html".into());
                     if !crate::engine::EXTENSIONS.contains(&lang.as_str()) {
                         return Err(err(format!(
-                            "line {line}: fixture language `{lang}` is not supported (html, ts, js, mjs, cjs, scss, css)"
+                            "line {line}: fixture language `{lang}` is not supported ({})",
+                            crate::engine::EXTENSIONS.join(", ")
                         )));
                     }
                     fixtures.push(Fixture {
