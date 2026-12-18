@@ -12,17 +12,21 @@ pub fn shower(root: &Path, cwd: &Path) -> impl Fn(&str) -> String {
     let links = hyperlinks();
     move |rel: &str| {
         let abs = root.join(rel);
-        // Join real separators with `/`; a `\` in a Unix file name stays.
-        let shown = relative(&cwd, &abs)
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
+        let shown = display_path(&cwd, &abs);
         match links {
             true => link(&abs, &shown),
             false => shown,
         }
     }
+}
+
+// Join real separators with `/`; a backslash in a Unix file name stays.
+pub fn display_path(cwd: &Path, abs: &Path) -> String {
+    relative(cwd, abs)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// `to` as seen from folder `from` (both absolute), with `..` where needed.
@@ -82,6 +86,20 @@ pub fn file_url(path: &str, windows: bool) -> String {
         }
     }
     url
+}
+
+/// A rule's link as a URI: web links as they are, built-in rules on
+/// GitHub, the project's rule files as `file:`.
+pub fn rule_url(root: &Path, link: &str) -> Option<String> {
+    if link.starts_with("http://") || link.starts_with("https://") {
+        return Some(link.to_string());
+    }
+    if let Some(url) = duxit_core::plugins::url(link) {
+        return Some(url);
+    }
+    let path = root.join(link);
+    path.is_file()
+        .then(|| file_url(&path.to_string_lossy(), cfg!(windows)))
 }
 
 /// The path of a `file://` URL, or `None` for another scheme.

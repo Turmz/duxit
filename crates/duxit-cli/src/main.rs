@@ -8,6 +8,7 @@ mod agent;
 mod lsp;
 mod mcp;
 mod paths;
+mod terminal;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use duxit_core::baseline::{BASELINE_FILE, Baseline};
@@ -37,8 +38,9 @@ enum Command {
     Check {
         /// Files or folders to check (relative to the current folder).
         paths: Vec<PathBuf>,
-        #[arg(long, value_enum, default_value_t = Format::Text)]
-        format: Format,
+        /// Interactive terminals use pretty output. Pipes use text.
+        #[arg(long, value_enum)]
+        format: Option<Format>,
         /// Where the run happens. `edit` only advises; `done`, `push` and
         /// `ci` block in strict mode.
         #[arg(long, value_enum, default_value_t = PhaseArg::Ci)]
@@ -107,7 +109,10 @@ enum Agent {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Format {
+    /// Compact diagnostics with rule explanations.
     Text,
+    /// Group findings by file, with links and color on supported terminals.
+    Pretty,
     Json,
     /// GitHub Actions annotations: problems show on the PR's changed lines.
     Github,
@@ -146,7 +151,15 @@ fn main() -> ExitCode {
             cap,
             fix,
             changed,
-        } => check(&cwd, &paths, format, phase.into(), cap, fix, changed),
+        } => check(
+            &cwd,
+            &paths,
+            format.unwrap_or_else(terminal::default_format),
+            phase.into(),
+            cap,
+            fix,
+            changed,
+        ),
         Command::Baseline => baseline(&cwd),
         Command::Init { agent } => init(&cwd, agent),
         // A hook error must not block the agent: exit 1 is a non-blocking
@@ -244,6 +257,13 @@ fn check(
     }
     let list = outcome.protected_changes.join(", ");
     match format {
+        Format::Pretty => {
+            let ui = terminal::Terminal::new(&project.root, cwd);
+            print!("{}", ui.report(&outcome, &rules, cap));
+            if !list.is_empty() && std::env::var_os("GITHUB_ACTIONS").is_some() {
+                print!("{}", paths::github_warning(&outcome.protected_changes));
+            }
+        }
         Format::Text => {
             let show = paths::shower(&project.root, cwd);
             print!("{}", report::text_with(&outcome, &rules, cap, &show));
@@ -348,7 +368,7 @@ fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
             println!("{}", serde_json::to_string_pretty(&v).expect("serializes"));
         }
         // Rule tests have no file positions to annotate.
-        Format::Text | Format::Github => {
+        Format::Text | Format::Pretty | Format::Github => {
             for r in &results {
                 if r.ok() {
                     println!(

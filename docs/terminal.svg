@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="926" height="374" role="img" aria-labelledby="title">
+<title id="title">Duxit strict check with one error, two warnings and two safe fixes</title>
+<rect width="100%" height="100%" rx="12" fill="#141820"/>
+<g font-family="DejaVu Sans Mono,monospace" font-size="15.7" xml:space="preserve">
+<rect x="28" y="26" width="66.15" height="21" fill="#70d6f1"/>
+<text x="28" y="42" fill="#141820" font-weight="bold"> DUXIT </text>
+<text x="113.05" y="42" fill="#e1e6f0" font-weight="bold">Check</text>
+<text x="179.2" y="42" fill="#99a5bc">strict · ci</text>
+<text x="28" y="88" fill="#70d6f1">src/calendar/</text>
+<text x="150.85" y="88" fill="#70d6f1" font-weight="bold" text-decoration="underline">Calendar.ts</text>
+<text x="46.9" y="111" fill="#70d6f1" text-decoration="underline">24:17</text>
+<rect x="113.05" y="95" width="66.15" height="21" fill="#ff777d"/>
+<text x="113.05" y="111" fill="#141820" font-weight="bold"> ERROR </text>
+<text x="198.1" y="111" fill="#d2a4ff" font-weight="bold">duxit/no-join-comma</text>
+<text x="28" y="134" fill="#e1e6f0">         `.join(", ")` builds a list for people; use Intl.ListFormat</text>
+<text x="28" y="180" fill="#70d6f1">src/calendar/</text>
+<text x="150.85" y="180" fill="#70d6f1" font-weight="bold" text-decoration="underline">EventCard.scss</text>
+<text x="46.9" y="203" fill="#70d6f1" text-decoration="underline">17:12</text>
+<rect x="113.05" y="187" width="66.15" height="21" fill="#ffcc65"/>
+<text x="113.05" y="203" fill="#141820" font-weight="bold"> WARN  </text>
+<text x="198.1" y="203" fill="#d2a4ff" font-weight="bold">duxit/no-px</text>
+<text x="302.05" y="203" fill="#e1e6f0">  `8px` uses px; use `0.5rem`</text>
+<text x="576.1" y="203" fill="#67dca0">  · fixable</text>
+<text x="46.9" y="226" fill="#70d6f1" text-decoration="underline">18:11</text>
+<rect x="113.05" y="210" width="66.15" height="21" fill="#ffcc65"/>
+<text x="113.05" y="226" fill="#141820" font-weight="bold"> WARN  </text>
+<text x="198.1" y="226" fill="#d2a4ff" font-weight="bold">duxit/no-px</text>
+<text x="302.05" y="226" fill="#e1e6f0">  `16px` uses px; use `1rem`</text>
+<text x="566.65" y="226" fill="#67dca0">  · fixable</text>
+<text x="28" y="272" fill="#99a5bc">────────────────────────────────────────────────────────────────────────────</text>
+<rect x="28" y="279" width="85.05" height="21" fill="#ff777d"/>
+<text x="28" y="295" fill="#141820" font-weight="bold"> BLOCKED </text>
+<text x="131.95" y="295" fill="#ff777d" font-weight="bold">1 error</text>
+<text x="198.1" y="295" fill="#e1e6f0">  ·  </text>
+<text x="245.35" y="295" fill="#ffcc65" font-weight="bold">2 warnings</text>
+<text x="339.85" y="295" fill="#e1e6f0">  ·  1 blocking  ·  2 files checked</text>
+<text x="28" y="318" fill="#67dca0" font-weight="bold">duxit check --fix</text>
+<text x="188.65" y="318" fill="#e1e6f0">  2 safe fixes available</text>
+<text x="28" y="341" fill="#99a5bc">Explain a rule</text>
+<text x="179.2" y="341" fill="#e1e6f0" font-weight="bold">duxit explain duxit/no-join-comma</text>
+</g>
+</svg>

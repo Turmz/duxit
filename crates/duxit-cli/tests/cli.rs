@@ -1829,3 +1829,50 @@ ts.call: fetchData()
         src.replace("8px", "0.5rem")
     );
 }
+
+#[test]
+fn pretty_report_groups_files_and_keeps_full_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("duxit.json"),r#"{"mode":"strict","plugins":["@duxit/angular"],"rules":{"duxit/no-join-comma":{"severity":"warning"}}}"#).unwrap();
+    std::fs::write(
+        root.join("booking.scss"),
+        ".a { padding: 8px; }\n.b { margin: 4px; }",
+    )
+    .unwrap();
+    std::fs::write(root.join("list.ts"), "names.join(', ');").unwrap();
+    let out = duxit(root, &["check", "--format", "pretty", "--cap", "2"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report = stdout(&out);
+    assert!(!report.contains('\x1b'));
+    assert_eq!(report.matches("booking.scss").count(), 1);
+    for expected in [
+        "1:15",
+        "2:14",
+        "ERROR",
+        "duxit/no-px",
+        "Showing 2 of 3",
+        "Most frequent rules",
+        "duxit/no-join-comma",
+        "BLOCKED",
+        "2 errors",
+        "1 warning",
+        "2 files checked",
+        "2 safe fixes",
+    ] {
+        assert!(report.contains(expected), "{expected} missing in {report}");
+    }
+    let out = duxit(
+        root,
+        &[
+            "check", "--format", "pretty", "--cap", "0", "--phase", "edit",
+        ],
+    );
+    let report = stdout(&out);
+    assert!(out.status.success());
+    assert!(
+        report.contains("non-blocking") && report.contains("WARN ") && report.contains("list.ts"),
+        "{report}"
+    );
+    assert!(!report.contains("Showing"));
+}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Interactive `duxit check` reports group findings by file with severity labels,
+source and rule links, safe fix counts and a breakdown of frequent rules.
+Use `--format text` to keep the previous layout.
+
 Svelte components now participate in element, call, import and stylesheet checks,
 including expressions in conditional, loop and await blocks.
 
