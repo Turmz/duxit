@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.2.0
 
 Interactive `duxit check` reports group findings by file with severity labels,
 source and rule links, safe fix counts and a breakdown of frequent rules.
@@ -20,6 +20,9 @@ call and import rules. Add the new extensions to any explicit rule file globs.
 Duxit now checks `.js`, `.mjs` and `.cjs` files, including calls inside JSX
 expressions. Existing projects using `@duxit/angular` can see new findings
 from `no-join-comma` and configured restricted imports.
+
+Folder scans skip `node_modules` even without a `.gitignore`. Pass a file or directory directly, or set
+`"includeNodeModules": true` in `duxit.json` to restore normal ignore rules.
 
 **Before upgrading**, review committed JavaScript bundles. To avoid checking
 minified or third-party code, add the relevant paths to `ignore` in `duxit.json`.

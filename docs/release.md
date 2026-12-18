@@ -54,13 +54,13 @@ release still runs, with the repository secret and no approval step.
 ## 5. Make a release
 
 1. The version is in `Cargo.toml` (`[workspace.package] version`) and every
-   `npm/*/package.json`. `node npm/check.js` tells you if they differ. v0.1.0 is already set.
-2. GitHub → **Releases → Draft a new release → Choose a tag**, type `v0.1.0`, **Create new
+   `npm/*/package.json`. `node npm/check.js` tells you if they differ. Run `node npm/check.js v0.2.0` to verify the proposed tag before publishing.
+2. GitHub → **Releases → Draft a new release → Choose a tag**, type the matching version, for example `v0.2.0`, **Create new
    tag on publish**, target `master`, then **Publish release**. This creates the tag, so
    only you can do it.
 3. **Actions → Release** runs: it checks the version, builds the 6 binaries and tests
    linux-x64, darwin-arm64 and win32-x64 in a local test registry. With the environment from
-   step 4, it waits for your approval, then publishes `@duxit/cli-*` and `duxit`.
+   step 4, it waits for your approval, then publishes `@duxit/cli-*` and `@duxit/cli`.
 4. A version that is already on npm is skipped, so a failed release can run again ("Re-run
    failed jobs").
 

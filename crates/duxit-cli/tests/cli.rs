@@ -1977,3 +1977,42 @@ fn interactive_report_respects_editor_and_agent_context() {
         assert!(!report.contains('\x1b'));
     }
 }
+
+#[test]
+fn discovery_skips_dependencies_without_a_gitignore() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("duxit.json"), r#"{"plugins":["@duxit/angular"]}"#).unwrap();
+    let dep = "packages/web/node_modules/lib/index.js";
+    for file in ["app.js", "node_modules/@duxit/cli/bin/duxit.js", dep] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "names.join(', ');").unwrap();
+    }
+    for (arg, expected) in [
+        (".", "app.js"),
+        ("packages/web/node_modules", dep),
+        (dep, dep),
+    ] {
+        let report = json(&duxit(root, &["check", arg, "--format", "json"]));
+        assert_eq!(report["summary"]["files"], 1);
+        assert_eq!(problems(&report)[0].1, expected);
+    }
+
+    std::fs::write(
+        root.join("duxit.json"),
+        r#"{"plugins":["@duxit/angular"],"includeNodeModules":true}"#,
+    )
+    .unwrap();
+    let report = json(&duxit(root, &["check", "--format", "json"]));
+    assert_eq!(report["summary"]["files"], 3);
+
+    std::fs::write(
+        root.join(".gitignore"),
+        "**/node_modules/*\n!packages/web/node_modules/lib/\n",
+    )
+    .unwrap();
+    let report = json(&duxit(root, &["check", ".", "--format", "json"]));
+    assert_eq!(report["summary"]["files"], 2);
+    assert!(problems(&report).iter().any(|p| p.1 == dep));
+}

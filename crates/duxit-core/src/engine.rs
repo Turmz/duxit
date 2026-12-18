@@ -403,13 +403,14 @@ impl Project {
     }
 
     /// The files to check. With no `args`, every checkable file under the
-    /// root (respecting `.gitignore`, skipping hidden folders). Each arg is a
+    /// root (respecting `.gitignore`, skipping hidden folders and, by default,
+    /// node_modules). Each arg is a
     /// file or folder, relative to `cwd`. Files matching `duxit.json`
     /// `ignore` are left out.
     pub fn files(&self, args: &[PathBuf], cwd: &Path) -> Result<Vec<PathBuf>> {
         let mut out = Vec::new();
         if args.is_empty() {
-            walk(&self.root, &mut out)?;
+            walk(&self.root, &mut out, self.config.include_node_modules)?;
         }
         for arg in args {
             let path = cwd.join(arg);
@@ -423,7 +424,7 @@ impl Project {
                 )));
             }
             if path.is_dir() {
-                walk(&path, &mut out)?;
+                walk(&path, &mut out, self.config.include_node_modules)?;
             } else {
                 out.push(path);
             }
@@ -630,8 +631,15 @@ fn json_type(v: &serde_json::Value) -> &'static str {
 
 /// Collect checkable files under `dir`. A folder that cannot be read is an
 /// error: skipping it would report "No problems" for files never checked.
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-    let walker = ignore::WalkBuilder::new(dir).require_git(false).build();
+fn walk(dir: &Path, out: &mut Vec<PathBuf>, include_node_modules: bool) -> Result<()> {
+    // A fresh npm project need not have a .gitignore. Skip dependencies
+    // during discovery but allow an explicitly requested directory.
+    let walker = ignore::WalkBuilder::new(dir)
+        .require_git(false)
+        .filter_entry(move |entry| {
+            include_node_modules || entry.depth() == 0 || entry.file_name() != "node_modules"
+        })
+        .build();
     for entry in walker {
         let entry = entry.map_err(|e| Error::new(format!("cannot read {}: {e}", dir.display())))?;
         let path = entry.path();
