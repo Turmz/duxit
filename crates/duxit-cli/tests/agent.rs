@@ -100,6 +100,7 @@ fn init_adds_the_hooks_once_and_keeps_other_settings() {
     write(root, ".claude/settings.json", "{\"model\": \"x\"}");
     let out = duxit(root, &["init", "--agent", "claude"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(!root.join(".mcp.json").exists());
     let before = std::fs::read_to_string(root.join(".claude/settings.json")).unwrap();
     let v: Value = serde_json::from_str(&before).unwrap();
     assert_eq!(v["model"], "x");
@@ -662,5 +663,100 @@ fn javascript_edit_gets_advice() {
             .as_str()
             .unwrap()
             .contains("duxit/no-join-comma")
+    );
+}
+
+#[test]
+fn init_mcp_creates_a_read_only_server_without_hooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let out = duxit(root, &["init", "--mcp"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(root.join("duxit.json").is_file());
+    assert!(root.join(".duxit/rules").is_dir());
+    assert!(!root.join(".claude").exists());
+    let path = root.join(".mcp.json");
+    let before = std::fs::read(&path).unwrap();
+    let settings: Value = serde_json::from_slice(&before).unwrap();
+    assert_eq!(
+        settings,
+        json!({"mcpServers":{"duxit":{"command":"duxit","args":["mcp"]}}})
+    );
+    assert!(duxit(root, &["init", "--mcp"]).status.success());
+    assert_eq!(std::fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn init_mcp_merges_at_project_root_with_hooks_and_hoisted_bin() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "node_modules/.bin/duxit", "");
+    let root = dir.path().join("packages/web");
+    write(&root, "duxit.json", "{}");
+    write(
+        &root,
+        ".mcp.json",
+        r#"{"other":42,"mcpServers":{"existing":{"command":"custom","env":{"MODE":"dev"}}}}"#,
+    );
+    std::fs::create_dir(root.join("src")).unwrap();
+    let out = duxit(&root.join("src"), &["init", "--agent", "claude", "--mcp"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(root.join(".claude/settings.json").is_file());
+    assert!(!root.join("src/.mcp.json").exists());
+    assert!(!root.join("src/duxit.json").exists());
+    let settings: Value =
+        serde_json::from_slice(&std::fs::read(root.join(".mcp.json")).unwrap()).unwrap();
+    assert_eq!(settings["other"], 42);
+    assert_eq!(
+        settings["mcpServers"]["existing"],
+        json!({"command":"custom","env":{"MODE":"dev"}})
+    );
+    assert_eq!(
+        settings["mcpServers"]["duxit"],
+        json!({"command":"npx","args":["--offline","--no-install","duxit","mcp"]})
+    );
+}
+
+#[test]
+fn init_mcp_keeps_custom_servers_and_rejects_bad_settings_before_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for bad in [
+        "{",
+        "[]",
+        r#"{"mcpServers":null}"#,
+        r#"{"mcpServers":{"duxit":false}}"#,
+    ] {
+        write(root, ".mcp.json", bad);
+        let out = duxit(root, &["init", "--agent", "claude", "--mcp"]);
+        assert!(!out.status.success());
+        assert!(text(&out.stderr).contains(".mcp.json"));
+        assert_eq!(
+            std::fs::read_to_string(root.join(".mcp.json")).unwrap(),
+            bad
+        );
+        assert!(!root.join("duxit.json").exists());
+        assert!(!root.join(".claude").exists());
+    }
+    let custom =
+        r#"{"mcpServers":{"duxit":{"command":"custom","args":["mcp","--allow-proposals"]}}}"#;
+    write(root, ".mcp.json", custom);
+    assert!(duxit(root, &["init", "--mcp"]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join(".mcp.json")).unwrap(),
+        custom
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn init_mcp_refuses_a_link_to_another_file() {
+    let dir = demo();
+    let root = dir.path();
+    std::os::unix::fs::symlink("duxit.json", root.join(".mcp.json")).unwrap();
+    assert!(!duxit(root, &["init", "--mcp"]).status.success());
+    assert!(root.join(".mcp.json").is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(root.join("duxit.json")).unwrap(),
+        "{\"mode\": \"strict\"}\n"
     );
 }

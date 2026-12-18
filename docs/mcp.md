@@ -19,19 +19,34 @@ path (`rules_for_file`, `check`). Relative paths are relative to the folder it s
 
 ## Set up
 
-The commands are the same on Ubuntu and macOS. Use `npx duxit mcp` after `npm i -D @duxit/cli`,
-or the full path to a built binary (`/path/to/duxit/target/release/duxit mcp`) until the
-first npm release.
+### Claude Code
 
-**Claude Code**, for everyone who works in the repository (writes `.mcp.json`; Claude Code
-asks each person once before it starts a project server):
+On Ubuntu and macOS, run these commands from the project directory with a
+version of Duxit that supports `init --mcp`.
 
 ```sh
-claude mcp add --scope project duxit -- npx duxit mcp
+npm i -D @duxit/cli
+npx duxit init --mcp
 ```
 
-**Other MCP clients** (Cursor `.cursor/mcp.json`, Claude Desktop
-`claude_desktop_config.json` on macOS) use the same shape:
+This adds the read-only server to `.mcp.json` beside the nearest `duxit.json`.
+If no project exists, Duxit creates one in the current directory. Claude Code
+asks each person before it starts a project server.
+
+- Use `npx duxit init --agent claude --mcp` to install both the hooks and server.
+  Without `--mcp`, installing the hooks leaves `.mcp.json` alone.
+- With a local or hoisted npm binary, the generated command is
+  `npx --offline --no-install duxit mcp`. It does not download packages.
+  Otherwise, the client must have `duxit` on its PATH.
+- Duxit keeps other servers and leaves an existing `mcpServers.duxit` entry
+  unchanged. To switch launchers later, edit that entry yourself.
+
+With Duxit 0.2.0, use `claude mcp add --scope project duxit -- npx duxit mcp`.
+
+### Other clients
+
+Cursor (`.cursor/mcp.json`) and Claude Desktop (`claude_desktop_config.json`
+on macOS) use the same shape.
 
 ```json
 {
@@ -50,7 +65,8 @@ in the project folder.
 Start the server in a trusted project with `duxit mcp --allow-proposals` to
 enable the `propose` tool. In an MCP client using npx, set `args` to
 `["duxit", "mcp", "--allow-proposals"]` with a local installation that supports
-the flag. The server finds the nearest `duxit.json` at startup.
+the flag. If you used `init --mcp`, append `--allow-proposals` to the existing
+argument list instead. The server finds the nearest `duxit.json` at startup.
 
 Pass one string argument, `content`, containing a complete [Markdown rule](rules.md).
 The tool tests the rule, including any JavaScript checks, against its pass and
@@ -74,8 +90,10 @@ To revise a pending proposal, use `duxit propose <file>` from the CLI.
   a check of a draft and of the file on disk, and a missing argument. It also checks opt-in proposals, failed fixtures,
   duplicate drafts and redirected directories (Unix).
 
+- The Ubuntu and macOS npm jobs start the generated command, request the
+  tool list over stdio and verify that `check` is available and `propose` is absent.
+
 ## Known gaps
 
 - Tested only with the test client, not yet with Claude Code, Cursor or Claude Desktop.
-- `init --agent claude` does not add the MCP server; run the `claude mcp add` command above.
 - Each call loads the project again (a few ms in the tests; not measured on a large repo).

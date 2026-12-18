@@ -74,6 +74,21 @@ test "$(ls node_modules/@duxit)" = "$(printf 'cli\ncli-%s' "$key")"
 test -x node_modules/.bin/duxit
 
 npx --no-install duxit --version
+# Run the generated MCP command exactly as a stdio client would. Windows
+# clients need a shell for npx.cmd, so exercise direct spawn on Unix.
+if [[ "$key" != win32-* ]]; then
+  npx --no-install duxit init --mcp
+  node -e '
+    const {command, args} = require("./.mcp.json").mcpServers.duxit;
+    const input = JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/list"}) + "\n";
+    const server = require("node:child_process").execFile(command, args, {timeout: 30000}, (err, output) => {
+      if (err) throw err;
+      const names = JSON.parse(output).result.tools.map(tool => tool.name);
+      if (!names.includes("check") || names.includes("propose")) throw new Error(names);
+    });
+    server.stdin.end(input);
+  '
+fi
 npx --no-install duxit test-rules | tail -1
 # The corpus has blocking problems on purpose: exit 1, with the JS rule's.
 set +e

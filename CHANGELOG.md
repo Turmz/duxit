@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+`duxit init --mcp` registers the read-only server in the project's `.mcp.json`.
+Combine it with `--agent claude` to install hooks at the same time.
+
 `duxit mcp --allow-proposals` lets agents submit tested Markdown rules for
 human review. The default server stays read-only. Fixture file paths now
 reject colons on every platform to exclude Windows drive paths and streams.

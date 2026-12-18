@@ -66,6 +66,9 @@ enum Command {
     Init {
         #[arg(long, value_enum)]
         agent: Option<Agent>,
+        /// Register the read-only Duxit server in the project's .mcp.json.
+        #[arg(long)]
+        mcp: bool,
     },
     /// Run as an agent hook: read the hook's JSON on stdin, answer on stdout.
     Hook {
@@ -165,7 +168,7 @@ fn main() -> ExitCode {
             changed,
         ),
         Command::Baseline => baseline(&cwd),
-        Command::Init { agent } => init(&cwd, agent),
+        Command::Init { agent, mcp } => init(&cwd, agent, mcp),
         // A hook error must not block the agent: exit 1 is a non-blocking
         // hook error in Claude Code; exit 2 would block.
         Command::Hook {
@@ -320,20 +323,30 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
     Ok(0)
 }
 
-fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
-    let config = cwd.join(CONFIG_FILE);
+fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
+    if agent.is_none() && !mcp {
+        create_project(cwd)?;
+        return Ok(0);
+    }
+    // Install integrations at the existing project root, even from a subfolder.
+    let project = find_root(cwd).ok();
+    let root = project.as_deref().unwrap_or(cwd);
+    let server = if mcp { agent::prepare_mcp(root)? } else { None };
+    if project.is_none() {
+        create_project(root)?;
+    }
+    if let Some(settings) = server {
+        agent::install_mcp(root, &settings)?;
+        println!("Added the read-only Duxit server to .mcp.json.");
+        if settings["mcpServers"]["duxit"]["command"] == "duxit" {
+            println!("The MCP client needs duxit on its PATH.");
+        }
+    } else if mcp {
+        println!("Kept the existing duxit server in .mcp.json.");
+    }
     if let Some(Agent::Claude) = agent {
-        // In a project already (maybe from a subfolder): add the hooks at
-        // its root. A new duxit.json here would replace its rules below cwd.
-        let root = match find_root(cwd) {
-            Ok(root) => root,
-            Err(_) => {
-                init(cwd, None)?;
-                cwd.to_path_buf()
-            }
-        };
-        if agent::install_claude_hooks(&root)? {
-            let command = agent::hook_command(&root);
+        if agent::install_claude_hooks(root)? {
+            let command = agent::hook_command(root);
             println!("Added duxit hooks to .claude/settings.json. They run `{command}`.");
             if command == agent::HOOK_COMMAND {
                 println!("duxit is not in node_modules here, so it must be on your PATH.");
@@ -341,8 +354,12 @@ fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
         } else {
             println!("The duxit hooks are in .claude/settings.json already.");
         }
-        return Ok(0);
     }
+    Ok(0)
+}
+
+fn create_project(cwd: &Path) -> Result<(), Error> {
+    let config = cwd.join(CONFIG_FILE);
     if config.exists() {
         return Err(Error::new(format!("{} already exists", config.display())));
     }
@@ -353,7 +370,7 @@ fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
     std::fs::write(&config, config::INIT_CONFIG)
         .map_err(|e| Error::new(format!("{}: {e}", config.display())))?;
     println!("Created {CONFIG_FILE} and {RULES_DIR}/.");
-    Ok(0)
+    Ok(())
 }
 
 fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
