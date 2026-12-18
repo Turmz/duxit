@@ -79,6 +79,10 @@ impl Client {
             json!({"processId": null, "rootUri": uri, "capabilities": capabilities}),
         );
         assert_eq!(init["serverInfo"]["name"], "duxit");
+        assert_eq!(
+            init["capabilities"]["codeActionProvider"]["codeActionKinds"],
+            json!(["quickfix", "source.fixAll.duxit"])
+        );
         c.notify("initialized", json!({}));
         c
     }
@@ -176,9 +180,16 @@ fn diagnostics_while_typing_and_quick_fixes() {
     let only = c.request(
         "textDocument/codeAction",
         json!({"textDocument": {"uri": uri}, "range": d["range"],
-               "context": {"diagnostics": [d], "only": ["source.fixAll"]}}),
+               "context": {"diagnostics": [d], "only": ["source.fixAll.other"]}}),
     );
     assert_eq!(only, json!([]));
+    let all = c.request(
+        "textDocument/codeAction",
+        json!({"textDocument":{"uri": uri}, "range":d["range"],
+            "context":{"diagnostics":[], "only":["source.fixAll"]}}),
+    );
+    assert_eq!(all[0]["kind"], "source.fixAll.duxit");
+    assert_eq!(all[0]["edit"], actions[0]["edit"]);
 
     // Typing: the unsaved text is checked, not the file on disk.
     c.notify(
@@ -186,6 +197,13 @@ fn diagnostics_while_typing_and_quick_fixes() {
         json!({"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": ".a { padding: 1.5rem; }\n"}]}),
     );
     assert_eq!(c.diagnostics(&uri), Vec::<Value>::new());
+
+    let clean = c.request(
+        "textDocument/codeAction",
+        json!({"textDocument":{"uri": uri}, "range":d["range"],
+            "context":{"diagnostics":[], "only":["source.fixAll.duxit"]}}),
+    );
+    assert_eq!(clean, json!([]));
 
     // `ignore` in duxit.json applies in the editor too.
     let ignored = url(&root, "gen/b.scss");
@@ -270,6 +288,34 @@ fn watches_rule_files_and_versions_its_edits() {
     let change = &actions[0]["edit"]["documentChanges"][0];
     assert_eq!(change["textDocument"], json!({"uri": uri, "version": 7}));
     assert_eq!(change["edits"][0]["newText"], "1.5rem");
+
+    c.notify(
+        "textDocument/didChange",
+        json!({
+            "textDocument":{"uri":uri,"version":8},
+            "contentChanges":[{"text":".a { padding: 16px;\n margin: 32px; }"}]
+        }),
+    );
+    let ds = c.diagnostics(&uri);
+    assert_eq!(ds.len(), 2);
+    for kind in ["source", "source.fixAll", "source.fixAll.duxit"] {
+        let actions = c.request(
+            "textDocument/codeAction",
+            json!({"textDocument":{"uri":uri}, "range":ds[0]["range"],
+                "context":{"diagnostics":[], "only":[kind]}}),
+        );
+        assert_eq!(actions.as_array().unwrap().len(), 1);
+        assert_eq!(actions[0]["kind"], "source.fixAll.duxit");
+        let change = &actions[0]["edit"]["documentChanges"][0];
+        assert_eq!(change["textDocument"], json!({"uri":uri, "version":8}));
+        assert_eq!(
+            change["edits"],
+            json!([
+                {"range":ds[1]["range"],"newText":"2rem"},
+                {"range":ds[0]["range"],"newText":"1rem"}
+            ])
+        );
+    }
 
     assert_eq!(c.request("shutdown", Value::Null), Value::Null);
     c.notify("exit", Value::Null);
