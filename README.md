@@ -189,7 +189,7 @@ The plugin `@duxit/angular` (`"plugins": ["@duxit/angular"]`) has eight rules, f
 | Terminal and CI | `duxit check`, `--changed`, `--format json` | `duxit --help` |
 | Existing code | `duxit baseline`: old problems stay warnings, new ones block | [phase 2](docs/phase-2.md) |
 | Claude Code | `duxit init --agent claude` adds hooks: check after each edit, block a bad push | [phase 4](docs/phase-4.md) |
-| Editors | `duxit lsp` and a VS Code extension: problems as you type, quick fixes | [docs/lsp.md](docs/lsp.md) |
+| Editors | `duxit lsp` and a VS Code extension: problems as you type, quick fixes and fix all | [docs/lsp.md](docs/lsp.md) |
 | AI agents | `duxit mcp`: the rules for a file, a rule's text, a check of unsaved text | [docs/mcp.md](docs/mcp.md) |
 | GitHub | `uses: Turmz/duxit@master`: problems as notes on the pull request | [docs/github-action.md](docs/github-action.md) |
 

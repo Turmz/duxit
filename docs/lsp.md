@@ -41,6 +41,26 @@ The extension is in `editors/vscode`. It is not on the Marketplace yet: install 
 "duxit: Restart server" in the Command Palette starts the servers again, for example after
 you rebuild duxit. Changing `duxit.path` restarts them too.
 
+### Fix all safe problems in the current file
+
+In the Command Palette, run **Source Action...** and choose **Fix all safe Duxit
+problems**. The action uses the unsaved document and includes fixes outside the
+selection. Like `duxit check --fix`, it skips overlapping edits. It appears only
+when the file has a safe fix.
+
+To run just Duxit's safe fixes on explicit saves, add this to `settings.json`.
+
+```json
+{
+  "editor.codeActionsOnSave": {
+    "source.fixAll.duxit": "explicit"
+  }
+}
+```
+
+This requires a Duxit binary built with the fix-all action. The published 0.2.0
+binary supports individual quick fixes only.
+
 ## Neovim (0.11 or newer)
 
 ```lua
@@ -86,7 +106,7 @@ language-servers = ["vscode-css-language-server", "duxit"]
 - CI (`npm install` jobs, Ubuntu and macOS) packages the extension and runs it in a real
   VS Code 1.91.0, the oldest version it supports (`editors/vscode/test/`): it waits for a
   diagnostic, applies the quick fix, checks that the problem is gone, restarts the server and
-  checks that a new problem shows.
+  applies a file-wide fix to two new problems.
 
 ## Known gaps
 
@@ -96,6 +116,6 @@ language-servers = ["vscode-css-language-server", "duxit"]
 - Every keystroke checks the whole file again, with no delay. The CI perf job checks that one
   file takes well under 100 ms in a release build; the time per keystroke in a real editor is
   not measured yet.
-- No "ignore this problem" quick fix yet, and no "fix all" action.
+- No "ignore this problem" quick fix yet.
 - On Windows the extension runs `node_modules/@duxit/cli-win32-<arch>/duxit.exe` (see
   `docs/windows.md`).

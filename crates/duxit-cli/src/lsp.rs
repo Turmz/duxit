@@ -20,7 +20,9 @@ const WATCHED: &[&str] = &[
     "**/*.xlf",
 ];
 
-/// A safe fix shown as a quick fix, for the document version it came from.
+const FIX_ALL: &str = "source.fixAll.duxit";
+
+/// A safe fix for the document version it came from.
 struct Fix {
     range: Value,
     diagnostic: Value,
@@ -51,7 +53,7 @@ pub fn run() -> Result<(), Error> {
     let result = json!({
         "capabilities": {
             "textDocumentSync": {"openClose": true, "change": 1, "save": {"includeText": false}},
-            "codeActionProvider": {"codeActionKinds": ["quickfix"]},
+            "codeActionProvider": {"codeActionKinds": ["quickfix", FIX_ALL]},
         },
         "serverInfo": {"name": "duxit", "version": duxit_core::VERSION},
     });
@@ -97,41 +99,54 @@ pub fn run() -> Result<(), Error> {
 }
 
 impl Server {
+    fn workspace_edit(&self, uri: &str, fixes: &[&Fix]) -> Value {
+        let edits: Vec<_> = fixes
+            .iter()
+            .map(|f| json!({"range": f.range, "newText": f.text}))
+            .collect();
+        if self.versioned_edits {
+            json!({"documentChanges": [{
+                "textDocument": {"uri": uri, "version": fixes[0].version},
+                "edits": edits,
+            }]})
+        } else {
+            json!({"changes": {uri: edits}})
+        }
+    }
+
     fn request(&mut self, req: Request) -> Response {
         match req.method.as_str() {
             "textDocument/codeAction" => {
                 let uri = req.params["textDocument"]["uri"].as_str().unwrap_or("");
                 let want = &req.params["range"];
-                // Kinds are hierarchical: "" and "quickfix" include ours.
-                let wanted = match req.params["context"]["only"].as_array() {
-                    Some(only) => only.iter().any(|k| k == "" || k == "quickfix"),
-                    None => true,
-                };
-                let actions: Vec<Value> = self
-                    .fixes
-                    .get(uri)
-                    .into_iter()
-                    .flatten()
-                    .filter(|f| wanted && overlaps(&f.range, want))
-                    .map(|f| {
+                let only = req.params["context"]["only"].as_array();
+                let fixes = self.fixes.get(uri).map(Vec::as_slice).unwrap_or_default();
+                let mut actions = Vec::new();
+                if only.is_none_or(|kinds| kinds.iter().any(|k| k == "" || k == "quickfix")) {
+                    for f in fixes.iter().filter(|f| overlaps(&f.range, want)) {
                         let rule = f.diagnostic["code"].as_str().unwrap_or("duxit");
-                        let edits = json!([{"range": f.range, "newText": f.text}]);
-                        let edit = match self.versioned_edits {
-                            true => json!({"documentChanges": [{
-                                "textDocument": {"uri": uri, "version": f.version},
-                                "edits": edits,
-                            }]}),
-                            false => json!({"changes": {uri: edits}}),
-                        };
-                        json!({
+                        actions.push(json!({
                             "title": format!("Fix {rule}: replace with `{}`", f.text),
                             "kind": "quickfix",
                             "isPreferred": true,
                             "diagnostics": [f.diagnostic],
-                            "edit": edit,
-                        })
+                            "edit": self.workspace_edit(uri, &[f]),
+                        }));
+                    }
+                }
+                // Source actions are opt-in and cover the entire document.
+                if only.is_some_and(|kinds| {
+                    kinds.iter().any(|k| {
+                        matches!(k.as_str(), Some("" | "source" | "source.fixAll" | FIX_ALL))
                     })
-                    .collect();
+                }) && !fixes.is_empty()
+                {
+                    actions.push(json!({
+                        "title": "Fix all safe Duxit problems",
+                        "kind": FIX_ALL,
+                        "edit": self.workspace_edit(uri, &compatible_fixes(fixes)),
+                    }));
+                }
                 Response::new_ok(req.id, actions)
             }
             _ => Response::new_err(
@@ -326,13 +341,30 @@ impl<'a> Lines<'a> {
     }
 }
 
+fn pos(v: &Value) -> (u64, u64) {
+    (
+        v["line"].as_u64().unwrap_or(0),
+        v["character"].as_u64().unwrap_or(0),
+    )
+}
+
+// Match Project::apply_fixes: start at the end and skip overlapping edits.
+// Individual quick fixes remain available even when they conflict.
+fn compatible_fixes(fixes: &[Fix]) -> Vec<&Fix> {
+    let mut sorted: Vec<_> = fixes.iter().collect();
+    sorted.sort_by_key(|f| std::cmp::Reverse((pos(&f.range["start"]), pos(&f.range["end"]))));
+    let mut limit = (u64::MAX, u64::MAX);
+    sorted.retain(|f| {
+        if pos(&f.range["end"]) > limit {
+            return false;
+        }
+        limit = pos(&f.range["start"]);
+        true
+    });
+    sorted
+}
+
 fn overlaps(a: &Value, b: &Value) -> bool {
-    let pos = |v: &Value| {
-        (
-            v["line"].as_u64().unwrap_or(0),
-            v["character"].as_u64().unwrap_or(0),
-        )
-    };
     pos(&a["start"]) <= pos(&b["end"]) && pos(&b["start"]) <= pos(&a["end"])
 }
 
@@ -343,6 +375,22 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fix_all_skips_conflicts_but_keeps_adjacent_edits() {
+        let fix = |start, end| Fix {
+            range: json!({"start":{"line":0,"character":start},"end":{"line":0,"character":end}}),
+            diagnostic: Value::Null,
+            text: format!("{start}-{end}"),
+            version: json!(1),
+        };
+        let fixes = [fix(0, 3), fix(2, 5), fix(3, 5), fix(3, 6), fix(3, 6)];
+        let edits = compatible_fixes(&fixes);
+        assert_eq!(
+            edits.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(),
+            ["3-6", "0-3"]
+        );
+    }
 
     #[test]
     fn positions_count_utf16_units_and_every_line_break() {

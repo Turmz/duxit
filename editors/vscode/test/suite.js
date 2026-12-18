@@ -53,8 +53,17 @@ exports.run = async () => {
   // Restart starts the server again: the problem comes back when typed.
   await step("restart", () => vscode.commands.executeCommand("duxit.restart"));
   const edit = new vscode.WorkspaceEdit();
-  edit.replace(uri, new vscode.Range(0, 14, 0, 20), "24px");
+  edit.replace(uri, new vscode.Range(0, 14, 0, 20), "24px 16px");
   assert.ok(await step("type a new problem", () => vscode.workspace.applyEdit(edit)));
-  await until("the diagnostic after a restart", () => ours(uri).length === 1);
-  console.log("VS Code extension: diagnostic, quick fix and restart work");
+  await until("both diagnostics after a restart", () => ours(uri).length === 2);
+  const kind = "source.fixAll.duxit";
+  const actions = await step("ask for Duxit fixes across the file", () =>
+    vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, ours(uri)[0].range, kind),
+  );
+  const all = actions.find((a) => a.kind?.value === kind);
+  assert.ok(all, "missing Duxit fix-all action");
+  assert.ok(await step("apply all fixes", () => vscode.workspace.applyEdit(all.edit)));
+  await until("both diagnostics to go away", () => ours(uri).length === 0);
+  assert.strictEqual((await vscode.workspace.openTextDocument(uri)).getText(), ".a { padding: 1.5rem 1rem; }\n");
+  console.log("VS Code extension: diagnostics, quick fix, restart and fix all work");
 };

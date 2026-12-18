@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+Editors can request `source.fixAll.duxit` to apply all compatible safe fixes
+in the current file, including unsaved edits. See [editor setup](docs/lsp.md).
+
 ## 0.2.0
 
 Interactive `duxit check` reports group findings by file with severity labels,
