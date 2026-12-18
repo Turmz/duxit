@@ -3,7 +3,7 @@
 `duxit lsp` is a Language Server on stdin/stdout (PLAN.md decision 9, v1). It runs in each
 editor and:
 
-- shows duxit's problems while you type in `.ts`, `.html`, `.scss` and `.css` files,
+- shows duxit's problems while you type in `.js`, `.mjs`, `.cjs`, `.ts`, `.html`, `.scss` and `.css` files,
   from the unsaved text, with the rule id as the code and a link to the rule;
 - offers each safe fix (rules with `fix: safe`, such as px → rem) as a quick fix;
 - respects `duxit.json` (`ignore`, rule settings, mode) and the baseline;

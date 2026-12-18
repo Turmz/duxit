@@ -275,3 +275,19 @@ fn watches_rule_files_and_versions_its_edits() {
     c.notify("exit", Value::Null);
     assert!(c.child.wait().unwrap().success());
 }
+
+#[test]
+fn javascript_diagnostics() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, "duxit.json", r#"{"plugins":["@duxit/angular"]}"#);
+    let uri = url(&root, "list.mjs");
+    let mut c = Client::start(&root, json!({}));
+    c.notify("textDocument/didOpen",json!({"textDocument":{"uri":uri,"languageId":"javascript","version":1,"text":"export const list = names => names.join(', ');"}}));
+    let diagnostics = c.diagnostics(&uri);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "duxit/no-join-comma");
+    assert_eq!(c.request("shutdown", Value::Null), Value::Null);
+    c.notify("exit", Value::Null);
+    assert!(c.child.wait().unwrap().success());
+}

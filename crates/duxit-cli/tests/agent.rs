@@ -644,3 +644,23 @@ fn changed_compares_with_the_pull_request_base_branch() {
         text(&out.stderr)
     );
 }
+
+#[test]
+fn javascript_edit_gets_advice() {
+    let dir = demo();
+    let root = dir.path();
+    write(root, "duxit.json", r#"{"plugins":["@duxit/angular"]}"#);
+    write(
+        root,
+        "src/list.cjs",
+        "module.exports = names => names.join(', ');",
+    );
+    let (code, v) = hook(root, edit_event("PostToolUse", root, "src/list.cjs"));
+    assert_eq!(code, 0);
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("duxit/no-join-comma")
+    );
+}

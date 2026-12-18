@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>duxit: code checks for TypeScript, Angular and SCSS, made for AI agents</title>
-<meta name="description" content="duxit is one fast Rust binary that checks TypeScript, Angular templates and SCSS, and the links between them. Rules live in Markdown, with the why, the check and tests together.">
+<title>duxit: code checks for JavaScript, TypeScript, Angular and SCSS, made for AI agents</title>
+<meta name="description" content="duxit is one fast Rust binary that checks JavaScript, TypeScript, Angular templates and SCSS, and the links between them. Rules live in Markdown, with the why, the check and tests together.">
 <meta name="color-scheme" content="light dark">
 <style>
   :root {
@@ -58,7 +58,7 @@
 <main>
   <header>
     <h1>dux<span>it</span></h1>
-    <p class="lead">Fast code checks for TypeScript, Angular templates and SCSS, made to work with AI agents.</p>
+    <p class="lead">Fast code checks for JavaScript, TypeScript, Angular templates and SCSS, made to work with AI agents.</p>
     <p class="meta">One Rust binary · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a></p>
   </header>
 
@@ -68,7 +68,7 @@ npx duxit check</code></pre>
 
   <h2>Why duxit</h2>
   <ul class="why">
-    <li><strong>One tool for three languages.</strong> ESLint sees TS, Stylelint sees SCSS, and Angular templates fall between them. duxit reads all three, inline <code>template:</code> strings too.</li>
+    <li><strong>One tool for scripts, templates and styles.</strong> ESLint sees JS and TS, Stylelint sees SCSS, and Angular templates fall between them. duxit reads them all, inline <code>template:</code> strings too.</li>
     <li><strong>Checks across files.</strong> A template uses an i18n <code>@@id</code> that is missing from your <code>.xlf</code> file. SCSS uses a <code>--token</code> that nobody defines. duxit sees it.</li>
     <li><strong>The rule and its check in one file.</strong> A rule is Markdown: the why for people and agents, the check, and <code>fail</code> / <code>pass</code> examples that test it.</li>
     <li><strong>Made for agents.</strong> Short output with a cap, the reason for every problem, safe fixes, and hooks so an agent's work and your CI run the same checks.</li>

@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Extensions duxit checks when it walks a folder.
-pub const EXTENSIONS: &[&str] = &["html", "ts", "scss", "css"];
+pub const EXTENSIONS: &[&str] = &["html", "ts", "js", "mjs", "cjs", "scss", "css"];
 
 /// One problem in one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -661,7 +661,7 @@ pub struct FileCtx<'a> {
     pub src: &'a str,
     /// The whole file for `.html`; the inline templates for `.ts`.
     pub templates: &'a [Parsed],
-    /// `.ts` files.
+    /// TypeScript and JavaScript files.
     pub module: Option<&'a typescript::Module>,
     /// `.scss` and `.css` files.
     pub sheet: Option<&'a scss::Stylesheet>,
@@ -689,15 +689,20 @@ fn parse_file(
     let mut module = None;
     let mut sheet = None;
     match extension(rel) {
-        "ts" => {
-            let mut m = typescript::module(src);
+        ext @ ("ts" | "js" | "mjs" | "cjs") => {
+            let mut m = typescript::module_for_extension(src, ext);
+            let language = if ext == "ts" {
+                "TypeScript"
+            } else {
+                "JavaScript"
+            };
             if let Some(err) = &m.syntax_error {
                 let span = err.span.unwrap_or_default();
                 errors.push((
                     span.start,
                     span.end,
                     format!(
-                        "TypeScript syntax error; some problems may be missed: {}",
+                        "{language} syntax error; some problems may be missed: {}",
                         err.message
                     ),
                 ));

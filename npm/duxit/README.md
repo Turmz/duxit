@@ -1,6 +1,6 @@
 # duxit
 
-Fast code checks for TypeScript, Angular templates and SCSS, made for AI agents.
+Fast code checks for JavaScript, TypeScript, Angular templates and SCSS, made for AI agents.
 One Rust binary: no Node process runs the checks.
 
 ```sh
