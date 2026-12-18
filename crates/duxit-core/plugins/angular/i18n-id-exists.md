@@ -1,6 +1,7 @@
 ---
 id: duxit/i18n-id-exists
 severity: error
+files: ["**/*.html", "**/*.ts"]
 options:
   files: ["**/*.xlf"]
 ---

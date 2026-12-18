@@ -1514,3 +1514,99 @@ fn javascript_checks_jsx_and_respects_bundle_ignores() {
         [("duxit/no-join-comma".into(), "App.js".into(), 1, 28)]
     );
 }
+
+#[test]
+fn react_template_and_script_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".duxit/rules")).unwrap();
+    std::fs::write(root.join("duxit.json"), r#"{"plugins":["@duxit/angular"]}"#).unwrap();
+    std::fs::write(
+        root.join(".duxit/rules/native.md"),
+        r#"---
+id: demo/native
+severity: error
+---
+Use the shared control.
+```check
+template.element: input[type=checkbox], input[type=radio]
+```
+
+```fail jsx
+const node = <input type="checkbox" />;
+```
+
+```pass tsx
+const node = <Input type="checkbox" />;
+```
+"#,
+    )
+    .unwrap();
+    for file in ["Controls.jsx", "List.tsx"] {
+        std::fs::copy(
+            corpus().parent().unwrap().join("react").join(file),
+            root.join(file),
+        )
+        .unwrap();
+    }
+    let out = duxit(root, &["test-rules"]);
+    assert!(out.status.success(), "{} {}", stdout(&out), stderr(&out));
+    let out = duxit(root, &["check", "--format", "json"]);
+    let mut hits = problems(&json(&out));
+    hits.sort();
+    assert_eq!(
+        hits,
+        [
+            ("demo/native".into(), "Controls.jsx".into(), 7, 5),
+            ("demo/native".into(), "List.tsx".into(), 4, 24),
+            ("duxit/no-join-comma".into(), "List.tsx".into(), 3, 31),
+        ]
+    );
+}
+
+#[test]
+fn jsx_defaults_and_wrapped_ignores() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".duxit/rules")).unwrap();
+    std::fs::write(root.join("duxit.json"), "{}").unwrap();
+    for (name, pattern) in [
+        ("native", "template.element: input[type=checkbox]"),
+        ("menu", "builtin: menu-keys"),
+        ("exact", "template.element: Button[type=primary]"),
+        ("fold", "template.element: Button[type=primary i]"),
+    ] {
+        std::fs::write(
+            root.join(format!(".duxit/rules/{name}.md")),
+            format!("---\nid: demo/{name}\nseverity: error\n---\nTest\n```check\n{pattern}\n```\n"),
+        )
+        .unwrap();
+    }
+    for ext in ["js", "mjs", "cjs", "jsx", "tsx"] {
+        let path = format!("App.{ext}");
+        std::fs::write(
+            root.join(&path),
+            r#"const app = <>
+  {/* duxit-ignore demo/native: legacy */}
+  {/* another comment */}
+  <input type="checkbox" />
+  <input type="CHECKBOX" />
+  <ul role="menu" onKeyDown={handle} />
+  <Button type="PRIMARY" />
+</>;"#,
+        )
+        .unwrap();
+        let out = duxit(root, &["check", &path, "--format", "json"]);
+        let report = json(&out);
+        let mut hits = problems(&report);
+        hits.sort();
+        assert_eq!(
+            hits,
+            [
+                ("demo/fold".into(), path.clone(), 7, 3),
+                ("demo/native".into(), path, 5, 3)
+            ]
+        );
+        assert_eq!(report["summary"]["suppressed"], 1);
+    }
+}

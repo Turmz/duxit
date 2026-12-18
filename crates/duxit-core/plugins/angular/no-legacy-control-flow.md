@@ -1,6 +1,7 @@
 ---
 id: duxit/no-legacy-control-flow
 severity: error
+files: ["**/*.html", "**/*.ts"]
 message: "Legacy structural directive; use @if, @for or @switch"
 ---
 Use the built-in control flow (`@if`, `@for`, `@switch`), not `*ngIf`, `*ngFor` and

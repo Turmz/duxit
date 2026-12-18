@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Element selectors now also check JSX in `.js`, `.mjs` and `.cjs` by default and when included by explicit file globs.
+
+React projects can now check `.jsx` and `.tsx` files with existing template,
+call and import rules. Add the new extensions to any explicit rule file globs.
+
 Duxit now checks `.js`, `.mjs` and `.cjs` files, including calls inside JSX
 expressions. Existing projects using `@duxit/angular` can see new findings
 from `no-join-comma` and configured restricted imports.

@@ -171,7 +171,7 @@ pub struct Selector {
 pub struct AttrTest {
     pub name: String,
     pub value: Option<String>,
-    pub ignore_case: bool,
+    pub ignore_case: Option<bool>,
 }
 
 /// Targets the engine knows, for error messages.
@@ -251,16 +251,24 @@ impl Check {
 impl Selector {
     pub fn matches(&self, el: &Element) -> bool {
         if let Some(name) = &self.element
-            && !name.eq_ignore_ascii_case(&el.name)
+            && !el.name_matches(&el.name, name)
         {
             return false;
         }
+        let component =
+            el.jsx && (el.name.starts_with(char::is_uppercase) || el.name.contains('.'));
         self.attrs.iter().all(|t| {
+            let ignore_case = t.ignore_case.unwrap_or_else(|| {
+                !component
+                    && CASE_INSENSITIVE_ATTRS
+                        .iter()
+                        .any(|a| a.eq_ignore_ascii_case(&t.name))
+            });
             el.attrs.iter().any(|a| {
-                a.name.eq_ignore_ascii_case(&t.name)
+                el.name_matches(&a.name, &t.name)
                     && match (&t.value, &a.value) {
                         (None, _) => true,
-                        (Some(want), Some(got)) if t.ignore_case => want.eq_ignore_ascii_case(got),
+                        (Some(want), Some(got)) if ignore_case => want.eq_ignore_ascii_case(got),
                         (Some(want), Some(got)) => want == got,
                         (Some(_), None) => false,
                     }
@@ -435,13 +443,11 @@ fn parse_selector(text: &str) -> std::result::Result<Selector, String> {
             value = Some(v);
             skip_ws(&mut i);
         }
-        let mut ignore_case = CASE_INSENSITIVE_ATTRS
-            .iter()
-            .any(|a| a.eq_ignore_ascii_case(&name));
+        let mut ignore_case = None;
         if let Some(&flag @ ('i' | 's' | 'I' | 'S')) = chars.get(i)
             && value.is_some()
         {
-            ignore_case = flag.eq_ignore_ascii_case(&'i');
+            ignore_case = Some(flag.eq_ignore_ascii_case(&'i'));
             i += 1;
             skip_ws(&mut i);
         }

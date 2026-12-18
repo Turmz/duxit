@@ -1,6 +1,7 @@
 ---
 id: duxit/no-menu-role-without-keys
 severity: warning
+files: ["**/*.html", "**/*.ts"]
 ---
 `role="menu"`, `role="menuitem"` (and the other menu roles) and `aria-haspopup="menu"` (or
 `"true"`, which means the same; bound as `[attr.role]` too)

@@ -270,14 +270,14 @@ LSP server (started: `duxit lsp` and a VS Code extension, see `docs/lsp.md`) · 
 site (started: `docs/index.html` on GitHub Pages).
 
 ### Later: more languages and frameworks
-Today duxit checks `.html`, `.ts`, `.js`, `.mjs`, `.cjs`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
+Today duxit checks `.html`, `.ts`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.tsx`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
 and CSS already work, because Angular templates are HTML. In this order, one PR each:
 
 1. **Vanilla JS** (implemented): Oxc parses `.js`, `.mjs` and `.cjs` for `ts.call` and
    `ts.import` rules, including static CommonJS `require()` calls.
-2. **React (JSX/TSX)**: `.jsx`, `.tsx`. oxc parses JSX; map JSX elements and attributes to
-   the template facts, so `template.element` rules (for example `no-native-checkbox`) work
-   unchanged. About 1 week.
+2. **React (JSX/TSX)** (implemented): Oxc maps JSX opening tags and props to template
+   facts for `template.element` rules. Synthetic examples live in `tests/react` and
+   expected facts in the parser and CLI tests.
 3. **Vue**: `.vue` single-file components: split `<template>`, `<script>` and `<style>` with
    line offsets (like inline Angular templates), then reuse the HTML, TS and SCSS parsers.
    Vue directives (`v-if`, `:prop`, `@event`) need their own attribute layer. About 1–2 weeks.

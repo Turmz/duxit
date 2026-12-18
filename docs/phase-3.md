@@ -67,7 +67,7 @@ builtin: no-px                               # a Rust check, set up by the rule'
   are allowed. In templates it checks interpolations, bound attribute values, `*ngIf` /
   `*ngFor` expressions, `@if` / `@for` / `@switch` / `@case` conditions and `@let` values,
   with pipes cut off.
-- Fixtures may be `html`, `ts`, `js`, `mjs`, `cjs`, `scss` or `css`. A ` ```file <path> ` block adds a file to the
+- Fixtures may be `html`, `ts`, `js`, `mjs`, `cjs`, `jsx`, `tsx`, `scss` or `css`. A ` ```file <path> ` block adds a file to the
   temporary project of the fixtures **after** it: an XLF file, a token stylesheet, a component,
   or `duxit.json` to set the rule's options. Each fixture runs in its own temporary project, as
   `fixture.<lang>`.

@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 pub struct Rule {
     pub id: String,
     pub severity: Severity,
-    /// Globs the rule applies to. Defaults to [`DEFAULT_TEMPLATE_FILES`] plus JavaScript for calls and imports.
+    /// Globs the rule applies to. Defaults to [`DEFAULT_TEMPLATE_FILES`] for element selectors.
     pub files: Vec<String>,
     pub ignore: Vec<String>,
     pub fix: Fix,
@@ -62,7 +62,15 @@ pub struct Rule {
 }
 
 /// Files a template rule applies to when it has no `files`.
-pub const DEFAULT_TEMPLATE_FILES: &[&str] = &["**/*.html", "**/*.ts"];
+pub const DEFAULT_TEMPLATE_FILES: &[&str] = &[
+    "**/*.html",
+    "**/*.ts",
+    "**/*.jsx",
+    "**/*.tsx",
+    "**/*.js",
+    "**/*.mjs",
+    "**/*.cjs",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -264,17 +272,19 @@ impl Rule {
 
         let mut files = fm.files.into_vec();
         if files.is_empty() {
-            files = DEFAULT_TEMPLATE_FILES
-                .iter()
-                .map(|s| s.to_string())
-                .collect();
             use crate::pattern::Pattern;
-            if check.patterns.iter().any(|p| {
-                matches!(p, Pattern::Call(_) | Pattern::Import(_))
-                    || matches!(p, Pattern::Builtin(name) if name == "restricted-import")
-            }) {
-                files.extend(["**/*.js", "**/*.mjs", "**/*.cjs"].map(String::from));
-            }
+            let scripts = check.patterns.iter().any(|p| {
+                matches!(
+                    p,
+                    Pattern::TemplateElement(_) | Pattern::Call(_) | Pattern::Import(_)
+                ) || matches!(p, Pattern::Builtin(name) if name == "restricted-import")
+            });
+            let defaults = if scripts {
+                DEFAULT_TEMPLATE_FILES
+            } else {
+                &["**/*.html", "**/*.ts"]
+            };
+            files = defaults.iter().map(|s| s.to_string()).collect();
         }
         Ok(Rule {
             id: fm.id,

@@ -1,8 +1,12 @@
 //! TypeScript and JavaScript, via oxc.
 
-use crate::{Span, SyntaxError};
+use crate::{
+    Span, SyntaxError,
+    template::{Attr, Element},
+};
 use oxc_ast::ast;
 use oxc_ast_visit::Visit;
+use oxc_span::GetSpan;
 
 pub use oxc_allocator::Allocator;
 pub use oxc_parser::ParserReturn;
@@ -145,6 +149,8 @@ pub fn cook(raw: &str, base: usize) -> (String, Vec<usize>) {
 /// What duxit's rules need from one TypeScript file, from one parse.
 #[derive(Debug, Default)]
 pub struct Module {
+    /// JSX opening tags, with byte offsets in the original script.
+    pub jsx_elements: Vec<Element>,
     /// Static inline templates (`template: \`...\``, `'...'` or `"..."`) of
     /// `@Component({...})` decorators. A template literal with `${...}` is
     /// skipped: Angular needs a static string.
@@ -195,6 +201,8 @@ pub fn module(src: &str) -> Module {
 pub fn module_for_extension(src: &str, ext: &str) -> Module {
     use oxc_span::SourceType;
     let kind = match ext {
+        "jsx" => SourceType::jsx(),
+        "tsx" => SourceType::tsx(),
         "js" => SourceType::unambiguous().with_jsx(true),
         "mjs" => SourceType::mjs().with_jsx(true),
         "cjs" => SourceType::cjs().with_jsx(true),
@@ -254,6 +262,45 @@ impl Finder<'_> {
 }
 
 impl<'a> Visit<'a> for Finder<'_> {
+    fn visit_jsx_opening_element(&mut self, it: &ast::JSXOpeningElement<'a>) {
+        let text = |s: oxc_span::Span| s.source_text(self.src).to_owned();
+        let mut attrs = Vec::new();
+        for item in &it.attributes {
+            // A spread has no statically known attribute names.
+            let ast::JSXAttributeItem::Attribute(a) = item else {
+                continue;
+            };
+            let literal = match &a.value {
+                Some(ast::JSXAttributeValue::StringLiteral(s)) => {
+                    s.value.as_str().map(|v| (v.to_owned(), s.span))
+                }
+                Some(ast::JSXAttributeValue::ExpressionContainer(c)) => c
+                    .expression
+                    .as_expression()
+                    .map(ast::Expression::get_inner_expression)
+                    .and_then(|expr| static_string(expr).map(|v| (v, expr.span()))),
+                _ => None,
+            };
+            let (value, value_span) = literal
+                .map(|(v, s)| (v, Span::new(s.start as usize + 1, s.end as usize - 1)))
+                .unzip();
+            attrs.push(Attr {
+                name: text(a.name.span()),
+                value,
+                span: span_of(a.span),
+                value_span,
+            });
+        }
+        self.out.jsx_elements.push(Element {
+            jsx: true,
+            name: text(it.name.span()),
+            span: span_of(it.span),
+            attrs,
+        });
+        // Keep visiting expressions and nested JSX inside props.
+        oxc_ast_visit::walk::walk_jsx_opening_element(self, it);
+    }
+
     fn visit_import_declaration(&mut self, it: &ast::ImportDeclaration<'a>) {
         self.import(&it.source);
     }
@@ -355,6 +402,32 @@ impl<'a> Visit<'a> for Finder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jsx_facts_preserve_names_and_source_ranges() {
+        let src = include_str!("../../../tests/react/Controls.jsx");
+        let m = module_for_extension(src, "jsx");
+        assert!(m.syntax_error.is_none());
+        assert_eq!(m.imports[0].source, "./ui");
+        let tags = &m.jsx_elements;
+        assert_eq!(
+            tags.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["Input", "ui.Input", "input", "input"]
+        );
+        assert!(tags[1].attrs.is_empty());
+        assert_eq!(tags[2].attr("type").unwrap().value, None);
+        assert!(tags[2].attr("disabled").is_some());
+        assert!(tags[2].attr("Disabled").is_none());
+        let span = tags[3].span;
+        assert_eq!(&src[span.start..span.end], r#"<input type="checkbox" />"#);
+        let src = include_str!("../../../tests/react/List.tsx");
+        let m = module_for_extension(src, "tsx");
+        assert!(m.syntax_error.is_none());
+        let attr = m.jsx_elements[1].attr("type").unwrap();
+        assert_eq!(attr.value.as_deref(), Some("radio"));
+        let span = attr.value_span.unwrap();
+        assert_eq!(&src[span.start..span.end], "radio");
+    }
 
     #[test]
     fn javascript_imports_and_spans() {

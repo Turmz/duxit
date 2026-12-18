@@ -281,12 +281,34 @@ fn javascript_diagnostics() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     write(&root, "duxit.json", r#"{"plugins":["@duxit/angular"]}"#);
-    let uri = url(&root, "list.mjs");
     let mut c = Client::start(&root, json!({}));
-    c.notify("textDocument/didOpen",json!({"textDocument":{"uri":uri,"languageId":"javascript","version":1,"text":"export const list = names => names.join(', ');"}}));
-    let diagnostics = c.diagnostics(&uri);
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0]["code"], "duxit/no-join-comma");
+    for (name, language, text) in [
+        (
+            "list.mjs",
+            "javascript",
+            "export const list = names => names.join(', ');",
+        ),
+        (
+            "List.tsx",
+            "typescriptreact",
+            "const List = (names: string[]) => <p>{names.join(', ')}</p>;",
+        ),
+    ] {
+        let uri = url(&root, name);
+        c.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": uri, "languageId": language, "version": 1, "text": text
+            }}),
+        );
+        let diagnostics = c.diagnostics(&uri);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0]["code"], "duxit/no-join-comma");
+        assert_eq!(
+            diagnostics[0]["range"]["start"]["character"],
+            text.find("names.join").unwrap()
+        );
+    }
     assert_eq!(c.request("shutdown", Value::Null), Value::Null);
     c.notify("exit", Value::Null);
     assert!(c.child.wait().unwrap().success());

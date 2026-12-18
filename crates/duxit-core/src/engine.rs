@@ -20,7 +20,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Extensions duxit checks when it walks a folder.
-pub const EXTENSIONS: &[&str] = &["html", "ts", "js", "mjs", "cjs", "scss", "css"];
+pub const EXTENSIONS: &[&str] = &[
+    "html", "ts", "js", "mjs", "cjs", "jsx", "tsx", "scss", "css",
+];
 
 /// One problem in one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -689,9 +691,9 @@ fn parse_file(
     let mut module = None;
     let mut sheet = None;
     match extension(rel) {
-        ext @ ("ts" | "js" | "mjs" | "cjs") => {
+        ext @ ("ts" | "js" | "mjs" | "cjs" | "jsx" | "tsx") => {
             let mut m = typescript::module_for_extension(src, ext);
-            let language = if ext == "ts" {
+            let language = if matches!(ext, "ts" | "tsx") {
                 "TypeScript"
             } else {
                 "JavaScript"
@@ -711,6 +713,15 @@ fn parse_file(
                 templates.push(Parsed {
                     template: template::parse(tpl.text()),
                     inline: Some(tpl),
+                });
+            }
+            if !m.jsx_elements.is_empty() {
+                templates.push(Parsed {
+                    inline: None,
+                    template: template::Template {
+                        elements: std::mem::take(&mut m.jsx_elements),
+                        ..Default::default()
+                    },
                 });
             }
             module = Some(m);
@@ -1099,7 +1110,7 @@ fn apply_directives(
     let mut active: Vec<(usize, &str, &str)> = Vec::new();
     // Only file types duxit parses have comment syntax we know.
     let found = match rel.rsplit_once('.').map(|(_, e)| e) {
-        Some(ext) if EXTENSIONS.contains(&ext) => directives::parse(src, ext == "html"),
+        Some(ext) if EXTENSIONS.contains(&ext) => directives::parse(src, ext),
         _ => Vec::new(),
     };
     for d in &found {
