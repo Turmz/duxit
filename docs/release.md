@@ -60,7 +60,13 @@ release still runs, with the repository secret and no approval step.
    only you can do it.
 3. **Actions → Release** runs: it checks the version, builds the 6 binaries and tests
    linux-x64, darwin-arm64 and win32-x64 in a local test registry. With the environment from
-   step 4, it waits for your approval, then publishes `@duxit/cli-*` and `@duxit/cli`.
+   step 4, it waits for your approval, then publishes the six `@duxit/cli-*` packages.
+   Before publishing `@duxit/cli`, the job downloads each exact version with a fresh npm
+   cache and checks that it contains a nonempty `duxit` or `duxit.exe`. This prevents
+   early `npx` installs from caching a launcher without its platform package.
+   If a download or check fails, the job retries every 10 seconds for up to 12 attempts
+   per package. If npm requires separate approvals, approve the binaries first. If a
+   binary still fails verification, the job stops before submitting the launcher.
 4. A version that is already on npm is skipped, so a failed release can run again ("Re-run
    failed jobs").
 

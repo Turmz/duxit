@@ -7,9 +7,13 @@ set -euo pipefail
 art="$(cd "$1" && pwd)"
 cd "$(dirname "$0")/.."
 
+package_id() {
+  node -p "const p = require('./$1/package.json'); p.name + '@' + p.version"
+}
+
 publish() {
   local dir="$1" id
-  id="$(node -p "const p = require('./$dir/package.json'); p.name + '@' + p.version")"
+  id="$(package_id "$dir")"
   if npm view "$id" version >/dev/null 2>&1; then
     echo "$id is already published: skipped"
     return
@@ -25,5 +29,44 @@ for dir in npm/cli-*; do
   cp "$art/duxit-$key/$exe" "$dir/$exe"
   chmod 755 "$dir/$exe"
   publish "$dir"
+done
+
+# npm can accept a publish before users can download it. An early npx
+# install can then cache the launcher without its optional dependency.
+registry="$(npm config get registry)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+verify_binary() (
+  cd "$work" || exit 1
+  # Use an empty user config and a cold cache, separate from the publisher.
+  local metadata
+  metadata="$(npm pack "$1" --registry "$registry" --userconfig ./empty.npmrc --cache ./cache \
+    --ignore-scripts --prefer-online --fetch-retries=0 --fetch-timeout=15000 --json)" || exit 1
+  node -e '
+      const [pkg] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+      const [id, exe] = process.argv.slice(1);
+      if (pkg.id !== id || !pkg.files.some(f => f.path === exe && f.size > 0)) {
+        console.error("Expected " + exe + " in " + id);
+        process.exit(1);
+      }
+    ' "$1" "$2" <<< "$metadata"
+)
+
+for dir in npm/cli-*; do
+  id="$(package_id "$dir")"
+  exe=duxit
+  case "$dir" in npm/cli-win32-*) exe=duxit.exe ;; esac
+  for attempt in {1..12}; do
+    if verify_binary "$id" "$exe"; then
+      echo "Verified $id"
+      break
+    fi
+    if [[ "$attempt" == 12 ]]; then
+      echo "Cannot download and verify $id. Refusing to publish @duxit/cli." >&2
+      exit 1
+    fi
+    echo "Waiting for $id ($attempt/12)" >&2
+    sleep 10
+  done
 done
 publish npm/duxit
