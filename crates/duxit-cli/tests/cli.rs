@@ -1443,3 +1443,39 @@ fn crlf_files_give_the_same_problems() {
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
 }
+
+#[test]
+fn javascript_modules_scripts_and_commonjs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("duxit.json"), r#"{"plugins":["@duxit/angular"],"rules":{"duxit/no-restricted-import":{"paths":["legacy"]}}}"#).unwrap();
+    for (name, src) in [
+        ("a.js", "const format = names =>\n  names.join(', ');"),
+        ("b.mjs", "export { format } from 'legacy/format';"),
+        ("c.cjs", "module.exports = require('legacy');"),
+        (
+            "clean.js",
+            "import('allowed'); items.join(','); loader.require('legacy'); require(path);",
+        ),
+    ] {
+        std::fs::write(root.join(name), src).unwrap();
+    }
+    let out = duxit(root, &["check", "--format", "json"]);
+    let found = problems(&json(&out));
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found.contains(&("duxit/no-join-comma".into(), "a.js".into(), 2, 3)));
+    for name in ["b.mjs", "c.cjs"] {
+        assert!(
+            found
+                .iter()
+                .any(|(rule, path, _, _)| rule == "duxit/no-restricted-import" && path == name)
+        );
+    }
+    std::fs::write(root.join("bad.js"), "const count: number = 1;").unwrap();
+    let out = duxit(root, &["check", "bad.js"]);
+    assert!(
+        stdout(&out).contains("JavaScript syntax error"),
+        "{}",
+        stdout(&out)
+    );
+}

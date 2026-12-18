@@ -61,12 +61,13 @@ builtin: no-px                               # a Rust check, set up by the rule'
 ```
 
 - `ts.import` matches a specifier and its subpaths, in `import`, `export ... from` and
-  `import()`.
+  `import()`. In JavaScript it also matches direct `require("module")` calls with a
+  static string. This is a syntax check, so a locally defined `require` also matches.
 - `ts.call` arguments are string literals that must match, or `*` for any; extra arguments
   are allowed. In templates it checks interpolations, bound attribute values, `*ngIf` /
   `*ngFor` expressions, `@if` / `@for` / `@switch` / `@case` conditions and `@let` values,
   with pipes cut off.
-- Fixtures may be `html`, `ts`, `scss` or `css`. A ` ```file <path> ` block adds a file to the
+- Fixtures may be `html`, `ts`, `js`, `mjs`, `cjs`, `scss` or `css`. A ` ```file <path> ` block adds a file to the
   temporary project of the fixtures **after** it: an XLF file, a token stylesheet, a component,
   or `duxit.json` to set the rule's options. Each fixture runs in its own temporary project, as
   `fixture.<lang>`.

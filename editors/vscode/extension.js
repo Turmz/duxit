@@ -34,7 +34,7 @@ async function start(folder) {
     `duxit (${folder.name})`,
     { command: cmd, args: ["lsp"], options: { cwd: folder.uri.fsPath } },
     {
-      documentSelector: ["html", "typescript", "scss", "css"].map((language) => ({
+      documentSelector: ["html", "typescript", "javascript", "scss", "css"].map((language) => ({
         scheme: "file",
         language,
         pattern: new vscode.RelativePattern(folder, "**/*"),

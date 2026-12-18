@@ -1,4 +1,4 @@
-//! TypeScript, via oxc.
+//! TypeScript and JavaScript, via oxc.
 
 use crate::{Span, SyntaxError};
 use oxc_ast::ast;
@@ -151,7 +151,7 @@ pub struct Module {
     pub templates: Vec<InlineTemplate>,
     /// `templateUrl` values of `@Component` decorators.
     pub template_urls: Vec<String>,
-    /// Module specifiers of `import`, `export ... from` and `import()`.
+    /// Module specifiers of `import`, `export ... from`, `import()` and JavaScript `require()`.
     pub imports: Vec<Import>,
     /// Every call expression.
     pub calls: Vec<Call>,
@@ -188,9 +188,22 @@ pub fn inline_templates(src: &str) -> Module {
 
 /// Parse `src` once and collect its [`Module`] facts.
 pub fn module(src: &str) -> Module {
+    module_for_extension(src, "ts")
+}
+
+/// Parse a script using the grammar for its file extension.
+pub fn module_for_extension(src: &str, ext: &str) -> Module {
+    use oxc_span::SourceType;
+    let kind = match ext {
+        "js" => SourceType::unambiguous(),
+        "mjs" => SourceType::mjs(),
+        "cjs" => SourceType::cjs(),
+        _ => SourceType::ts(),
+    };
     let alloc = Allocator::default();
-    let ret = parse(&alloc, src);
+    let ret = oxc_parser::Parser::new(&alloc, src, kind).parse();
     let mut finder = Finder {
+        javascript: kind.is_javascript(),
         src,
         out: Module::default(),
     };
@@ -208,6 +221,7 @@ pub fn module(src: &str) -> Module {
 }
 
 struct Finder<'s> {
+    javascript: bool,
     src: &'s str,
     out: Module,
 }
@@ -270,6 +284,18 @@ impl<'a> Visit<'a> for Finder<'_> {
             _ => None,
         };
         if let Some((name, member)) = callee {
+            if self.javascript
+                && !member
+                && name == "require"
+                && let [arg] = it.arguments.as_slice()
+                && let Some(expr) = arg.as_expression()
+                && let Some(source) = static_string(expr)
+            {
+                self.out.imports.push(Import {
+                    source,
+                    span: span_of(oxc_span::GetSpan::span(expr)),
+                });
+            }
             let args = it
                 .arguments
                 .iter()
@@ -329,6 +355,30 @@ impl<'a> Visit<'a> for Finder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn javascript_imports_and_spans() {
+        let cases = [
+            ("js", "const mod = import('pkg');"),
+            ("js", "const mod = require('pkg');"),
+            ("mjs", "import mod from 'pkg';"),
+            ("cjs", "module.exports = require('pkg');"),
+        ];
+        for (ext, src) in cases {
+            let m = module_for_extension(src, ext);
+            assert!(m.syntax_error.is_none(), "{src}");
+            assert_eq!(m.imports.len(), 1);
+            let import = &m.imports[0];
+            assert_eq!(import.source, "pkg");
+            assert_eq!(&src[import.span.start..import.span.end], "'pkg'");
+        }
+        let dynamic = module_for_extension(
+            "require(name); require(`pkg/${name}`); obj.require('pkg');",
+            "cjs",
+        );
+        assert!(dynamic.imports.is_empty());
+        assert_eq!(dynamic.calls.len(), 3);
+    }
 
     #[test]
     fn typescript_parses() {

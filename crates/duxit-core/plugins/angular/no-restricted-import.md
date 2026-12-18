@@ -1,7 +1,7 @@
 ---
 id: duxit/no-restricted-import
 severity: error
-files: ["**/*.ts"]
+files: ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]
 options:
   paths: []
 ---
@@ -29,4 +29,8 @@ export class CartViewModel { constructor(private router: Router) {} }
 ```pass ts
 import { computed, signal } from '@angular/core';
 export class CartViewModel { readonly count = signal(0); readonly empty = computed(() => this.count() === 0); }
+```
+
+```fail cjs
+const router = require('@angular/router');
 ```

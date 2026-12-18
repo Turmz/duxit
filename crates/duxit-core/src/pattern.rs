@@ -11,12 +11,12 @@
 //!
 //! - `template.element`: elements in `.html` files and inline templates.
 //! - `ts.import`: module specifiers of `import`, `export ... from` and
-//!   `import()` in `.ts` files. A specifier matches itself and its subpaths
+//!   `import()` in TypeScript and JavaScript files. A specifier matches itself and its subpaths
 //!   (`@angular/router` matches `@angular/router/testing`).
 //! - `ts.call`: one call per line: `name(args)` or `*.name(args)` (a method
 //!   call on anything). Each argument is a string literal that must match
 //!   the call's argument at that place, or `*` for any argument; more
-//!   arguments in the call are allowed. It checks `.ts` code and the
+//!   arguments in the call are allowed. It checks TypeScript and JavaScript code and the
 //!   expressions in templates (`{{ }}`, bindings, block conditions).
 //! - `builtin`: a check written in Rust (see [`crate::checks`]), for rules
 //!   that are not a pattern. It reads the rule's options.

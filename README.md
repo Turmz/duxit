@@ -1,8 +1,8 @@
 # duxit
 
-**Fast code checks for TypeScript, Angular templates and SCSS, made to work with AI agents.**
+**Fast code checks for JavaScript, TypeScript, Angular templates and SCSS, made to work with AI agents.**
 
-duxit (Latin *dux*, "guide") is one Rust binary that checks your TypeScript, your Angular
+duxit (Latin *dux*, "guide") is one Rust binary that checks JavaScript, TypeScript, Angular
 templates (also the inline `template:` strings) and your SCSS, and the links between them.
 Your rules and their checks live together in one Markdown file, so people and agents see
 *why* a check fired.
@@ -18,14 +18,25 @@ installs the binary.
 
 ## Why
 
-- **One tool for three languages.** ESLint sees TS, Stylelint sees SCSS, and Angular
-  templates fall between them. duxit reads all three.
+- **One tool for scripts, templates and styles.** ESLint sees JS and TS, Stylelint sees SCSS, and Angular
+  templates fall between them. duxit reads them all.
 - **Checks across files.** A template uses an i18n `@@id` that is missing from your `.xlf`
   file. SCSS uses a `--token` that nobody defines. duxit sees it.
 - **The rule and its check in one file.** A rule is Markdown: the "why" for people and
   agents, the check, and `fail` / `pass` examples that test it.
 - **Made for agents.** Short output with a cap, the reason for every problem, safe fixes, and
   hooks so an agent's work and your CI run the same checks.
+
+## JavaScript
+
+With `@duxit/angular` enabled, duxit checks `.js`, `.mjs` and `.cjs` files for
+`no-join-comma` and configured restricted imports. The existing `ts.call` and
+`ts.import` patterns work in JavaScript too. If a rule lists `files`, add the
+JavaScript globs you want, for example `["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]`.
+
+Duxit parses `.mjs` as ES modules and `.cjs` as CommonJS. For `.js` it detects
+script or module syntax from the source. It does not read the package.json `type`
+field. A top-level `return` needs the CommonJS parser (`.cjs`).
 
 ## A rule
 

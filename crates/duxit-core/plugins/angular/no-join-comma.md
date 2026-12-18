@@ -28,3 +28,11 @@ export const csv = (cells: string[]) => cells.join(",");
 ```pass
 <p>{{ tags | listFormat }}</p>
 ```
+
+```fail js
+const label = names => names.join(", ");
+```
+
+```pass mjs
+export const csv = cells => cells.join(",");
+```

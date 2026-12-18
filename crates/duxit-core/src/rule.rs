@@ -24,7 +24,7 @@
 //!
 //! The front matter is YAML, checked against `schema/rule.v0.json`. A
 //! fixture block may name its language after the kind: ` ```fail ts ` is a
-//! `.ts` file whose inline templates are checked; `scss` and `css` too. The
+//! `.ts` file whose inline templates are checked; `js`, `mjs`, `cjs`, `scss` and `css` too. The
 //! default is `html`. The fixture is checked as `fixture.<lang>` at the
 //! root of a temporary project.
 //!
@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 pub struct Rule {
     pub id: String,
     pub severity: Severity,
-    /// Globs the rule applies to. Default: [`DEFAULT_TEMPLATE_FILES`].
+    /// Globs the rule applies to. Defaults to [`DEFAULT_TEMPLATE_FILES`] plus JavaScript for calls and imports.
     pub files: Vec<String>,
     pub ignore: Vec<String>,
     pub fix: Fix,
@@ -230,9 +230,9 @@ impl Rule {
                 }
                 _ => {
                     let lang = lang.unwrap_or_else(|| "html".into());
-                    if !matches!(lang.as_str(), "html" | "ts" | "scss" | "css") {
+                    if !crate::engine::EXTENSIONS.contains(&lang.as_str()) {
                         return Err(err(format!(
-                            "line {line}: fixture language `{lang}` is not supported (html, ts, scss, css)"
+                            "line {line}: fixture language `{lang}` is not supported (html, ts, js, mjs, cjs, scss, css)"
                         )));
                     }
                     fixtures.push(Fixture {
@@ -267,6 +267,13 @@ impl Rule {
                 .iter()
                 .map(|s| s.to_string())
                 .collect();
+            use crate::pattern::Pattern;
+            if check.patterns.iter().any(|p| {
+                matches!(p, Pattern::Call(_) | Pattern::Import(_))
+                    || matches!(p, Pattern::Builtin(name) if name == "restricted-import")
+            }) {
+                files.extend(["**/*.js", "**/*.mjs", "**/*.cjs"].map(String::from));
+            }
         }
         Ok(Rule {
             id: fm.id,
@@ -369,6 +376,20 @@ mod tests {
         ignore: \"packages/ui/**\"\n---\nUse `ui-checkbox`.\n\n\
         ```check\ntemplate.element: input[type=checkbox]\n```\n\nMore prose.\n\n\
         ```fail\n<input type=\"checkbox\">\n```\n\n```pass ts\n@Component({template: ''})\nclass A {}\n```\n";
+
+    #[test]
+    fn script_patterns_respect_explicit_files() {
+        let source = RULE.replace(
+            "template.element: input[type=checkbox]",
+            "ts.import: legacy",
+        );
+        let rule = Rule::parse(&source, "r.md").unwrap();
+        for glob in ["**/*.js", "**/*.mjs", "**/*.cjs"] {
+            assert!(rule.files.iter().any(|file| file == glob));
+        }
+        let limited = source.replace("severity: error", "severity: error\nfiles: ['**/*.ts']");
+        assert_eq!(Rule::parse(&limited, "r.md").unwrap().files, ["**/*.ts"]);
+    }
 
     #[test]
     fn parses_front_matter_check_prose_and_fixtures() {

@@ -270,11 +270,11 @@ LSP server (started: `duxit lsp` and a VS Code extension, see `docs/lsp.md`) · 
 site (started: `docs/index.html` on GitHub Pages).
 
 ### Later: more languages and frameworks
-Today duxit checks `.html`, `.ts`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
+Today duxit checks `.html`, `.ts`, `.js`, `.mjs`, `.cjs`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
 and CSS already work, because Angular templates are HTML. In this order, one PR each:
 
-1. **Vanilla JS**: `.js`, `.mjs`, `.cjs`. oxc already parses them; add the extensions and run
-   the TS rules on them. Small (about 1 day).
+1. **Vanilla JS** (implemented): Oxc parses `.js`, `.mjs` and `.cjs` for `ts.call` and
+   `ts.import` rules, including static CommonJS `require()` calls.
 2. **React (JSX/TSX)**: `.jsx`, `.tsx`. oxc parses JSX; map JSX elements and attributes to
    the template facts, so `template.element` rules (for example `no-native-checkbox`) work
    unchanged. About 1 week.

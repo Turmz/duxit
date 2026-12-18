@@ -1,7 +1,7 @@
 {
   "name": "@duxit/cli",
   "version": "0.1.1",
-  "description": "Fast code checks for TypeScript, Angular templates and SCSS, made for AI agents.",
+  "description": "Fast code checks for JavaScript, TypeScript, Angular templates and SCSS, made for AI agents.",
   "license": "MIT",
   "repository": {
     "type": "git",

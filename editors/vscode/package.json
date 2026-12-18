@@ -1,7 +1,7 @@
 {
   "name": "duxit",
   "displayName": "duxit",
-  "description": "duxit problems as you type in TypeScript, Angular templates and SCSS, with quick fixes.",
+  "description": "duxit problems as you type in JavaScript, TypeScript, Angular templates and SCSS, with quick fixes.",
   "version": "0.1.0",
   "publisher": "duxit",
   "license": "MIT",
@@ -19,6 +19,7 @@
   "activationEvents": [
     "onLanguage:html",
     "onLanguage:typescript",
+    "onLanguage:javascript",
     "onLanguage:scss",
     "onLanguage:css"
   ],
