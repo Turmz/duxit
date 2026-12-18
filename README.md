@@ -1,11 +1,23 @@
 # duxit
 
-**Fast code checks for JavaScript, TypeScript, Angular templates and SCSS, made to work with AI agents.**
+**Fast checks for JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS.**
 
-duxit (Latin *dux*, "guide") is one Rust binary that checks JavaScript, TypeScript, Angular
-templates (also the inline `template:` strings) and your SCSS, and the links between them.
+duxit (Latin *dux*, "guide") is one Rust binary that checks scripts,
+templates and styles together, including inline Angular templates and single-file components.
 Your rules and their checks live together in one Markdown file, so people and agents see
 *why* a check fired.
+
+## Try without adding a dependency
+
+From the project root, run `init` once if you do not have a `duxit.json`.
+It creates the config and a folder for local rules.
+
+```sh
+npx --yes @duxit/cli@latest init
+npx --yes @duxit/cli@latest check
+```
+
+## Install in a project
 
 ```sh
 npm i -D @duxit/cli

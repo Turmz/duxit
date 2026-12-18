@@ -1,7 +1,7 @@
 {
   "name": "@duxit/cli-linux-x64",
-  "version": "0.1.1",
-  "description": "The duxit binary for Linux x64. Install `duxit` instead.",
+  "version": "0.2.0",
+  "description": "The duxit binary for Linux x64. Install `@duxit/cli` instead.",
   "license": "MIT",
   "repository": {
     "type": "git",

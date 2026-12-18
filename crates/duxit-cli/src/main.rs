@@ -25,7 +25,7 @@ use std::process::ExitCode;
 #[command(
     name = "duxit",
     version,
-    about = "Fast code checks for TypeScript, Angular templates and SCSS"
+    about = "Fast code checks for JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS"
 )]
 struct Cli {
     #[command(subcommand)]

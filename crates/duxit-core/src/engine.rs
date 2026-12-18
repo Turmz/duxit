@@ -631,7 +631,12 @@ fn json_type(v: &serde_json::Value) -> &'static str {
 /// Collect checkable files under `dir`. A folder that cannot be read is an
 /// error: skipping it would report "No problems" for files never checked.
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-    let walker = ignore::WalkBuilder::new(dir).require_git(false).build();
+    // A fresh npm project need not have a .gitignore. Skip dependencies
+    // during discovery but allow an explicitly requested directory.
+    let walker = ignore::WalkBuilder::new(dir)
+        .require_git(false)
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != "node_modules")
+        .build();
     for entry in walker {
         let entry = entry.map_err(|e| Error::new(format!("cannot read {}: {e}", dir.display())))?;
         let path = entry.path();
