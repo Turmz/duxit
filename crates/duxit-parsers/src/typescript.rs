@@ -298,20 +298,29 @@ impl<'a> Visit<'a> for Finder<'_> {
             let ast::JSXAttributeItem::Attribute(a) = item else {
                 continue;
             };
-            let literal = match &a.value {
+            let quoted =
+                |v, s: oxc_span::Span| (v, Span::new(s.start as usize + 1, s.end as usize - 1));
+            let (value, value_span) = match &a.value {
                 Some(ast::JSXAttributeValue::StringLiteral(s)) => {
-                    s.value.as_str().map(|v| (v.to_owned(), s.span))
+                    s.value.as_str().map(|v| quoted(v.to_owned(), s.span))
                 }
                 Some(ast::JSXAttributeValue::ExpressionContainer(c)) => c
                     .expression
                     .as_expression()
                     .map(ast::Expression::get_inner_expression)
-                    .and_then(|expr| static_string(expr).map(|v| (v, expr.span()))),
+                    .and_then(|expr| match expr {
+                        // Numeric and boolean literals have no surrounding quotes.
+                        ast::Expression::NumericLiteral(n) => {
+                            Some((n.value.to_string(), span_of(n.span)))
+                        }
+                        ast::Expression::BooleanLiteral(b) => {
+                            Some((b.value.to_string(), span_of(b.span)))
+                        }
+                        _ => static_string(expr).map(|v| quoted(v, expr.span())),
+                    }),
                 _ => None,
-            };
-            let (value, value_span) = literal
-                .map(|(v, s)| (v, Span::new(s.start as usize + 1, s.end as usize - 1)))
-                .unzip();
+            }
+            .unzip();
             attrs.push(Attr {
                 name: text(a.name.span()),
                 value,
@@ -455,6 +464,20 @@ mod tests {
         assert_eq!(attr.value.as_deref(), Some("radio"));
         let span = attr.value_span.unwrap();
         assert_eq!(&src[span.start..span.end], "radio");
+    }
+
+    #[test]
+    fn jsx_numeric_and_boolean_values_keep_unquoted_spans() {
+        let src = "const field = <input tabIndex={12} aria-hidden={true} title={label} />;";
+        let m = module_for_extension(src, "tsx");
+        let el = &m.jsx_elements[0];
+        for (name, expected) in [("tabIndex", "12"), ("aria-hidden", "true")] {
+            let attr = el.attr(name).unwrap();
+            assert_eq!(attr.value.as_deref(), Some(expected));
+            let span = attr.value_span.unwrap();
+            assert_eq!(&src[span.start..span.end], expected);
+        }
+        assert!(el.attr("title").unwrap().value.is_none());
     }
 
     #[test]

@@ -7,28 +7,36 @@ use crate::{CONFIG_FILE, Error, Result};
 use std::path::{Path, PathBuf};
 
 /// The built-in plugins.
-pub const NAMES: &[&str] = &["@duxit/angular"];
+pub const NAMES: &[&str] = &["@duxit/angular", "@duxit/standard-rules"];
 
 macro_rules! rule {
-    ($file:literal) => {
+    ($plugin:literal, $file:literal) => {
         (
-            "@duxit/angular",
+            concat!("@duxit/", $plugin),
             $file,
-            include_str!(concat!("../plugins/angular/", $file)),
+            include_str!(concat!("../plugins/", $plugin, "/", $file)),
         )
     };
 }
 
 /// `(plugin, file name, text)` of every built-in rule.
 pub const RULES: &[(&str, &str, &str)] = &[
-    rule!("hover-needs-fallback.md"),
-    rule!("i18n-id-exists.md"),
-    rule!("no-join-comma.md"),
-    rule!("no-legacy-control-flow.md"),
-    rule!("no-menu-role-without-keys.md"),
-    rule!("no-px.md"),
-    rule!("no-restricted-import.md"),
-    rule!("reduced-motion.md"),
+    rule!("angular", "hover-needs-fallback.md"),
+    rule!("angular", "i18n-id-exists.md"),
+    rule!("angular", "no-join-comma.md"),
+    rule!("angular", "no-legacy-control-flow.md"),
+    rule!("angular", "no-menu-role-without-keys.md"),
+    rule!("angular", "no-px.md"),
+    rule!("angular", "no-restricted-import.md"),
+    rule!("angular", "reduced-motion.md"),
+    rule!("standard-rules", "i18n-attribute-exists.md"),
+    rule!("standard-rules", "no-hidden-tabstop.md"),
+    rule!("standard-rules", "no-javascript-url.md"),
+    rule!("standard-rules", "no-legacy-animations.md"),
+    rule!("standard-rules", "no-nested-light-dark.md"),
+    rule!("standard-rules", "no-obsolete-html.md"),
+    rule!("standard-rules", "no-positive-tabindex.md"),
+    rule!("standard-rules", "no-zoom-lock.md"),
 ];
 
 /// Parse the rules of every built-in plugin in `plugins`. Other names are
@@ -116,12 +124,16 @@ pub fn load_each(root: &Path, plugins: &[String]) -> Result<Vec<(PathBuf, Result
 
 /// The web page of a built-in rule, from its path (`<plugin>/<file>`).
 pub fn url(path: &str) -> Option<String> {
-    let file = path.strip_prefix("@duxit/angular/")?;
-    RULES.iter().any(|(_, f, _)| *f == file).then(|| {
-        format!(
-            "https://github.com/Turmz/duxit/blob/master/crates/duxit-core/plugins/angular/{file}"
-        )
-    })
+    let (plugin, file) = path.rsplit_once('/')?;
+    RULES
+        .iter()
+        .any(|(p, f, _)| *p == plugin && *f == file)
+        .then(|| {
+            let dir = plugin.trim_start_matches("@duxit/");
+            format!(
+                "https://github.com/Turmz/duxit/blob/master/crates/duxit-core/plugins/{dir}/{file}"
+            )
+        })
 }
 
 /// Parse one built-in rule. Its path is `<plugin>/<file>`.
@@ -146,7 +158,17 @@ mod tests {
             assert!(t.ok(), "{file}: {:?}", t.failures);
             assert_eq!(format!("duxit/{}", file.trim_end_matches(".md")), t.rule);
         }
-        assert_eq!(ids.len(), 8);
+        assert_eq!(ids.len(), RULES.len());
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), RULES.len(), "built-in rule IDs must be unique");
+        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 8);
+        assert_eq!(url("@duxit/standard-rules/no-px.md"), None);
+        assert!(
+            url("@duxit/standard-rules/no-zoom-lock.md")
+                .unwrap()
+                .ends_with("/plugins/standard-rules/no-zoom-lock.md")
+        );
         assert_eq!(rules(&["@duxit/angular".into()]).unwrap().len(), 8);
         assert!(rules(&["@acme/x".into()]).unwrap().is_empty());
         assert!(
