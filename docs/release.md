@@ -64,7 +64,7 @@ release still runs, with the repository secret and no approval step.
 4. A version that is already on npm is skipped, so a failed release can run again ("Re-run
    failed jobs").
 
-Check: `npm view duxit version` shows the new version, and `npm i -D duxit` works in a
+Check: `npm view @duxit/cli version` shows the new version, and `npm i -D @duxit/cli` works in a
 project.
 
 ## Token

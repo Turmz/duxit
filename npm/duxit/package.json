@@ -1,6 +1,6 @@
 {
-  "name": "duxit",
-  "version": "0.1.0",
+  "name": "@duxit/cli",
+  "version": "0.1.1",
   "description": "Fast code checks for TypeScript, Angular templates and SCSS, made for AI agents.",
   "license": "MIT",
   "repository": {
@@ -18,11 +18,11 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@duxit/cli-linux-x64": "0.1.0",
-    "@duxit/cli-linux-arm64": "0.1.0",
-    "@duxit/cli-darwin-x64": "0.1.0",
-    "@duxit/cli-darwin-arm64": "0.1.0",
-    "@duxit/cli-win32-x64": "0.1.0",
-    "@duxit/cli-win32-arm64": "0.1.0"
+    "@duxit/cli-linux-x64": "0.1.1",
+    "@duxit/cli-linux-arm64": "0.1.1",
+    "@duxit/cli-darwin-x64": "0.1.1",
+    "@duxit/cli-darwin-arm64": "0.1.1",
+    "@duxit/cli-win32-x64": "0.1.1",
+    "@duxit/cli-win32-arm64": "0.1.1"
   }
 }

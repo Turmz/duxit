@@ -69,7 +69,7 @@ jobs:
       - run: cargo build --release --locked -p duxit-cli --target aarch64-pc-windows-msvc
 
   npm:
-    # PLAN.md Phase 5 acceptance: `npm i -D duxit` works on Ubuntu, macOS
+    # PLAN.md Phase 5 acceptance: `npm i -D @duxit/cli` works on Ubuntu, macOS
     # and Windows, and a JS rule runs with no Node process (Node only starts
     # the binary).
     name: npm install (${{ matrix.os }})

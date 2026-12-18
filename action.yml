@@ -27,7 +27,7 @@ runs:
         DUXIT_VERSION: ${{ inputs.version }}
         DUXIT_ARGS: ${{ inputs.args }}
       run: |
-        # The project's own duxit (npm i -D duxit) first, so CI and editors
+        # The project's own duxit (npm i -D @duxit/cli) first, so CI and editors
         # agree. npm workspaces may hoist it to a folder above.
         duxit=()
         if [ -n "$DUXIT_COMMAND" ]; then
@@ -44,7 +44,7 @@ runs:
           done
         fi
         if [ ${#duxit[@]} -eq 0 ]; then
-          duxit=(npx --yes "duxit@$DUXIT_VERSION")
+          duxit=(npx --yes --package "@duxit/cli@$DUXIT_VERSION" duxit)
         fi
         echo "Running ${duxit[*]}"
         # Split args on spaces, but pass globs such as `src/**/*.scss` to duxit.

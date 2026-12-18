@@ -60,7 +60,7 @@ Out of scope for now: runtime/browser behaviour (Playwright stays separate) and 
 | 13 | Sharing rules | **Rule plugins via npm**, e.g. `@duxit/angular`, `@opticaal/duxit-rules`. | Installs like ESLint configs. |
 | 14 | Audience | **Public repo `Turmz/duxit`, but v0 is for the owner first.** Polish comes after dogfooding. | Owner wants it public; v0 doesn't need to be polished. |
 | 15 | Autofix | **Safe fixes only** (cannot change behaviour, e.g. px→rem). Riskier fixes are shown as a patch for the agent or person to apply. | |
-| 16 | Install | **npm** (`npm i -D duxit`) with **prebuilt Rust binaries per OS**, like Biome. The owner uses **Ubuntu (desktop) and macOS (laptop)**, so ship linux-x64, linux-arm64, darwin-x64 and darwin-arm64 first. Windows later. | Frontend devs already have npm; plugins come from npm too. |
+| 16 | Install | **npm** (`npm i -D @duxit/cli`; npm refused the unscoped name `duxit` as too similar to other packages) with **prebuilt Rust binaries per OS**, like Biome. The owner uses **Ubuntu (desktop) and macOS (laptop)**, so ship linux-x64, linux-arm64, darwin-x64 and darwin-arm64 first. Windows later. | Frontend devs already have npm; plugins come from npm too. |
 | 17 | Angular syntax | **Modern + legacy:** `@if/@for/@switch/@defer/@let`, `ng-container`, `ng-template`, *and* `*ngIf/*ngFor/*ngSwitch`. Also bindings, events, i18n attributes and ICU. | A rule must be able to ban legacy syntax. |
 | 18 | Template locations | **Both external `.html` and inline `template:` strings** in components, with correct line/column mapping back to the `.ts` file. | Inline templates are common. |
 | 19 | First build step | **Parser spike before any rules** (see §6, Phase 0). | Rust parser maturity, above all for Angular templates and SCSS, is the biggest risk. |
@@ -261,7 +261,7 @@ Goal: prove Rust can parse real code correctly and fast.
 3. npm distribution: `duxit` package + per-OS binary packages (linux-x64/arm64,
    darwin-x64/arm64).
 4. Move rules 9–10 into a real `@opticaal/duxit-rules` plugin (private, for dogfooding).
-5. **Acceptance:** `npm i -D duxit` works on Ubuntu and macOS; one JS rule runs with no Node
+5. **Acceptance:** `npm i -D @duxit/cli` works on Ubuntu and macOS; one JS rule runs with no Node
    process; CI in the owner's repo runs `npx duxit check`.
 
 ### Later (not v0)

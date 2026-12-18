@@ -25,7 +25,7 @@ try {
   bin = require.resolve(`${pkg}/${exe}`);
 } catch {
   console.error(
-    `duxit: ${pkg} is not installed. Install duxit again without --omit=optional or --no-optional.`,
+    `duxit: ${pkg} is not installed. Install @duxit/cli again without --omit=optional or --no-optional.`,
   );
   process.exit(2);
 }
