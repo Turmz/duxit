@@ -72,6 +72,8 @@ Duxit checks `.vue` files in place. It reads HTML templates, JavaScript and
 TypeScript scripts (including `<script setup>`), and CSS and SCSS style blocks.
 Locations and safe fixes refer to the original component.
 
+- Component selectors match both `UiCheckbox` and `ui-checkbox`, and bound props
+  match both `:modelValue` and `:model-value`.
 - Match directives as written, for example `template.element: input[:checked][@change]`
   or `template.element: section[v-if]`. The long form `v-bind:checked` and shorthand
   `:checked` are distinct attribute names.
@@ -79,7 +81,7 @@ Locations and safe fixes refer to the original component.
   `ts.import` for script imports. Add `**/*.vue` to explicit rule globs.
 - Test a whole component in a `fail vue` or `pass vue` fixture.
 
-External `src` references are not followed. Duxit skips unsupported block
+Duxit skips expressions in `v-pre` subtrees. External `src` references are not followed. Duxit skips unsupported block
 languages such as Less. It does not evaluate dynamic bindings.
 
 ## A rule

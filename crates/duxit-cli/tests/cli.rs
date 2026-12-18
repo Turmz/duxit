@@ -1683,3 +1683,70 @@ ts.call: legacy()
     // A Sass variable can participate in arithmetic. Only the CSS declaration is safe.
     assert_eq!(fixed, src.replace("8px", "0.5rem"));
 }
+
+#[test]
+fn vue_binding_calls_and_component_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".duxit/rules")).unwrap();
+    std::fs::write(
+        root.join("duxit.json"),
+        r#"{"plugins":["@duxit/angular"],"cap":30}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".duxit/rules/bindings.md"),
+        r#"---
+id: demo/bindings
+severity: error
+---
+Check bindings.
+```check
+template.element: ui-checkbox[:model-value]
+ts.call: isOn()
+ts.call: buildClasses()
+ts.call: getPropName()
+ts.call: getEvent()
+ts.call: first()
+ts.call: second()
+ts.call: ignored()
+ts.call: legacy()
+```
+"#,
+    )
+    .unwrap();
+    let src = include_str!("../../../tests/vue/Bindings.vue");
+    std::fs::write(root.join("Bindings.vue"), src).unwrap();
+    let out = duxit(root, &["check", "--format", "json"]);
+    let mut found = problems(&json(&out));
+    found.sort();
+    let names = [
+        "<UiCheckbox",
+        "isOn()",
+        "buildClasses()",
+        "getPropName()",
+        "getEvent()",
+        "first()",
+        "second()",
+        "names.join",
+    ];
+    let expected = names.map(|name| {
+        let rule = if name == "names.join" {
+            "duxit/no-join-comma"
+        } else {
+            "demo/bindings"
+        };
+        let (line, col) = src
+            .lines()
+            .enumerate()
+            .find_map(|(i, l)| l.find(name).map(|p| (i + 1, p + 1)))
+            .unwrap();
+        (
+            rule.to_owned(),
+            "Bindings.vue".to_owned(),
+            line as u64,
+            col as u64,
+        )
+    });
+    assert_eq!(found, expected, "{}", stdout(&out));
+}

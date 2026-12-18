@@ -49,7 +49,11 @@ pub fn parse(src: &str) -> Component {
         match (tag.name.as_str(), lang) {
             ("template", "" | "html") => collect_template(&body, &mut out.template),
             ("script", "" | "js" | "ts" | "jsx" | "tsx") => {
-                let ext = if lang.is_empty() { "js" } else { lang };
+                let ext = if matches!(lang, "" | "js") {
+                    "mjs"
+                } else {
+                    lang
+                };
                 let module = typescript::module_for_extension(&src[range.start..range.end], ext);
                 out.add_script(module, range.start);
             }
@@ -57,14 +61,22 @@ pub fn parse(src: &str) -> Component {
                 let sheet = scss::stylesheet(&src[range.start..range.end]);
                 out.add_style(sheet, range.start);
             }
-            _ => {}
+            // Custom blocks can contain JSON, Markdown or other non-HTML text.
+            _ => out.errors.retain(|e| {
+                !e.span
+                    .is_some_and(|s| (range.start..range.end).contains(&s.start))
+            }),
         }
     }
     out
 }
 
 fn collect_template(body: &HtmlSyntaxNode, template: &mut Template) {
+    let mut raw_until = 0;
     for node in body.descendants() {
+        if usize::from(node.text_trimmed_range().start()) < raw_until {
+            continue;
+        }
         match node.kind() {
             // Interpolations and the right-hand expression of v-for.
             K::HTML_TEXT_EXPRESSION => template.expressions.push(span(node.text_trimmed_range())),
@@ -72,8 +84,27 @@ fn collect_template(body: &HtmlSyntaxNode, template: &mut Template) {
                 let Some(mut el) = opening_tag(&node) else {
                     continue;
                 };
-                el.case_sensitive = true;
+                el.names = crate::template::Names::Vue;
+                if el.attr("v-pre").is_some() {
+                    let root = if node.kind() == K::HTML_OPENING_ELEMENT {
+                        node.parent().unwrap_or(node)
+                    } else {
+                        node
+                    };
+                    raw_until = span(root.text_trimmed_range()).end;
+                    template.elements.push(el);
+                    continue;
+                }
                 for a in &el.attrs {
+                    if let Some((prefix, arg)) = a.name.split_once('[')
+                        && (prefix.starts_with([':', '@', '#']) || prefix.starts_with("v-"))
+                        && let Some(end) = arg.rfind(']')
+                    {
+                        let start = a.span.start + prefix.len() + 1;
+                        template
+                            .expressions
+                            .push(crate::Span::new(start, start + end));
+                    }
                     // Preserve directive names as written for attribute selectors.
                     if (a.name.starts_with([':', '@']) || a.name.starts_with("v-"))
                         && a.name != "v-for"
@@ -87,6 +118,69 @@ fn collect_template(body: &HtmlSyntaxNode, template: &mut Template) {
             _ => {}
         }
     }
+}
+
+/// Vue allows a hyphenated component or prop spelling in place of camel case.
+/// Do not conflate single-word components such as Input with native input.
+pub(crate) fn equivalent(a: &str, b: &str) -> bool {
+    fn kebab(s: &str) -> String {
+        let mut out = String::new();
+        for (i, c) in s.char_indices() {
+            if i > 0 && c.is_ascii_uppercase() && !out.ends_with([':', '-']) {
+                out.push('-');
+            }
+            out.push(c.to_ascii_lowercase());
+        }
+        out
+    }
+    (a.contains('-') || b.contains('-')) && kebab(a) == kebab(b)
+}
+
+fn entity(raw: &str) -> Option<String> {
+    if let Some(number) = raw.strip_prefix("&#") {
+        let number = number.strip_suffix(';')?;
+        let code = if let Some(hex) = number.strip_prefix(['x', 'X']) {
+            u32::from_str_radix(hex, 16).ok()?
+        } else {
+            number.parse().ok()?
+        };
+        return char::from_u32(code).map(|c| c.to_string());
+    }
+    swc_html_utils::HTML_ENTITIES
+        .get(raw)
+        .map(|e| e.characters.clone())
+}
+
+/// Decode character references and map decoded byte boundaries back to source.
+pub fn expression_calls(raw: &str) -> Vec<typescript::Call> {
+    if !raw.contains('&') {
+        return typescript::expression_calls(raw);
+    }
+    let mut decoded = String::new();
+    let mut offsets = Vec::new();
+    let mut pos = 0;
+    while pos < raw.len() {
+        let rest = &raw[pos..];
+        if rest.starts_with('&')
+            && let Some(end) = rest.bytes().take(40).position(|b| b == b';')
+            && let Some(value) = entity(&rest[..=end])
+        {
+            offsets.extend(std::iter::repeat_n(pos, value.len()));
+            decoded.push_str(&value);
+            pos += end + 1;
+        } else {
+            let c = rest.chars().next().unwrap();
+            offsets.extend(pos..pos + c.len_utf8());
+            decoded.push(c);
+            pos += c.len_utf8();
+        }
+    }
+    offsets.push(raw.len());
+    let mut calls = typescript::expression_calls(&decoded);
+    for c in &mut calls {
+        c.span = crate::Span::new(offsets[c.span.start], offsets[c.span.end]);
+    }
+    calls
 }
 
 impl Component {
@@ -146,6 +240,20 @@ impl Component {
 mod tests {
     use super::*;
     use crate::Span;
+    #[test]
+    fn pre_and_entities_preserve_original_ranges() {
+        let c = parse(include_str!("../../../tests/vue/Bindings.vue"));
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        assert!(c.template.elements.iter().all(|e| e.name != "span"));
+        assert!(equivalent("MyButton", "my-button"));
+        assert!(equivalent(":model-value", ":modelValue"));
+        let raw = "ok &amp;&amp; names.join(&#x22;, &#34;)";
+        let calls = expression_calls(raw);
+        let s = calls[0].span;
+        assert_eq!(&raw[s.start..s.end], "names.join(&#x22;, &#34;)");
+        assert_eq!(calls[0].args[0].as_deref(), Some(", "));
+    }
+
     #[test]
     fn component_names_and_script_errors_use_original_source() {
         let src = "<template><Input label='π' /></template>\n<script setup>const x = ;</script>";

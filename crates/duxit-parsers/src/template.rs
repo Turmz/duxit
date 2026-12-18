@@ -43,11 +43,18 @@ pub struct Template {
     pub expressions: Vec<Span>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Names {
+    Html,
+    Exact,
+    Vue,
+}
+
 /// An element: `<name attr ...>` or `<name ... />`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
     /// JSX and Vue names distinguish components from native tags (Input vs input).
-    pub case_sensitive: bool,
+    pub names: Names,
     /// The tag name as written (`input`, `app-card`, `svg:rect`).
     pub name: String,
     /// The opening tag, from `<` to `>`.
@@ -58,11 +65,12 @@ pub struct Element {
 impl Element {
     /// Match a tag or attribute name using the source language's casing.
     pub fn name_matches(&self, actual: &str, expected: &str) -> bool {
-        if self.case_sensitive {
-            actual == expected
-        } else {
-            actual.eq_ignore_ascii_case(expected)
-        }
+        actual == expected
+            || match self.names {
+                Names::Html => actual.eq_ignore_ascii_case(expected),
+                Names::Exact => false,
+                Names::Vue => crate::vue::equivalent(actual, expected),
+            }
     }
 
     /// The first attribute with this name.
@@ -125,7 +133,7 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode) -> Option<El
         }
     }
     Some(Element {
-        case_sensitive: false,
+        names: Names::Html,
         name: name?,
         span: span(node.text_trimmed_range()),
         attrs,

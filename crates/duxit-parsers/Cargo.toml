@@ -21,6 +21,7 @@ oxc_ast = "0.163"
 oxc_ast_visit = "0.163"
 oxc_parser = "0.163"
 oxc_span = "0.163"
+swc_html_utils = "18"
 
 [lints]
 workspace = true

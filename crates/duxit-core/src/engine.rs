@@ -728,12 +728,16 @@ fn parse_file(
         }
         "vue" => {
             let component = duxit_parsers::vue::parse(src);
-            for error in component.errors {
+            if let Some(error) = component.errors.first() {
                 let span = error.span.unwrap_or_default();
                 errors.push((
                     span.start,
                     span.end,
-                    format!("Vue syntax error: {}", error.message),
+                    format!(
+                        "Vue syntax error: {}{}",
+                        error.message,
+                        more(component.errors.len())
+                    ),
                 ));
             }
             templates.push(Parsed {
@@ -847,7 +851,12 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
                         Some(t) => &t.text()[e.start..e.end],
                         None => &file.src[e.start..e.end],
                     };
-                    for c in typescript::module(text).calls {
+                    let calls = if extension(file.rel) == "vue" {
+                        duxit_parsers::vue::expression_calls(text)
+                    } else {
+                        typescript::expression_calls(text)
+                    };
+                    for c in calls {
                         if call.matches(&c) {
                             let (s, t) = (e.start + c.span.start, e.start + c.span.end);
                             out.push(hit(p.pos(s), p.pos(t), message(&c)));
