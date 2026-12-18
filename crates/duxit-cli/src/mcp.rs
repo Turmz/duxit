@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 /// Protocol versions this server speaks, newest first.
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-pub fn run() -> Result<(), Error> {
+pub fn run(allow_proposals: bool) -> Result<(), Error> {
     let cwd = std::env::current_dir().map_err(|e| Error::new(format!("current folder: {e}")))?;
+    // Pin the write destination at startup. Tool arguments cannot select a project.
+    let proposal_root = allow_proposals.then(|| find_root(&cwd)).transpose()?;
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout();
     let mut line = Vec::new();
@@ -31,7 +33,7 @@ pub fn run() -> Result<(), Error> {
         if line.trim_ascii().is_empty() {
             continue;
         }
-        if let Some(reply) = handle(&cwd, &line) {
+        if let Some(reply) = handle(&cwd, proposal_root.as_deref(), &line) {
             writeln!(stdout, "{reply}")
                 .and_then(|()| stdout.flush())
                 .map_err(|e| Error::new(format!("mcp: {e}")))?;
@@ -41,7 +43,7 @@ pub fn run() -> Result<(), Error> {
 }
 
 /// The reply to one line; `None` when it holds only notifications.
-fn handle(cwd: &Path, line: &[u8]) -> Option<Value> {
+fn handle(cwd: &Path, proposal_root: Option<&Path>, line: &[u8]) -> Option<Value> {
     let Ok(msg) = serde_json::from_slice::<Value>(line) else {
         return Some(error(Value::Null, -32700, "not valid JSON"));
     };
@@ -49,15 +51,18 @@ fn handle(cwd: &Path, line: &[u8]) -> Option<Value> {
         // A batch (protocol 2025-03-26): one reply array for its requests.
         Value::Array(batch) if batch.is_empty() => Some(error(Value::Null, -32600, "empty batch")),
         Value::Array(batch) => {
-            let replies: Vec<Value> = batch.into_iter().filter_map(|m| reply(cwd, m)).collect();
+            let replies: Vec<Value> = batch
+                .into_iter()
+                .filter_map(|m| reply(cwd, proposal_root, m))
+                .collect();
             (!replies.is_empty()).then_some(Value::Array(replies))
         }
-        msg => reply(cwd, msg),
+        msg => reply(cwd, proposal_root, msg),
     }
 }
 
 /// The reply to one message; `None` for a notification.
-fn reply(cwd: &Path, msg: Value) -> Option<Value> {
+fn reply(cwd: &Path, proposal_root: Option<&Path>, msg: Value) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let params = &msg["params"];
     let result = match msg["method"].as_str().unwrap_or("") {
@@ -75,13 +80,14 @@ fn reply(cwd: &Path, msg: Value) -> Option<Value> {
             })
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools": tools()}),
+        "tools/list" => json!({"tools": tools(proposal_root.is_some())}),
         "tools/call" => {
             let args = &params["arguments"];
             let out = match params["name"].as_str().unwrap_or("") {
                 "rules_for_file" => rules_for_file(cwd, str_arg(args, "path")),
                 "explain_rule" => explain_rule(cwd, str_arg(args, "rule")),
                 "check" => check(cwd, str_arg(args, "path"), args["content"].as_str()),
+                "propose" => propose(proposal_root, args),
                 name => Err(Error::new(format!("no tool `{name}`"))),
             };
             // A tool error is a result the agent reads, not a protocol error.
@@ -111,25 +117,25 @@ fn str_arg<'a>(args: &'a Value, name: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| Error::new(format!("missing string argument `{name}`")))
 }
 
-fn tools() -> Value {
+fn tools(allow_proposals: bool) -> Vec<Value> {
     let path = json!({"type": "string", "description": "File path, absolute or relative to the project folder."});
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
-    json!([
-        {
+    let mut tools = vec![
+        json!({
             "name": "rules_for_file",
             "title": "Rules for a file",
             "description": "The duxit rules that apply to a file (it need not exist yet): id, severity and what each wants. Call it before you write the file.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
             "annotations": read_only,
-        },
-        {
+        }),
+        json!({
             "name": "explain_rule",
             "title": "Explain a rule",
             "description": "The full text of a duxit rule: why it exists, what to do instead, its options.",
             "inputSchema": {"type": "object", "properties": {"rule": {"type": "string", "description": "Rule id, for example duxit/no-px."}}, "required": ["rule"]},
             "annotations": read_only,
-        },
-        {
+        }),
+        json!({
             "name": "check",
             "title": "Check a file",
             "description": "Check a file with duxit and list its problems. Give `content` to check a draft without writing it; without it, the file on disk is checked.",
@@ -138,8 +144,39 @@ fn tools() -> Value {
                 "content": {"type": "string", "description": "The file's text to check instead of the file on disk."},
             }, "required": ["path"]},
             "annotations": read_only,
-        },
-    ])
+        }),
+    ];
+    if allow_proposals {
+        tools.push(json!({
+            "name": "propose",
+            "title": "Propose a Duxit rule",
+            "description": "Test a complete Markdown rule with pass and fail fixtures. Save a new proposal for a person to review, without activating it or replacing an existing proposal.",
+            "inputSchema": {"type":"object", "properties": {
+                "content":{"type":"string", "description":"Rule Markdown including front matter, prose, check and fixtures."}
+            }, "required":["content"], "additionalProperties":false},
+            "annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+        }));
+    }
+    tools
+}
+
+fn propose(root: Option<&Path>, args: &Value) -> Result<String, Error> {
+    let root = root.ok_or_else(|| Error::new("propose requires duxit mcp --allow-proposals"))?;
+    let content = str_arg(args, "content")?;
+    if args.as_object().is_some_and(|obj| obj.len() != 1) {
+        return Err(Error::new("propose accepts only content"));
+    }
+    let (id, test) = duxit_core::proposal::propose_new(root, content)?;
+    if !test.ok() {
+        return Err(Error::new(format!(
+            "Not proposed: {}",
+            test.failures.join("\n")
+        )));
+    }
+    Ok(format!(
+        "Proposed {} as {}. A person can review it with duxit accept {id}.",
+        test.rule, test.path
+    ))
 }
 
 /// The project around `path`, its root-relative name and the absolute path.
@@ -206,7 +243,7 @@ mod tests {
     use super::*;
 
     fn handle(line: &[u8]) -> Option<Value> {
-        super::handle(Path::new("/"), line)
+        super::handle(Path::new("/"), None, line)
     }
 
     #[test]

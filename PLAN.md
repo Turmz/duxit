@@ -265,7 +265,7 @@ Goal: prove Rust can parse real code correctly and fast.
    process; CI in the owner's repo runs `npx duxit check`.
 
 ### Later (not v0)
-LSP server (started: `duxit lsp` and a VS Code extension with quick fixes and `source.fixAll.duxit`, see `docs/lsp.md`) · MCP server (started: `duxit mcp`, see `docs/mcp.md`) · GitHub Action with PR annotations (started: `action.yml`, see `docs/github-action.md`) · `openPurpose` setting in
+LSP server (started: `duxit lsp` and a VS Code extension with quick fixes and `source.fixAll.duxit`, see `docs/lsp.md`) · MCP server (started: `duxit mcp` with optional rule proposals, see `docs/mcp.md`) · GitHub Action with PR annotations (started: `action.yml`, see `docs/github-action.md`) · `openPurpose` setting in
 `duxit.json` · Windows binaries (started: win32-x64 and win32-arm64, see `docs/windows.md`) · optional ESLint bridge · duxit.dev docs
 site (started: `docs/index.html` on GitHub Pages).
 

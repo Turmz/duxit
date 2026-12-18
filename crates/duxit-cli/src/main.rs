@@ -93,7 +93,11 @@ enum Command {
     Lsp,
     /// Run an MCP server on stdin/stdout, for AI agents: the rules for a
     /// file, a rule's text, and a check of (unsaved) text.
-    Mcp,
+    Mcp {
+        /// Allow agents to create new rule proposals for human review.
+        #[arg(long)]
+        allow_proposals: bool,
+    },
     /// Run every rule's `fail` and `pass` fixtures.
     TestRules {
         #[arg(long, value_enum, default_value_t = Format::Text)]
@@ -185,7 +189,7 @@ fn main() -> ExitCode {
         Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
         Command::Lsp => lsp::run().map(|()| 0),
-        Command::Mcp => mcp::run().map(|()| 0),
+        Command::Mcp { allow_proposals } => mcp::run(allow_proposals).map(|()| 0),
     };
     match result {
         Ok(code) => ExitCode::from(code),
