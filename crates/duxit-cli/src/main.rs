@@ -109,6 +109,8 @@ enum Agent {
 enum Format {
     Text,
     Json,
+    /// GitHub Actions annotations: problems show on the PR's changed lines.
+    Github,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -234,7 +236,11 @@ fn check(
     // Rule, config and hook changes are listed so a reviewer sees them: an
     // agent could have made them by getting around the hooks.
     if phase != Phase::Edit {
-        outcome.protected_changes = agent::protected_changes(&project.root);
+        // Not fatal: the check itself still ran. But say why the list is missing.
+        match agent::protected_changes(&project.root) {
+            Ok(list) => outcome.protected_changes = list,
+            Err(e) => eprintln!("duxit: note: cannot list rule and config changes: {e}"),
+        }
     }
     let list = outcome.protected_changes.join(", ");
     match format {
@@ -251,11 +257,17 @@ fn check(
                     shown.join(", ")
                 );
                 if std::env::var_os("GITHUB_ACTIONS").is_some() {
-                    println!("::warning title=duxit::Rules, config or agent hooks changed: {list}");
+                    print!("{}", paths::github_warning(&outcome.protected_changes));
                 }
             }
         }
         Format::Json => print!("{}", report::json(&outcome, &rules, cap)),
+        Format::Github => {
+            print!("{}", paths::github(&outcome, &project.root, cwd));
+            if !list.is_empty() {
+                print!("{}", paths::github_warning(&outcome.protected_changes));
+            }
+        }
     }
     Ok(if outcome.blocking() > 0 { 1 } else { 0 })
 }
@@ -335,7 +347,8 @@ fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
             });
             println!("{}", serde_json::to_string_pretty(&v).expect("serializes"));
         }
-        Format::Text => {
+        // Rule tests have no file positions to annotate.
+        Format::Text | Format::Github => {
             for r in &results {
                 if r.ok() {
                     println!(

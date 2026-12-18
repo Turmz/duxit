@@ -13,6 +13,7 @@ const RULE: &str = include_str!(
 
 fn duxit(cwd: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -29,6 +30,7 @@ fn text(b: &[u8]) -> String {
 fn hook(root: &Path, mut input: Value) -> (i32, Value) {
     input["cwd"] = json!(root.to_str().unwrap());
     let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(["hook", "claude"])
         .current_dir(root)
         .stdin(Stdio::piped())
@@ -253,6 +255,7 @@ fn hooks_outside_a_project_or_with_bad_input_never_block() {
     let (code, v) = hook(dir.path(), json!({"hook_event_name": "Stop"}));
     assert_eq!((code, v), (0, Value::Null));
     let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(["hook", "claude"])
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
@@ -352,6 +355,7 @@ fn ci_lists_changes_to_rules_config_and_hooks() {
         ])
     );
     let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(["check"])
         .current_dir(root)
         .env("GITHUB_ACTIONS", "true")
@@ -365,6 +369,7 @@ fn ci_lists_changes_to_rules_config_and_hooks() {
     assert!(s.contains("::warning title=duxit::"), "{s}");
     // From a subfolder, the list is relative to it; the annotation is not.
     let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(["check", ".."])
         .current_dir(root.join("src"))
         .env("GITHUB_ACTIONS", "true")
@@ -544,4 +549,96 @@ fn init_widens_a_narrow_matcher() {
     let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
     assert_eq!(pre.len(), 1, "{v}");
     assert_eq!(pre[0]["matcher"], "Edit|Write|MultiEdit|NotebookEdit|Bash");
+}
+
+#[test]
+fn changed_fails_clearly_in_a_shallow_clone_without_a_base() {
+    let dir = demo();
+    let src = dir.path();
+    write(src, "a.html", "<p>x</p>\n");
+    git(src, &["add", "-A"]);
+    git(src, &["commit", "-q", "-m", "second"]);
+    // Like actions/checkout on a PR: one commit, detached, no main branch.
+    let ci = tempfile::tempdir().unwrap();
+    let url = format!("file://{}", src.display());
+    git(ci.path(), &["clone", "-q", "--depth", "1", &url, "repo"]);
+    let repo = ci.path().join("repo");
+    git(&repo, &["checkout", "-q", "--detach"]);
+    let branch = String::from_utf8(
+        Command::new("git")
+            .args(["branch", "--format=%(refname:short)"])
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    for b in branch.lines().filter(|b| !b.starts_with('(')) {
+        git(&repo, &["branch", "-q", "-D", b]);
+    }
+    git(&repo, &["remote", "remove", "origin"]);
+
+    let out = duxit(&repo, &["check", "--changed"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stdout));
+    assert!(
+        text(&out.stderr).contains("fetch-depth: 0"),
+        "{}",
+        text(&out.stderr)
+    );
+    // A plain check still runs, with a note on the missing list.
+    let out = duxit(&repo, &["check"]);
+    assert!(
+        text(&out.stderr).contains("cannot list rule and config changes"),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
+#[test]
+fn changed_compares_with_the_pull_request_base_branch() {
+    let dir = demo();
+    let src = dir.path();
+    git(src, &["branch", "-q", "-M", "main"]);
+    git(src, &["checkout", "-q", "-b", "release"]);
+    write(src, "existing.html", "<input type=\"checkbox\">\n");
+    git(src, &["add", "-A"]);
+    git(src, &["commit", "-q", "-m", "release only"]);
+    git(src, &["checkout", "-q", "-b", "feature"]);
+    write(src, "new.html", "<input type=\"checkbox\">\n");
+    git(src, &["add", "-A"]);
+    git(src, &["commit", "-q", "-m", "the pull request"]);
+    // Like actions/checkout on a PR into `release`: full history, detached.
+    let ci = tempfile::tempdir().unwrap();
+    let url = format!("file://{}", src.display());
+    git(ci.path(), &["clone", "-q", &url, "repo"]);
+    let repo = ci.path().join("repo");
+    git(&repo, &["checkout", "-q", "--detach", "origin/feature"]);
+    git(&repo, &["remote", "set-head", "origin", "main"]);
+
+    let paths = |base: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+            .args(["check", "--changed", "--format", "json"])
+            .current_dir(&repo)
+            .env("GITHUB_BASE_REF", base)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        (out, v)
+    };
+    let (_, v) = paths("release");
+    let got: Vec<_> = v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["path"].clone())
+        .collect();
+    assert_eq!(got, vec![json!("new.html")], "{v}");
+    // A base branch that was not fetched is an error, not a quiet guess.
+    let (out, _) = paths("nope");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        text(&out.stderr).contains("origin/nope"),
+        "{}",
+        text(&out.stderr)
+    );
 }

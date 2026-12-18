@@ -12,6 +12,7 @@ fn corpus() -> PathBuf {
 
 fn duxit(cwd: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
         .args(args)
         .current_dir(cwd)
         // The corpus sits in duxit's own repository: without this, a branch
@@ -1376,4 +1377,36 @@ fn text_paths_are_relative_to_the_current_folder() {
     );
     let paths: Vec<_> = problems(&json(&out)).into_iter().map(|p| p.1).collect();
     assert_eq!(paths, ["apps/web/a.scss", "libs/ui/b.scss"]);
+}
+
+#[test]
+fn github_format_annotates_from_the_repository_root() {
+    let repo = tempfile::tempdir().unwrap();
+    let root = repo.path().join("frontend");
+    std::fs::create_dir_all(&root).unwrap();
+    write(
+        &root,
+        "duxit.json",
+        r#"{"plugins": ["@duxit/angular"], "mode": "strict"}"#,
+    );
+    write(&root, "src/a.scss", ".a {\n  padding: 24px;\n}\n");
+    let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
+        .args(["check", "--format", "github"])
+        .current_dir(&root)
+        .env("GITHUB_WORKSPACE", repo.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with(
+            "::error file=frontend/src/a.scss,line=2,col=12,endLine=2,endColumn=16,title=duxit/no-px::"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("Mode strict, phase ci: 1 blocking.\n"),
+        "{text}"
+    );
 }
