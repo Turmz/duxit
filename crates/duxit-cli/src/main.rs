@@ -6,6 +6,7 @@
 
 mod agent;
 mod lsp;
+mod mcp;
 mod paths;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -88,6 +89,9 @@ enum Command {
     /// Run a Language Server on stdin/stdout, for editors (VS Code, Neovim,
     /// Helix): problems as you type, safe fixes as quick fixes.
     Lsp,
+    /// Run an MCP server on stdin/stdout, for AI agents: the rules for a
+    /// file, a rule's text, and a check of (unsaved) text.
+    Mcp,
     /// Run every rule's `fail` and `pass` fixtures.
     TestRules {
         #[arg(long, value_enum, default_value_t = Format::Text)]
@@ -166,6 +170,7 @@ fn main() -> ExitCode {
         Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
         Command::Lsp => lsp::run().map(|()| 0),
+        Command::Mcp => mcp::run().map(|()| 0),
     };
     match result {
         Ok(code) => ExitCode::from(code),
@@ -419,33 +424,31 @@ fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
 
 fn explain(cwd: &Path, id: &str) -> Result<u8, Error> {
     let project = load(cwd)?;
+    print!("{}", explain_text(&project, id)?);
+    Ok(0)
+}
+
+/// What `duxit explain` prints: the rule's text, options and source.
+pub fn explain_text(project: &Project, id: &str) -> Result<String, Error> {
     if let Some(r) = project.rules.iter().find(|r| r.rule.id == id) {
-        println!("{}  ({})", r.rule.id, r.severity.as_str());
-        println!();
-        println!("{}", r.rule.prose.trim_end());
+        let mut out = format!(
+            "{}  ({})\n\n{}\n",
+            r.rule.id,
+            r.severity.as_str(),
+            r.rule.prose.trim_end()
+        );
         if !r.options.is_empty() {
-            println!();
-            println!(
-                "Options: {}",
-                serde_json::to_string(&r.options).expect("serializes")
-            );
+            let options = serde_json::to_string(&r.options).expect("serializes");
+            out.push_str(&format!("\nOptions: {options}\n"));
         }
         if let Some(p) = &r.rule.path {
-            println!(
-                "Source: {}",
-                p.strip_prefix(&project.root).unwrap_or(p).display()
-            );
+            let p = p.strip_prefix(&project.root).unwrap_or(p);
+            out.push_str(&format!("Source: {}\n", p.display()));
         }
-        return Ok(0);
+        return Ok(out);
     }
-    let rules = report::rule_info(&project);
-    match rules.get(id) {
-        Some(info) => {
-            println!("{id}");
-            println!();
-            println!("{}", info.why);
-            Ok(0)
-        }
+    match report::rule_info(project).get(id) {
+        Some(info) => Ok(format!("{id}\n\n{}\n", info.why)),
         None => Err(Error::new(format!(
             "no rule `{id}` is loaded (it may be off in {CONFIG_FILE})"
         ))),
