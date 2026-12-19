@@ -64,7 +64,10 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
             .into_iter()
             .collect(),
     };
-    let is_shell = tool == "Bash" || (agent == Agent::Gemini && tool == "run_shell_command");
+    let is_shell = match agent {
+        Agent::Gemini => tool == "run_shell_command",
+        Agent::Claude | Agent::Codex => tool == "Bash",
+    };
     let deny_response = |reason: &str| {
         if agent == Agent::Gemini {
             json!({"decision": "deny", "reason": reason})
@@ -72,8 +75,11 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
             deny(reason)
         }
     };
-    match input["hook_event_name"].as_str().unwrap_or_default() {
-        "PreToolUse" | "BeforeTool" if is_shell => {
+    let event = input["hook_event_name"].as_str().unwrap_or_default();
+    match (agent, event) {
+        (Agent::Claude | Agent::Codex, "PreToolUse") | (Agent::Gemini, "BeforeTool")
+            if is_shell =>
+        {
             if let Some(reason) = blocked_command(command) {
                 return Ok(Some(deny_response(&reason)));
             }
@@ -86,7 +92,7 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
             Ok((blocking > 0)
                 .then(|| deny_response(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
-        "PreToolUse" | "BeforeTool" => {
+        (Agent::Claude | Agent::Codex, "PreToolUse") | (Agent::Gemini, "BeforeTool") => {
             // Both forms: a symlinked `.duxit/rules` resolves to a path that
             // is not protected, and a link to it from elsewhere to one that is.
             // Outside a project too: `~/.claude/settings.json` can turn the
@@ -108,8 +114,10 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
                 "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
             ))))
         }
-        event @ ("PostToolUse" | "AfterTool") => edit_advice(event, &cwd, paths),
-        "Stop" | "AfterAgent" => {
+        (Agent::Claude | Agent::Codex, "PostToolUse") | (Agent::Gemini, "AfterTool") => {
+            edit_advice(agent, &cwd, paths)
+        }
+        (Agent::Claude | Agent::Codex, "Stop") | (Agent::Gemini, "AfterAgent") => {
             let Some((report, blocking)) = check_changed(&cwd, Phase::Done)? else {
                 return Ok(None);
             };
@@ -140,7 +148,7 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
 
 // A single Codex patch can change several files, including files in
 // different Duxit projects. Load each project once and cap its own report.
-fn edit_advice(event: &str, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
+fn edit_advice(agent: Agent, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
     let mut groups = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
     for path in paths {
         let file = canonical(&path);
@@ -184,10 +192,16 @@ fn edit_advice(event: &str, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Va
     if text.is_empty() && review.is_empty() {
         return Ok(None);
     }
-    Ok(Some(json!({"hookSpecificOutput":{
-        "hookEventName": event,
-        "additionalContext":format!("duxit (advice, nothing blocks yet):\n{text}\n{review}"),
-    }})))
+    let additional = format!("duxit (advice, nothing blocks yet):\n{text}\n{review}");
+    let specific = if agent == Agent::Gemini {
+        json!({"additionalContext": additional})
+    } else {
+        json!({
+            "hookEventName": "PostToolUse",
+            "additionalContext": additional,
+        })
+    };
+    Ok(Some(json!({"hookSpecificOutput": specific})))
 }
 
 const FIX_HINT: &str = "\nFix these. If a rule is wrong, do not work around it: propose a change \

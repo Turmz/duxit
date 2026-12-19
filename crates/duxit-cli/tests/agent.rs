@@ -1100,16 +1100,18 @@ fn gemini_handles_file_edits_shell_policy_push_and_stop() {
         }))
     };
 
-    // Protected files are denied before writing.
-    for rel in [
-        "duxit.json",
-        ".duxit/rules/new.md",
-        ".duxit/baseline.json",
-        ".gemini/settings.json",
-    ] {
-        let reply = file_event("BeforeTool", "write_file", rel);
-        assert_eq!(reply["decision"], "deny", "{rel}: {reply}");
-        assert!(reply["reason"].is_string(), "{rel}: {reply}");
+    // Protected files are denied before writing or replacing.
+    for tool in ["write_file", "replace"] {
+        for rel in [
+            "duxit.json",
+            ".duxit/rules/new.md",
+            ".duxit/baseline.json",
+            ".gemini/settings.json",
+        ] {
+            let reply = file_event("BeforeTool", tool, rel);
+            assert_eq!(reply["decision"], "deny", "{tool} {rel}: {reply}");
+            assert!(reply["reason"].is_string(), "{tool} {rel}: {reply}");
+        }
     }
     assert_eq!(
         shell_event("echo '{}' > .gemini/settings.json")["decision"],
@@ -1118,10 +1120,10 @@ fn gemini_handles_file_edits_shell_policy_push_and_stop() {
     assert_eq!(shell_event("duxit accept x")["decision"], "deny");
     assert_eq!(file_event("BeforeTool", "replace", "a.html"), Value::Null);
 
-    // AfterTool gives advice without blocking.
+    // AfterTool gives advice without blocking, omitting Claude's hookEventName.
     write(root, "a.html", "<input type='checkbox'>");
     let reply = file_event("AfterTool", "write_file", "a.html");
-    assert_eq!(reply["hookSpecificOutput"]["hookEventName"], "AfterTool");
+    assert!(reply["hookSpecificOutput"].get("hookEventName").is_none());
     let advice = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
