@@ -74,8 +74,19 @@ test "$(ls node_modules/@duxit)" = "$(printf 'cli\ncli-%s' "$key")"
 test -x node_modules/.bin/duxit
 
 npx --no-install duxit --version
+npx --no-install duxit init --agent codex --mcp
+# Exercise the generated command, including shell quoting and JSON stdin.
+node -e '
+  const command = require("./.codex/hooks.json").hooks.PreToolUse[0].hooks[0].command;
+  const patch = "*** Begin Patch\n*** Delete File: duxit.json\n*** End Patch";
+  const input = JSON.stringify({hook_event_name:"PreToolUse", tool_name:"apply_patch", tool_input:{command:patch}});
+  const hook = require("node:child_process").exec(command, {timeout:30000}, (err, output) => {
+    if (err) throw err;
+    if (JSON.parse(output).hookSpecificOutput.permissionDecision !== "deny") throw new Error(output);
+  });
+  hook.stdin.end(input);
+'
 # Run the generated MCP command exactly as a stdio client would.
-npx --no-install duxit init --mcp
 node -e '
   const {command, args} = require("./.mcp.json").mcpServers.duxit;
   const input = JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/list"}) + "\n";
