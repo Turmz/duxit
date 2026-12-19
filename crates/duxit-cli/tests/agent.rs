@@ -924,6 +924,8 @@ fn codex_handles_multi_file_patches_moves_and_policy() {
         "*** Delete File: duxit.json",
         "*** Add File: .duxit/rules/new.md",
         "*** Update File: .codex/hooks.json",
+        "*** Update File: .codex/config.toml",
+        "  *** Add File: .codex/config.toml",
         "*** Update File: a.html\n*** Move to: .duxit/baseline.json",
     ] {
         let body = format!("*** Add File: ok.html\n+hello\n{header}");
@@ -964,4 +966,39 @@ fn codex_handles_multi_file_patches_moves_and_policy() {
     write(root, "a.html", "<p>Ready</p>");
     write(root, "src/field name.html", "<p>Ready</p>");
     assert_eq!(patch("PostToolUse", body), Value::Null);
+}
+
+#[test]
+fn codex_post_patch_advice_disambiguates_multiple_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for pkg in ["packages/a", "packages/b"] {
+        write(root, &format!("{pkg}/duxit.json"), r#"{"mode":"advisory"}"#);
+        write(
+            root,
+            &format!("{pkg}/.duxit/rules/no-native-checkbox.md"),
+            RULE,
+        );
+        write(
+            root,
+            &format!("{pkg}/src/form.html"),
+            "<input type='checkbox'>",
+        );
+    }
+    let body = "  *** Add File: packages/a/src/form.html\n+<input type='checkbox'>\n  *** Add File: packages/b/src/form.html\n+<input type='checkbox'>";
+    let (exit, reply) = agent_hook(
+        root,
+        "codex",
+        json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "apply_patch",
+            "tool_input": {"command": format!("*** Begin Patch\n{body}\n*** End Patch")},
+        }),
+    );
+    assert_eq!(exit, 0);
+    let advice = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(advice.contains("packages/a/src/form.html"), "{advice}");
+    assert!(advice.contains("packages/b/src/form.html"), "{advice}");
 }

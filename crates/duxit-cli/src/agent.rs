@@ -94,7 +94,7 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
                 "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
             ))))
         }
-        "PostToolUse" => edit_advice(paths),
+        "PostToolUse" => edit_advice(&cwd, paths),
         "Stop" => {
             let Some((report, blocking)) = check_changed(&cwd, Phase::Done)? else {
                 return Ok(None);
@@ -121,7 +121,7 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
 
 // A single Codex patch can change several files, including files in
 // different Duxit projects. Load each project once and cap its own report.
-fn edit_advice(paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
+fn edit_advice(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
     let mut groups = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
     for path in paths {
         let file = canonical(&path);
@@ -153,10 +153,12 @@ fn edit_advice(paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
             review = guidance;
         }
         if !outcome.problems.is_empty() {
-            text.push_str(&report::text(
+            let show = crate::paths::shower(&project.root, cwd, true);
+            text.push_str(&report::text_with(
                 &outcome,
                 &report::rule_info(&project),
                 project.config.cap as usize,
+                &show,
             ));
         }
     }
@@ -282,6 +284,7 @@ pub fn protected(rel: &str) -> bool {
     parts.last() == Some(&CONFIG_FILE)
         // The hooks live here; `disableAllHooks` in the local file turns them off.
         || parts.ends_with(&[".codex", "hooks.json"])
+        || parts.ends_with(&[".codex", "config.toml"])
         || parts.ends_with(&[".claude", "settings.json"])
         || parts.ends_with(&[".claude", "settings.local.json"])
         || parts.ends_with(&[".duxit", "baseline.json"])
@@ -311,6 +314,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".duxit/proposals",
         ".claude/settings",
         ".codex/hooks.json",
+        ".codex/config.toml",
     ];
     let quiet = command
         .replace("2>&1", "")
@@ -330,8 +334,8 @@ pub fn blocked_command(command: &str) -> Option<String> {
     ];
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
-            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE} or \
-             .claude/settings*.json or .codex/hooks.json, which \
+            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
+             .claude/settings*.json, .codex/hooks.json or .codex/config.toml, which \
              agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
@@ -579,6 +583,44 @@ pub fn install_mcp(root: &Path, setup: &McpSetup) -> Result<(), Error> {
     )
 }
 
+struct SettingsLock(PathBuf);
+
+impl SettingsLock {
+    fn acquire(path: &Path, flag: &str) -> Result<Self, Error> {
+        let name = path
+            .file_name()
+            .map(|n| format!("{}.lock", n.to_string_lossy()))
+            .unwrap_or_else(|| "settings.lock".to_string());
+        let lock_path = path
+            .parent()
+            .expect("project settings have a parent directory")
+            .join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(_) => Ok(Self(lock_path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(Error::new(format!(
+                "{} is already being updated ({}). Retry duxit init {flag}.",
+                path.display(),
+                lock_path.display()
+            ))),
+            Err(e) => Err(Error::new(format!("{}: {e}", path.display()))),
+        }
+    }
+}
+
+impl Drop for SettingsLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Atomically replace `path` if its contents still match `original`.
+/// Cooperating `duxit init` writers are serialized with a sibling `.lock` file;
+/// external editors writing between the final read and rename cannot be
+/// prevented without OS-level compare-and-swap.
 fn save_settings(
     path: &Path,
     settings: &Value,
@@ -586,6 +628,7 @@ fn save_settings(
     flag: &str,
 ) -> Result<(), Error> {
     use std::io::Write;
+    let _lock = SettingsLock::acquire(path, flag)?;
     let root = path
         .parent()
         .expect("project settings have a parent directory");
@@ -733,8 +776,11 @@ mod tests {
         assert!(!protected("docs/.duxit/rules"));
         assert!(protected(".claude/settings.json"));
         assert!(protected(".claude/settings.local.json"));
+        assert!(protected(".codex/hooks.json"));
+        assert!(protected(".codex/config.toml"));
         assert!(!protected(".claude/commands/a.md"));
         assert!(blocked_command("echo '{}' > .claude/settings.local.json").is_some());
+        assert!(blocked_command("echo 'hooks = false' > .codex/config.toml").is_some());
         for bad in [
             "duxit accept x",
             "~/duxit/target/release/duxit baseline",
