@@ -207,6 +207,7 @@ For 36 opt-in design checks and a visual review checklist for agents, add
 | Terminal and CI | `duxit check`, `--changed`, `--format json` | `duxit --help` |
 | Existing code | `duxit baseline`: old problems stay warnings, new ones block | [phase 2](docs/phase-2.md) |
 | Codex | `duxit init --agent codex` adds project hooks for patches, completion and pushes. Review them in `/hooks`. | [Codex setup](docs/codex.md) |
+| Cursor | `duxit init --agent cursor` adds project hooks for agent edits, shell commands and completion (unreleased). | [Cursor setup](docs/cursor.md) |
 | Gemini CLI | `duxit init --agent gemini` adds project hooks for edits, completion and pushes. Review them in `/hooks`. | [Gemini CLI setup](docs/gemini.md) |
 | Claude Code | `duxit init --agent claude` installs hooks. Add `--mcp` to register the read-only server too. | [phase 4](docs/phase-4.md) |
 | Editors | `duxit lsp` and a VS Code extension: problems as you type, quick fixes and fix all | [docs/lsp.md](docs/lsp.md) |

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+`duxit init --agent cursor` adds project hooks for protected files, edit
+feedback, pushes and one strict-mode follow-up. See [Cursor setup](docs/cursor.md).
+
 ## 0.3.0
 
 `duxit init --agent gemini` installs project hooks for edit feedback,

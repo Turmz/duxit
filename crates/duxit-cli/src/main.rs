@@ -117,6 +117,8 @@ enum Agent {
     Codex,
     /// Gemini CLI project hooks.
     Gemini,
+    /// Cursor project hooks.
+    Cursor,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -339,6 +341,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let cursor = if matches!(agent, Some(Agent::Cursor)) {
+        Some(agent::cursor::prepare(root)?)
+    } else {
+        None
+    };
     let gemini = if matches!(agent, Some(Agent::Gemini)) {
         Some(agent::gemini::prepare(root)?)
     } else {
@@ -370,6 +377,22 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
         if mcp {
             println!(
                 "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
+            );
+        }
+    }
+    if let Some(setup) = cursor {
+        if setup.install(root)? {
+            println!(
+                "Added Cursor hooks to .cursor/hooks.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .cursor/hooks.json.");
+        }
+        println!("Review the hooks in Cursor Settings > Hooks before trusting this workspace.");
+        if mcp {
+            println!(
+                "Cursor uses .cursor/mcp.json. The separate .mcp.json is for compatible clients."
             );
         }
     }
