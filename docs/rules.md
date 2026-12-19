@@ -8,13 +8,14 @@ duxit reports these itself. Project rules live in rule files (`.duxit/rules/*.md
 projects. To opt in on an existing project, add `@duxit/standard-rules` to the
 `plugins` array. Both plugins ship inside the binary and work independently.
 
-All eight [standard rules](../crates/duxit-core/plugins/standard-rules/) start
+All nine [standard rules](../crates/duxit-core/plugins/standard-rules/) start
 as warnings. They leave the choice of replacement to the developer.
 
 | Rule | What triggers it |
 | --- | --- |
 | `duxit/no-positive-tabindex` | A positive static tab index changes keyboard order. |
 | `duxit/no-hidden-tabstop` | A link, form control or explicitly tabbable element has `aria-hidden="true"`. |
+| `duxit/min-input-font-size` | Input, textarea or select text below 16px or 1rem can trigger automatic zoom on focus in iPhone Safari. |
 | `duxit/no-zoom-lock` | A viewport disables user scaling or sets a maximum scale below 2. |
 | `duxit/no-obsolete-html` | A presentation element such as `marquee`, `blink` or `center`. |
 | `duxit/no-javascript-url` | A literal `javascript:` destination on a link or image map area. |

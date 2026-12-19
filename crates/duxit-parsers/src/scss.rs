@@ -40,6 +40,8 @@ pub struct Stylesheet {
     pub declarations: Vec<Declaration>,
     /// Nested light-dark() calls, including a direct reference to a locally defined pair.
     pub nested_light_dark: Vec<Span>,
+    /// Font-size values declared on native form field selectors.
+    pub field_font_sizes: Vec<Span>,
     /// Style rules whose selector has `:hover`.
     pub hover_rules: Vec<HoverRule>,
     /// `transition*` and `animation*` declarations.
@@ -240,6 +242,75 @@ fn declaration_block(n: &CssSyntaxNode) -> Option<usize> {
         .map(|list| span(&list).start)
 }
 
+/// A field must be the subject of the selector. For example, in
+/// `input + label` the declaration applies to the label.
+fn field_selector(mut selector: CssSyntaxNode) -> bool {
+    while matches!(
+        selector.kind(),
+        K::CSS_COMPLEX_SELECTOR | K::CSS_RELATIVE_SELECTOR
+    ) {
+        let Some(right) = selector.children().last() else {
+            return false;
+        };
+        selector = right;
+    }
+    let Some(tag) = selector
+        .children()
+        .find(|c| c.kind() == K::CSS_TYPE_SELECTOR)
+    else {
+        return false;
+    };
+    let tag = tag.text_trimmed().to_string().to_ascii_lowercase();
+    if !matches!(tag.as_str(), "input" | "textarea" | "select") {
+        return false;
+    }
+    for sub in selector
+        .children()
+        .filter(|n| n.kind() == K::CSS_SUB_SELECTOR_LIST)
+        .flat_map(|n| n.children())
+    {
+        if sub.kind() == K::CSS_PSEUDO_ELEMENT_SELECTOR {
+            return false;
+        }
+        if tag == "input" && sub.kind() == K::CSS_ATTRIBUTE_SELECTOR {
+            let text = sub.text_trimmed().to_string();
+            if let Some((name, value)) = text.trim_matches(['[', ']']).split_once('=')
+                && name.trim().eq_ignore_ascii_case("type")
+                && let Some(kind) = value.split_whitespace().next()
+                && !crate::template::text_input_type(kind.trim_matches(['"', '\'']))
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn targets_field(property: &CssSyntaxNode) -> bool {
+    property
+        .ancestors()
+        .find(|n| {
+            matches!(
+                n.kind(),
+                K::CSS_QUALIFIED_RULE | K::CSS_NESTED_QUALIFIED_RULE
+            )
+        })
+        .and_then(|rule| rule.children().next())
+        .is_some_and(|selectors| selectors.children().any(field_selector))
+}
+
+/// Parse literal style attributes with the stylesheet parser so quoted strings,
+/// comments and !important have the same meaning as in a style block.
+pub fn inline_font_size(style: &str) -> Option<String> {
+    if !style.to_ascii_lowercase().contains("font-size") {
+        return None;
+    }
+    let src = format!("input {{{style}}}");
+    let sheet = stylesheet(&src);
+    let value = sheet.field_font_sizes.first()?;
+    Some(src[value.start..value.end].to_owned())
+}
+
 /// Parse `src` and collect its [`Stylesheet`] facts.
 pub fn stylesheet(src: &str) -> Stylesheet {
     let parse = parse(src);
@@ -260,6 +331,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
     // block as the use. We cannot infer inheritance across selectors.
     let mut themed = std::collections::BTreeMap::new();
     let mut nested_vars = Vec::new();
+    // In a single declaration list the last equally important size wins.
+    let mut sizes = std::collections::BTreeMap::new();
     for n in parse.syntax().descendants() {
         match n.kind() {
             K::SCSS_USE_AT_RULE | K::SCSS_FORWARD_AT_RULE | K::SCSS_IMPORT_AT_RULE => {
@@ -301,6 +374,20 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 let in_query = n
                     .ancestors()
                     .any(|a| format!("{:?}", a.kind()).contains("QUERY"));
+                if text.eq_ignore_ascii_case("font-size")
+                    && !in_query
+                    && let Some(block) = declaration_block(&n)
+                    && targets_field(&n)
+                    && let Some(value) = n.children().nth(1)
+                {
+                    let important = n.parent().is_some_and(|d| {
+                        d.children()
+                            .any(|c| c.kind() == K::CSS_DECLARATION_IMPORTANT)
+                    });
+                    if important || !matches!(sizes.get(&block), Some((true, _))) {
+                        sizes.insert(block, (important, span(&value)));
+                    }
+                }
                 let dashed = matches!(
                     name.kind(),
                     K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
@@ -416,6 +503,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
             _ => {}
         }
     }
+    out.field_font_sizes
+        .extend(sizes.into_values().map(|(_, span)| span));
     for (name, block, range) in nested_vars {
         if themed.get(&name) == Some(&Some(block)) {
             out.nested_light_dark.push(range);

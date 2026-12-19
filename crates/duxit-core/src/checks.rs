@@ -21,6 +21,7 @@ pub const NAMES: &[&str] = &[
     "custom-property-defined",
     "i18n-attribute-exists",
     "no-hidden-tabstop",
+    "min-input-font-size",
     "no-javascript-url",
     "no-nested-light-dark",
     "no-positive-tabindex",
@@ -70,6 +71,7 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
         "restricted-import" => restricted_import(file, options),
         "custom-property-defined" => custom_property_defined(file, options, index),
         "i18n-attribute-exists"
+        | "min-input-font-size"
         | "no-hidden-tabstop"
         | "no-javascript-url"
         | "no-nested-light-dark"

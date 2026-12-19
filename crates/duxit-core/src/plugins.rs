@@ -30,6 +30,7 @@ pub const RULES: &[(&str, &str, &str)] = &[
     rule!("angular", "no-restricted-import.md"),
     rule!("angular", "reduced-motion.md"),
     rule!("standard-rules", "i18n-attribute-exists.md"),
+    rule!("standard-rules", "min-input-font-size.md"),
     rule!("standard-rules", "no-hidden-tabstop.md"),
     rule!("standard-rules", "no-javascript-url.md"),
     rule!("standard-rules", "no-legacy-animations.md"),
@@ -203,7 +204,7 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), RULES.len(), "built-in rule IDs must be unique");
-        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 8);
+        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 9);
         assert_eq!(url("@duxit/standard-rules/no-px.md"), None);
         assert!(
             url("@duxit/standard-rules/no-zoom-lock.md")

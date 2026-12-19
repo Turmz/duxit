@@ -105,6 +105,9 @@ impl Component {
         styles
             .nested_light_dark
             .extend(sheet.nested_light_dark.into_iter().map(|s| s.shift(offset)));
+        styles
+            .field_font_sizes
+            .extend(sheet.field_font_sizes.into_iter().map(|s| s.shift(offset)));
         append_shifted!(px);
         append_shifted!(hover_rules);
         styles.media_hover_none |= sheet.media_hover_none;

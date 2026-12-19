@@ -50,6 +50,23 @@ pub enum Names {
     Vue,
 }
 
+/// Native input types that can bring up a keyboard on focus.
+pub fn text_input_type(kind: &str) -> bool {
+    !matches!(
+        kind.to_ascii_lowercase().as_str(),
+        "button"
+            | "checkbox"
+            | "color"
+            | "file"
+            | "hidden"
+            | "image"
+            | "radio"
+            | "range"
+            | "reset"
+            | "submit"
+    )
+}
+
 /// An element: `<name attr ...>` or `<name ... />`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
@@ -90,6 +107,8 @@ pub struct Attr {
     pub value: Option<String>,
     /// JSX boolean literal, distinct from a string like `"false"`.
     pub boolean: Option<bool>,
+    /// A literal fontSize in a JSX style object, with numeric values in px.
+    pub jsx_font_size: Option<String>,
     /// The whole attribute, name and value.
     pub span: Span,
     /// The value without its quotes.
@@ -129,6 +148,7 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode) -> Option<El
                         name: name.to_string(),
                         value: value.map(str::to_string),
                         boolean: None,
+                        jsx_font_size: None,
                         span: range,
                         value_span,
                     });
