@@ -1,5 +1,6 @@
-//! Shared Claude Code and Codex project hook policy.
+//! Shared Claude Code, Codex and Gemini CLI project hook policy.
 pub mod codex;
+pub mod gemini;
 use crate::Agent;
 
 use duxit_core::baseline::BASELINE_FILE;
@@ -57,11 +58,24 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
             .collect(),
         Agent::Codex if tool == "apply_patch" => codex::paths(&cwd, command),
         Agent::Codex => Vec::new(),
+        Agent::Gemini => input["tool_input"]["file_path"]
+            .as_str()
+            .map(|f| lexical(&cwd.join(f)))
+            .into_iter()
+            .collect(),
+    };
+    let is_shell = tool == "Bash" || (agent == Agent::Gemini && tool == "run_shell_command");
+    let deny_response = |reason: &str| {
+        if agent == Agent::Gemini {
+            json!({"decision": "deny", "reason": reason})
+        } else {
+            deny(reason)
+        }
     };
     match input["hook_event_name"].as_str().unwrap_or_default() {
-        "PreToolUse" if tool == "Bash" => {
+        "PreToolUse" | "BeforeTool" if is_shell => {
             if let Some(reason) = blocked_command(command) {
-                return Ok(Some(deny(&reason)));
+                return Ok(Some(deny_response(&reason)));
             }
             if !command.contains("git push") {
                 return Ok(None);
@@ -70,9 +84,9 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
                 return Ok(None);
             };
             Ok((blocking > 0)
-                .then(|| deny(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
+                .then(|| deny_response(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
-        "PreToolUse" => {
+        "PreToolUse" | "BeforeTool" => {
             // Both forms: a symlinked `.duxit/rules` resolves to a path that
             // is not protected, and a link to it from elsewhere to one that is.
             // Outside a project too: `~/.claude/settings.json` can turn the
@@ -90,12 +104,12 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
                 return Ok(None);
             };
             let rel = given.strip_prefix(&cwd).unwrap_or(given).display();
-            Ok(Some(deny(&format!(
+            Ok(Some(deny_response(&format!(
                 "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
             ))))
         }
-        "PostToolUse" => edit_advice(&cwd, paths),
-        "Stop" => {
+        event @ ("PostToolUse" | "AfterTool") => edit_advice(event, &cwd, paths),
+        "Stop" | "AfterAgent" => {
             let Some((report, blocking)) = check_changed(&cwd, Phase::Done)? else {
                 return Ok(None);
             };
@@ -111,8 +125,13 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
                     "duxit: the agent stopped with blocking problems left. `git push` and CI will refuse them.\n{report}"
                 )})));
             }
+            let decision = if agent == Agent::Gemini {
+                "deny"
+            } else {
+                "block"
+            };
             Ok((blocking > 0).then(|| {
-                json!({"decision": "block", "reason": format!("duxit: not done yet.\n{report}{FIX_HINT}")})
+                json!({"decision": decision, "reason": format!("duxit: not done yet.\n{report}{FIX_HINT}")})
             }))
         }
         _ => Ok(None),
@@ -121,7 +140,7 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
 
 // A single Codex patch can change several files, including files in
 // different Duxit projects. Load each project once and cap its own report.
-fn edit_advice(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
+fn edit_advice(event: &str, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
     let mut groups = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
     for path in paths {
         let file = canonical(&path);
@@ -166,7 +185,7 @@ fn edit_advice(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> 
         return Ok(None);
     }
     Ok(Some(json!({"hookSpecificOutput":{
-        "hookEventName":"PostToolUse",
+        "hookEventName": event,
         "additionalContext":format!("duxit (advice, nothing blocks yet):\n{text}\n{review}"),
     }})))
 }
@@ -285,6 +304,7 @@ pub fn protected(rel: &str) -> bool {
         // The hooks live here; `disableAllHooks` in the local file turns them off.
         || parts.ends_with(&[".codex", "hooks.json"])
         || parts.ends_with(&[".codex", "config.toml"])
+        || parts.ends_with(&[".gemini", "settings.json"])
         || parts.ends_with(&[".claude", "settings.json"])
         || parts.ends_with(&[".claude", "settings.local.json"])
         || parts.ends_with(&[".duxit", "baseline.json"])
@@ -315,6 +335,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".claude/settings",
         ".codex/hooks.json",
         ".codex/config.toml",
+        ".gemini/settings.json",
     ];
     let quiet = command
         .replace("2>&1", "")
@@ -335,8 +356,8 @@ pub fn blocked_command(command: &str) -> Option<String> {
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
             "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
-             .claude/settings*.json, .codex/hooks.json or .codex/config.toml, which \
-             agents may not edit. Read them with the Read tool. To change a rule, run \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml or .gemini/settings.json, \
+             which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
     }
@@ -778,9 +799,11 @@ mod tests {
         assert!(protected(".claude/settings.local.json"));
         assert!(protected(".codex/hooks.json"));
         assert!(protected(".codex/config.toml"));
+        assert!(protected(".gemini/settings.json"));
         assert!(!protected(".claude/commands/a.md"));
         assert!(blocked_command("echo '{}' > .claude/settings.local.json").is_some());
         assert!(blocked_command("echo 'hooks = false' > .codex/config.toml").is_some());
+        assert!(blocked_command("echo '{}' > .gemini/settings.json").is_some());
         for bad in [
             "duxit accept x",
             "~/duxit/target/release/duxit baseline",

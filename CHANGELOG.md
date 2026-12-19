@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+`duxit init --agent gemini` installs project hooks for edit feedback,
+protected files, stop checks and pushes. See [Gemini CLI setup](docs/gemini.md).
+
 `duxit init --agent codex` installs project hooks for patch feedback,
 protected files, stop checks and pushes. See [Codex setup](docs/codex.md).
 
