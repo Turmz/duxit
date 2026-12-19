@@ -272,6 +272,32 @@ LSP server (started: `duxit lsp` and a VS Code extension with quick fixes and `s
 `duxit.json` · Windows binaries (started: win32-x64 and win32-arm64, see `docs/windows.md`) · optional ESLint bridge · duxit.dev docs
 site (started: `docs/index.html` on GitHub Pages).
 
+### Native coding agent integrations
+
+Keep the existing Claude Code hooks and shared MCP server. Build one adapter
+per PR, in this order. Check the current client documentation and event
+payloads before implementing each adapter.
+
+1. **OpenAI Codex** — `duxit init --agent codex` and `duxit hook codex`.
+   Use project hooks for patch feedback, protected paths, push and stop
+   checks. Document trust, local npm binaries and supported client versions.
+2. **Gemini CLI** — `duxit init --agent gemini`. Map native before-tool,
+   after-tool and end-of-turn events to the same project policy.
+3. **Cursor** — cover editor edits, shell commands and completion with
+   project hooks. Verify the behavior for background agents separately.
+4. **GitHub Copilot** — check supported hooks in CLI, VS Code and the cloud
+   coding agent. Document which events can block in each client.
+5. **Windsurf, Cline and OpenCode** — assess each client's native hooks or
+   plugin API. Offer MCP and project instructions where hooks are unavailable.
+
+For each client, preserve existing project settings on repeated setup, leave
+global configuration and trust decisions to the user, and keep checks local.
+Give actionable feedback after edits. Apply the existing strict-mode policy
+where the host supports blocking. Document coverage gaps and keep CI as the
+final enforcement point. Test clean and failing edits, a blocked push, stop
+retry behavior, malformed settings and coexistence with another agent.
+Use synthetic projects and verify setup on Ubuntu and macOS.
+
 ### Later: more languages and frameworks
 Today duxit checks `.html`, `.ts`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.scss` and `.css` (`EXTENSIONS` in `engine.rs`). Plain HTML
 and CSS already work, because Angular templates are HTML. In this order, one PR each:
