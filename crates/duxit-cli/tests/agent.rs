@@ -667,6 +667,42 @@ fn javascript_edit_gets_advice() {
 }
 
 #[test]
+fn small_input_text_warns_the_agent_without_blocking_strict_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/standard-rules"],"mode":"strict"}"#,
+    );
+    write(
+        root,
+        "field.tsx",
+        "const field = <input style={{fontSize: 14}} />;",
+    );
+    let (_, msg) = hook(root, edit_event("PostToolUse", root, "field.tsx"));
+    let advice = msg["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(advice.contains("duxit/min-input-font-size"));
+    assert!(advice.contains("iPhone Safari may automatically zoom"));
+    assert!(advice.contains("16px"));
+    let out = duxit(root, &["check", "--format", "json"]);
+    assert!(out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["summary"]["warnings"], 1);
+    write(
+        root,
+        "field.tsx",
+        "const field = <input style={{fontSize: '1rem'}} />;",
+    );
+    assert_eq!(
+        hook(root, edit_event("PostToolUse", root, "field.tsx")).1,
+        Value::Null
+    );
+}
+
+#[test]
 fn init_mcp_creates_a_read_only_server_without_hooks() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
