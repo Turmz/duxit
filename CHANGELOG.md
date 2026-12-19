@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 `duxit init --agent codex` installs project hooks for patch feedback,
 protected files, stop checks and pushes. See [Codex setup](docs/codex.md).
 
