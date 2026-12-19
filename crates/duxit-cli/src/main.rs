@@ -63,7 +63,7 @@ enum Command {
     /// recorded problems stay warnings; new ones block.
     Baseline,
     /// Create duxit.json and .duxit/rules/ in the current folder. With
-    /// `--agent claude`, also add duxit's hooks to .claude/settings.json.
+    /// `--agent`, also install project hooks for the selected client.
     Init {
         #[arg(long, value_enum)]
         agent: Option<Agent>,
@@ -113,6 +113,8 @@ enum Command {
 enum Agent {
     /// Claude Code.
     Claude,
+    /// OpenAI Codex project hooks.
+    Codex,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -172,10 +174,8 @@ fn main() -> ExitCode {
         Command::Init { agent, mcp } => init(&cwd, agent, mcp),
         // A hook error must not block the agent: exit 1 is a non-blocking
         // hook error in Claude Code; exit 2 would block.
-        Command::Hook {
-            agent: Agent::Claude,
-        } => {
-            return match agent::hook() {
+        Command::Hook { agent } => {
+            return match agent::hook(agent) {
                 Ok(out) => {
                     if let Some(v) = out {
                         println!("{v}");
@@ -332,6 +332,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     // Install integrations at the existing project root, even from a subfolder.
     let project = find_root(cwd).ok();
     let root = project.as_deref().unwrap_or(cwd);
+    let codex = if matches!(agent, Some(Agent::Codex)) {
+        Some(agent::codex::prepare(root)?)
+    } else {
+        None
+    };
     let server = if mcp { agent::prepare_mcp(root)? } else { None };
     if project.is_none() {
         create_project(root)?;
@@ -344,6 +349,22 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
         }
     } else if mcp {
         println!("Kept the existing duxit server in .mcp.json.");
+    }
+    if let Some(setup) = codex {
+        if setup.install(root)? {
+            println!(
+                "Added Codex hooks to .codex/hooks.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .codex/hooks.json.");
+        }
+        println!("Open the trusted project in Codex and review the hooks with /hooks before use.");
+        if mcp {
+            println!(
+                "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
+            );
+        }
     }
     if let Some(Agent::Claude) = agent {
         if agent::install_claude_hooks(root)? {

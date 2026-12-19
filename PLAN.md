@@ -278,7 +278,7 @@ Keep the existing Claude Code hooks and shared MCP server. Build one adapter
 per PR, in this order. Check the current client documentation and event
 payloads before implementing each adapter.
 
-1. **OpenAI Codex** — `duxit init --agent codex` and `duxit hook codex`.
+1. **OpenAI Codex** (implemented, see [setup and limits](docs/codex.md)) — `duxit init --agent codex` and `duxit hook codex`.
    Use project hooks for patch feedback, protected paths, push and stop
    checks. Document trust, local npm binaries and supported client versions.
 2. **Gemini CLI** — `duxit init --agent gemini`. Map native before-tool,

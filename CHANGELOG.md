@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+`duxit init --agent codex` installs project hooks for patch feedback,
+protected files, stop checks and pushes. See [Codex setup](docs/codex.md).
+
 `duxit init --mcp` registers the read-only server in the project's `.mcp.json`.
 Combine it with `--agent claude` to install hooks at the same time.
 
