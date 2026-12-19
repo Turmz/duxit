@@ -178,9 +178,6 @@ JavaScript functions, and rules can come from npm packages (`"plugins"` in `duxi
 
 ## Built in
 
-For 36 opt-in design checks and a visual review checklist for agents, add
-[`@duxit/unslop`](docs/unslop.md) to your plugins.
-
 New projects start in advisory mode with 16 rules across two built-in plugins.
 No extra npm packages are needed. To add the new checks to an existing project,
 keep your other plugins and add `@duxit/standard-rules` to `duxit.json`.
@@ -199,6 +196,9 @@ but hidden from screen readers. Remove `aria-hidden` to expose the control.
 `@duxit/angular` has eight rules, including
 `duxit/no-px` (with a fix to `rem`), `duxit/i18n-id-exists`, `duxit/no-legacy-control-flow`,
 `duxit/hover-needs-fallback` and `duxit/reduced-motion`. See [docs/rules.md](docs/rules.md).
+
+For 36 opt-in design checks and a visual review checklist for agents, add
+[`@duxit/unslop`](docs/unslop.md) to your plugins.
 
 ## Where it runs
 
