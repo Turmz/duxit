@@ -39,7 +39,11 @@ case "$1" in
           exit 1
         fi ;;
     esac
-    printf '[{"id":"%s","files":[{"path":"%s","size":%d}]}]\n' "$2" "$exe" "$size" ;;
+    if [[ "${PACK_FORMAT:-array}" == object ]]; then
+      printf '{"%s":{"id":"%s","files":[{"path":"%s","size":%d}]}}\n' "${2%@*}" "$2" "$exe" "$size"
+    else
+      printf '[{"id":"%s","files":[{"path":"%s","size":%d}]}]\n' "$2" "$exe" "$size"
+    fi ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -48,6 +52,12 @@ chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH"
 
 SCENARIO=delayed "$work/scripts/npm-publish.sh" "$work/artifacts"
+test "$(grep -c '^pack @duxit/cli-darwin-arm64@' "$LOG")" = 2
+test "$(grep '^pack ' "$LOG" | sort -u | wc -l)" -eq 6
+test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
+
+: > "$LOG"
+PACK_FORMAT=object SCENARIO=delayed "$work/scripts/npm-publish.sh" "$work/artifacts"
 test "$(grep -c '^pack @duxit/cli-darwin-arm64@' "$LOG")" = 2
 test "$(grep '^pack ' "$LOG" | sort -u | wc -l)" -eq 6
 test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
