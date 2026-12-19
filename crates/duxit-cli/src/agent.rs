@@ -13,19 +13,23 @@ use std::process::Command;
 /// The command every hook entry runs, after the path to `duxit`.
 pub const HOOK_COMMAND: &str = "duxit hook claude";
 
+/// npm, pnpm and yarn workspaces may hoist the bin to a folder above.
+fn local_bin_depth(root: &Path) -> Option<usize> {
+    root.ancestors()
+        .position(|dir| dir.join("node_modules/.bin/duxit").is_file())
+}
+
 /// The hook command for the project at `root`: npm's local `duxit` when it
 /// is installed there (hooks do not see `node_modules/.bin` on PATH), else
 /// `duxit` from PATH.
 pub fn hook_command(root: &Path) -> String {
-    // npm, pnpm and yarn workspaces may hoist the bin to a folder above.
-    for (up, dir) in root.ancestors().enumerate() {
-        if dir.join("node_modules/.bin/duxit").exists() {
-            let prefix = "../".repeat(up);
-            return format!("\"$CLAUDE_PROJECT_DIR\"/{prefix}node_modules/.bin/{HOOK_COMMAND}");
-        }
+    if let Some(up) = local_bin_depth(root) {
+        let prefix = "../".repeat(up);
+        return format!("\"$CLAUDE_PROJECT_DIR\"/{prefix}node_modules/.bin/{HOOK_COMMAND}");
     }
     HOOK_COMMAND.to_string()
 }
+
 const FILE_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit";
 
 /// What a hook run prints on stdout. Claude Code reads it as JSON.
@@ -488,6 +492,83 @@ fn outgoing(root: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
     Ok(out)
 }
 
+pub struct McpSetup {
+    original: Option<String>,
+    settings: Value,
+    pub needs_path: bool,
+}
+
+fn read_mcp(path: &Path) -> Result<Option<String>, Error> {
+    let error = |e| Error::new(format!("{}: {e}", path.display()));
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => std::fs::read_to_string(path).map(Some).map_err(error),
+        Ok(_) => Err(Error::new(".mcp.json must be a regular file")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(error(e)),
+    }
+}
+
+/// Validate the shared config before creating a project or installing hooks.
+/// Leave an existing server alone, including custom arguments and credentials.
+pub fn prepare_mcp(root: &Path) -> Result<Option<McpSetup>, Error> {
+    let original = read_mcp(&root.join(".mcp.json"))?;
+    let mut settings: Value = serde_json::from_str(original.as_deref().unwrap_or("{}"))
+        .map_err(|e| Error::new(format!(".mcp.json: {e}")))?;
+    let servers = settings
+        .as_object_mut()
+        .ok_or_else(|| Error::new(".mcp.json must be an object"))?
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| Error::new(".mcp.json: mcpServers must be an object"))?;
+    if let Some(existing) = servers.get("duxit") {
+        if !existing.is_object() {
+            return Err(Error::new(".mcp.json: mcpServers.duxit must be an object"));
+        }
+        return Ok(None);
+    }
+    // Resolve local and hoisted bins without downloading packages at startup.
+    let needs_path = local_bin_depth(root).is_none();
+    let server = if needs_path {
+        json!({"command":"duxit", "args":["mcp"]})
+    } else if cfg!(windows) {
+        json!({"command":"cmd.exe", "args":["/d", "/c", "npx", "--offline", "--no-install", "duxit", "mcp"]})
+    } else {
+        json!({"command":"npx", "args":["--offline", "--no-install", "duxit", "mcp"]})
+    };
+    servers.insert("duxit".into(), server);
+    Ok(Some(McpSetup {
+        original,
+        settings,
+        needs_path,
+    }))
+}
+
+pub fn install_mcp(root: &Path, setup: &McpSetup) -> Result<(), Error> {
+    use std::io::Write;
+    let path = root.join(".mcp.json");
+    let error = |e| Error::new(format!("{}: {e}", path.display()));
+    let mut temp = tempfile::NamedTempFile::new_in(root).map_err(error)?;
+    let text = serde_json::to_string_pretty(&setup.settings).expect("serializes");
+    writeln!(temp, "{text}").map_err(error)?;
+    let retry = || Error::new(".mcp.json changed during setup. Retry duxit init --mcp.");
+    if let Some(original) = &setup.original {
+        if read_mcp(&path)?.as_ref() != Some(original) {
+            return Err(retry());
+        }
+        temp.persist(&path).map_err(|e| error(e.error))?;
+    } else {
+        temp.persist_noclobber(&path).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                retry()
+            } else {
+                error(e.error)
+            }
+        })?;
+    }
+    Ok(())
+}
+
 /// Add duxit's hooks to `.claude/settings.json` under `root`, keeping what
 /// is there. Returns false when they were there already.
 pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
@@ -574,6 +655,23 @@ pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_setup_preserves_intervening_creations_and_edits() {
+        for original in [None, Some(r#"{"mcpServers":{}}"#)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(".mcp.json");
+            if let Some(text) = original {
+                std::fs::write(&path, text).unwrap();
+            }
+            let setup = prepare_mcp(dir.path()).unwrap().unwrap();
+            let edit = r#"{"mcpServers":{"other":{"command":"custom"}}}"#;
+            std::fs::write(&path, edit).unwrap();
+            let err = install_mcp(dir.path(), &setup).unwrap_err();
+            assert!(err.0.contains("Retry duxit init --mcp"));
+            assert_eq!(std::fs::read_to_string(path).unwrap(), edit);
+        }
+    }
 
     #[test]
     fn protected_paths_and_commands() {
