@@ -27,11 +27,15 @@ fn text(b: &[u8]) -> String {
 
 /// Run `duxit hook claude` with `input` (plus `cwd`) on stdin. Returns the
 /// exit code and the JSON answer (Null when there is none).
-fn hook(root: &Path, mut input: Value) -> (i32, Value) {
+fn hook(root: &Path, input: Value) -> (i32, Value) {
+    agent_hook(root, "claude", input)
+}
+
+fn agent_hook(root: &Path, agent: &str, mut input: Value) -> (i32, Value) {
     input["cwd"] = json!(root.to_str().unwrap());
     let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
         .env_remove("GITHUB_BASE_REF")
-        .args(["hook", "claude"])
+        .args(["hook", agent])
         .current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -830,4 +834,171 @@ fn unslop_gives_visual_review_advice_even_for_clean_edits() {
             Value::Null
         );
     }
+}
+
+#[test]
+fn codex_setup_preserves_settings_and_uses_hoisted_npm_from_a_subfolder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("packages/web");
+    write(&root, "duxit.json", "{}");
+    write(&root, "src/file.ts", "");
+    write(&root, ".codex/config.toml", "# custom");
+    write(
+        &root,
+        ".codex/hooks.json",
+        r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo custom"}]}]}}"#,
+    );
+    let init = || duxit(&root.join("src"), &["init", "--agent", "codex"]);
+    let path = root.join(".codex/hooks.json");
+    assert!(init().status.success());
+    let first = std::fs::read_to_string(&path).unwrap();
+    assert!(first.contains("duxit hook codex"));
+    assert!(!first.contains("npx"));
+    assert!(!root.join(".mcp.json").exists());
+    assert!(!root.join("src/.codex").exists());
+    write(dir.path(), "node_modules/.bin/duxit", "");
+    assert!(init().status.success());
+    let second = std::fs::read_to_string(&path).unwrap();
+    let json: Value = serde_json::from_str(&second).unwrap();
+    let hooks = &json["hooks"];
+    assert_eq!(hooks["Stop"][0]["hooks"][0]["command"], "echo custom");
+    assert_eq!(hooks["Stop"].as_array().unwrap().len(), 2);
+    for (event, i) in [("PreToolUse", 0), ("PostToolUse", 0), ("Stop", 1)] {
+        assert_eq!(
+            hooks[event][i]["hooks"][0]["command"],
+            "npx --offline --no-install duxit hook codex"
+        );
+    }
+    assert!(init().status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+    assert_eq!(
+        std::fs::read_to_string(root.join(".codex/config.toml")).unwrap(),
+        "# custom"
+    );
+    assert!(
+        duxit(&root, &["init", "--agent", "claude"])
+            .status
+            .success()
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+}
+
+#[test]
+fn codex_validates_before_creating_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for invalid in [
+        "{",
+        "[]",
+        r#"{"hooks":false}"#,
+        r#"{"hooks":{"Stop":[{}]}}"#,
+    ] {
+        write(root, ".codex/hooks.json", invalid);
+        let output = duxit(root, &["init", "--agent", "codex", "--mcp"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("hooks.json"));
+        assert_eq!(
+            std::fs::read_to_string(root.join(".codex/hooks.json")).unwrap(),
+            invalid
+        );
+        assert!(!root.join("duxit.json").exists());
+        assert!(!root.join(".mcp.json").exists());
+    }
+}
+
+#[test]
+fn codex_handles_multi_file_patches_moves_and_policy() {
+    let dir = demo();
+    let root = dir.path();
+    let call = |event: Value| {
+        let (exit, out) = agent_hook(root, "codex", event);
+        assert_eq!(exit, 0);
+        out
+    };
+    let patch = |event: &str, body: &str| {
+        call(
+            json!({"hook_event_name":event,"tool_name":"apply_patch","tool_input":{"command":format!("*** Begin Patch\n{body}\n*** End Patch")}}),
+        )
+    };
+    for header in [
+        "*** Delete File: duxit.json",
+        "*** Add File: .duxit/rules/new.md",
+        "*** Update File: .codex/hooks.json",
+        "*** Update File: .codex/config.toml",
+        "  *** Add File: .codex/config.toml",
+        "*** Update File: a.html\n*** Move to: .duxit/baseline.json",
+    ] {
+        let body = format!("*** Add File: ok.html\n+hello\n{header}");
+        assert_eq!(
+            patch("PreToolUse", &body)["hookSpecificOutput"]["permissionDecision"],
+            "deny"
+        );
+    }
+    let body = "*** Add File: a.html\n+*** Delete File: duxit.json\n*** Update File: previous.html\n*** Move to: src/field name.html\n*** Delete File: gone.html";
+    assert_eq!(patch("PreToolUse", body), Value::Null);
+    write(root, "a.html", "<input type='checkbox'>");
+    write(root, "src/field name.html", "<input type='checkbox'>");
+    let reply = patch("PostToolUse", body);
+    let advice = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        advice.contains("a.html") && advice.contains("src/field name.html"),
+        "{advice}"
+    );
+    assert_eq!(
+        call(json!({"hook_event_name":"Stop","stop_hook_active":false}))["decision"],
+        "block"
+    );
+    let retry = call(json!({"hook_event_name":"Stop","stop_hook_active":true}));
+    assert!(retry["decision"].is_null() && retry["systemMessage"].is_string());
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    let push = json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin HEAD"}});
+    assert_eq!(
+        call(push.clone())["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(call(push), Value::Null);
+    assert_eq!(call(json!({"hook_event_name":"Stop"})), Value::Null);
+    write(root, "a.html", "<p>Ready</p>");
+    write(root, "src/field name.html", "<p>Ready</p>");
+    assert_eq!(patch("PostToolUse", body), Value::Null);
+}
+
+#[test]
+fn codex_post_patch_advice_disambiguates_multiple_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for pkg in ["packages/a", "packages/b"] {
+        write(root, &format!("{pkg}/duxit.json"), r#"{"mode":"advisory"}"#);
+        write(
+            root,
+            &format!("{pkg}/.duxit/rules/no-native-checkbox.md"),
+            RULE,
+        );
+        write(
+            root,
+            &format!("{pkg}/src/form.html"),
+            "<input type='checkbox'>",
+        );
+    }
+    let body = "  *** Add File: packages/a/src/form.html\n+<input type='checkbox'>\n  *** Add File: packages/b/src/form.html\n+<input type='checkbox'>";
+    let (exit, reply) = agent_hook(
+        root,
+        "codex",
+        json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "apply_patch",
+            "tool_input": {"command": format!("*** Begin Patch\n{body}\n*** End Patch")},
+        }),
+    );
+    assert_eq!(exit, 0);
+    let advice = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(advice.contains("packages/a/src/form.html"), "{advice}");
+    assert!(advice.contains("packages/b/src/form.html"), "{advice}");
 }

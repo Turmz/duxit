@@ -1,5 +1,6 @@
-//! Claude Code integration (PLAN.md Phase 4): `duxit hook claude` and the
-//! hook config `duxit init --agent claude` writes.
+//! Shared Claude Code and Codex project hook policy.
+pub mod codex;
+use crate::Agent;
 
 use duxit_core::baseline::BASELINE_FILE;
 use duxit_core::engine::{EXTENSIONS, Project, find_root};
@@ -32,8 +33,8 @@ pub fn hook_command(root: &Path) -> String {
 
 const FILE_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit";
 
-/// What a hook run prints on stdout. Claude Code reads it as JSON.
-pub fn hook() -> Result<Option<Value>, Error> {
+/// Read one client event and return its JSON response, if any.
+pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
     let mut input = String::new();
     std::io::stdin()
         .read_to_string(&mut input)
@@ -46,14 +47,19 @@ pub fn hook() -> Result<Option<Value>, Error> {
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
     let tool = input["tool_name"].as_str().unwrap_or_default();
-    let given = input["tool_input"]["file_path"]
-        .as_str()
-        .or(input["tool_input"]["notebook_path"].as_str())
-        .map(|f| lexical(&cwd.join(f)));
-    let file = given.as_deref().map(canonical);
+    let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+    let paths: Vec<PathBuf> = match agent {
+        Agent::Claude => input["tool_input"]["file_path"]
+            .as_str()
+            .or(input["tool_input"]["notebook_path"].as_str())
+            .map(|f| lexical(&cwd.join(f)))
+            .into_iter()
+            .collect(),
+        Agent::Codex if tool == "apply_patch" => codex::paths(&cwd, command),
+        Agent::Codex => Vec::new(),
+    };
     match input["hook_event_name"].as_str().unwrap_or_default() {
         "PreToolUse" if tool == "Bash" => {
-            let command = input["tool_input"]["command"].as_str().unwrap_or_default();
             if let Some(reason) = blocked_command(command) {
                 return Ok(Some(deny(&reason)));
             }
@@ -67,9 +73,6 @@ pub fn hook() -> Result<Option<Value>, Error> {
                 .then(|| deny(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
         "PreToolUse" => {
-            let (Some(given), Some(file)) = (given, file) else {
-                return Ok(None);
-            };
             // Both forms: a symlinked `.duxit/rules` resolves to a path that
             // is not protected, and a link to it from elsewhere to one that is.
             // Outside a project too: `~/.claude/settings.json` can turn the
@@ -83,50 +86,15 @@ pub fn hook() -> Result<Option<Value>, Error> {
                     p
                 })
             };
-            if !is(&given) && !is(&file) {
-                return Ok(None);
-            }
-            let rel = given
-                .strip_prefix(&cwd)
-                .unwrap_or(&given)
-                .display()
-                .to_string();
-            Ok(Some(deny(&format!(
-                "duxit: agents may not edit {rel}. To change a rule, write the rule file \
-                     somewhere else and run `duxit propose <file>`; a person accepts it with \
-                     `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline \
-                     or the Claude Code settings."
-            ))))
-        }
-        "PostToolUse" => {
-            let Some(file) = file else { return Ok(None) };
-            let Some(root) = project_root(&file) else {
+            let Some(given) = paths.iter().find(|p| is(p) || is(&canonical(p))) else {
                 return Ok(None);
             };
-            let checkable = file
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| EXTENSIONS.contains(&e));
-            if !checkable || !file.is_file() {
-                return Ok(None);
-            }
-            let mut project = load(&root)?;
-            project.load_baseline()?;
-            let files = project.files(&[file], &root)?;
-            let outcome = project.check_files(&files, Some(Phase::Edit))?;
-            let review = files.first().map_or("", |path| {
-                crate::review::guidance(&project, &project.rel(path))
-            });
-            if outcome.problems.is_empty() && review.is_empty() {
-                return Ok(None);
-            }
-            let rules = report::rule_info(&project);
-            let text = report::text(&outcome, &rules, project.config.cap as usize);
-            Ok(Some(json!({"hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": format!("duxit (advice, nothing blocks yet):\n{text}\n{review}"),
-            }})))
+            let rel = given.strip_prefix(&cwd).unwrap_or(given).display();
+            Ok(Some(deny(&format!(
+                "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
+            ))))
         }
+        "PostToolUse" => edit_advice(&cwd, paths),
         "Stop" => {
             let Some((report, blocking)) = check_changed(&cwd, Phase::Done)? else {
                 return Ok(None);
@@ -149,6 +117,58 @@ pub fn hook() -> Result<Option<Value>, Error> {
         }
         _ => Ok(None),
     }
+}
+
+// A single Codex patch can change several files, including files in
+// different Duxit projects. Load each project once and cap its own report.
+fn edit_advice(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
+    let mut groups = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
+    for path in paths {
+        let file = canonical(&path);
+        if file.is_file()
+            && file
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| EXTENSIONS.contains(&e))
+            && let Some(root) = project_root(&file)
+        {
+            groups.entry(root).or_default().push(file);
+        }
+    }
+    let mut text = String::new();
+    let mut review = "";
+    for (root, paths) in groups {
+        let mut project = load(&root)?;
+        project.load_baseline()?;
+        let files = project.files(&paths, &root)?;
+        if files.is_empty() {
+            continue;
+        }
+        let outcome = project.check_files(&files, Some(Phase::Edit))?;
+        if let Some(guidance) = files
+            .iter()
+            .map(|file| crate::review::guidance(&project, &project.rel(file)))
+            .find(|s| !s.is_empty())
+        {
+            review = guidance;
+        }
+        if !outcome.problems.is_empty() {
+            let show = crate::paths::shower(&project.root, cwd, true);
+            text.push_str(&report::text_with(
+                &outcome,
+                &report::rule_info(&project),
+                project.config.cap as usize,
+                &show,
+            ));
+        }
+    }
+    if text.is_empty() && review.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(json!({"hookSpecificOutput":{
+        "hookEventName":"PostToolUse",
+        "additionalContext":format!("duxit (advice, nothing blocks yet):\n{text}\n{review}"),
+    }})))
 }
 
 const FIX_HINT: &str = "\nFix these. If a rule is wrong, do not work around it: propose a change \
@@ -263,6 +283,8 @@ pub fn protected(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     parts.last() == Some(&CONFIG_FILE)
         // The hooks live here; `disableAllHooks` in the local file turns them off.
+        || parts.ends_with(&[".codex", "hooks.json"])
+        || parts.ends_with(&[".codex", "config.toml"])
         || parts.ends_with(&[".claude", "settings.json"])
         || parts.ends_with(&[".claude", "settings.local.json"])
         || parts.ends_with(&[".duxit", "baseline.json"])
@@ -291,6 +313,8 @@ pub fn blocked_command(command: &str) -> Option<String> {
         RULES_DIR,
         ".duxit/proposals",
         ".claude/settings",
+        ".codex/hooks.json",
+        ".codex/config.toml",
     ];
     let quiet = command
         .replace("2>&1", "")
@@ -310,8 +334,8 @@ pub fn blocked_command(command: &str) -> Option<String> {
     ];
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
-            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE} or \
-             .claude/settings*.json, which \
+            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
+             .claude/settings*.json, .codex/hooks.json or .codex/config.toml, which \
              agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
@@ -501,11 +525,14 @@ pub struct McpSetup {
     pub needs_path: bool,
 }
 
-fn read_mcp(path: &Path) -> Result<Option<String>, Error> {
+fn read_settings(path: &Path) -> Result<Option<String>, Error> {
     let error = |e| Error::new(format!("{}: {e}", path.display()));
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => std::fs::read_to_string(path).map(Some).map_err(error),
-        Ok(_) => Err(Error::new(".mcp.json must be a regular file")),
+        Ok(_) => Err(Error::new(format!(
+            "{} must be a regular file",
+            path.display()
+        ))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(error(e)),
     }
@@ -514,7 +541,7 @@ fn read_mcp(path: &Path) -> Result<Option<String>, Error> {
 /// Validate the shared config before creating a project or installing hooks.
 /// Leave an existing server alone, including custom arguments and credentials.
 pub fn prepare_mcp(root: &Path) -> Result<Option<McpSetup>, Error> {
-    let original = read_mcp(&root.join(".mcp.json"))?;
+    let original = read_settings(&root.join(".mcp.json"))?;
     let mut settings: Value = serde_json::from_str(original.as_deref().unwrap_or("{}"))
         .map_err(|e| Error::new(format!(".mcp.json: {e}")))?;
     let servers = settings
@@ -548,20 +575,80 @@ pub fn prepare_mcp(root: &Path) -> Result<Option<McpSetup>, Error> {
 }
 
 pub fn install_mcp(root: &Path, setup: &McpSetup) -> Result<(), Error> {
+    save_settings(
+        &root.join(".mcp.json"),
+        &setup.settings,
+        &setup.original,
+        "--mcp",
+    )
+}
+
+struct SettingsLock(PathBuf);
+
+impl SettingsLock {
+    fn acquire(path: &Path, flag: &str) -> Result<Self, Error> {
+        let name = path
+            .file_name()
+            .map(|n| format!("{}.lock", n.to_string_lossy()))
+            .unwrap_or_else(|| "settings.lock".to_string());
+        let lock_path = path
+            .parent()
+            .expect("project settings have a parent directory")
+            .join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(_) => Ok(Self(lock_path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(Error::new(format!(
+                "{} is already being updated ({}). Retry duxit init {flag}.",
+                path.display(),
+                lock_path.display()
+            ))),
+            Err(e) => Err(Error::new(format!("{}: {e}", path.display()))),
+        }
+    }
+}
+
+impl Drop for SettingsLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Atomically replace `path` if its contents still match `original`.
+/// Cooperating `duxit init` writers are serialized with a sibling `.lock` file;
+/// external editors writing between the final read and rename cannot be
+/// prevented without OS-level compare-and-swap.
+fn save_settings(
+    path: &Path,
+    settings: &Value,
+    original: &Option<String>,
+    flag: &str,
+) -> Result<(), Error> {
     use std::io::Write;
-    let path = root.join(".mcp.json");
+    let _lock = SettingsLock::acquire(path, flag)?;
+    let root = path
+        .parent()
+        .expect("project settings have a parent directory");
     let error = |e| Error::new(format!("{}: {e}", path.display()));
     let mut temp = tempfile::NamedTempFile::new_in(root).map_err(error)?;
-    let text = serde_json::to_string_pretty(&setup.settings).expect("serializes");
+    let text = serde_json::to_string_pretty(settings).expect("serializes");
     writeln!(temp, "{text}").map_err(error)?;
-    let retry = || Error::new(".mcp.json changed during setup. Retry duxit init --mcp.");
-    if let Some(original) = &setup.original {
-        if read_mcp(&path)?.as_ref() != Some(original) {
+    let retry = || {
+        Error::new(format!(
+            "{} changed during setup. Retry duxit init {flag}.",
+            path.display()
+        ))
+    };
+    if let Some(original) = original {
+        if read_settings(path)?.as_ref() != Some(original) {
             return Err(retry());
         }
-        temp.persist(&path).map_err(|e| error(e.error))?;
+        temp.persist(path).map_err(|e| error(e.error))?;
     } else {
-        temp.persist_noclobber(&path).map_err(|e| {
+        temp.persist_noclobber(path).map_err(|e| {
             if e.error.kind() == std::io::ErrorKind::AlreadyExists {
                 retry()
             } else {
@@ -689,8 +776,11 @@ mod tests {
         assert!(!protected("docs/.duxit/rules"));
         assert!(protected(".claude/settings.json"));
         assert!(protected(".claude/settings.local.json"));
+        assert!(protected(".codex/hooks.json"));
+        assert!(protected(".codex/config.toml"));
         assert!(!protected(".claude/commands/a.md"));
         assert!(blocked_command("echo '{}' > .claude/settings.local.json").is_some());
+        assert!(blocked_command("echo 'hooks = false' > .codex/config.toml").is_some());
         for bad in [
             "duxit accept x",
             "~/duxit/target/release/duxit baseline",
