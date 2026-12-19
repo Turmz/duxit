@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 `duxit init --agent gemini` installs project hooks for edit feedback,
 protected files, stop checks and pushes. See [Gemini CLI setup](docs/gemini.md).
 
