@@ -114,14 +114,17 @@ pub fn hook() -> Result<Option<Value>, Error> {
             project.load_baseline()?;
             let files = project.files(&[file], &root)?;
             let outcome = project.check_files(&files, Some(Phase::Edit))?;
-            if outcome.problems.is_empty() {
+            let review = files.first().map_or("", |path| {
+                crate::review::guidance(&project, &project.rel(path))
+            });
+            if outcome.problems.is_empty() && review.is_empty() {
                 return Ok(None);
             }
             let rules = report::rule_info(&project);
             let text = report::text(&outcome, &rules, project.config.cap as usize);
             Ok(Some(json!({"hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
-                "additionalContext": format!("duxit (advice, nothing blocks yet):\n{text}"),
+                "additionalContext": format!("duxit (advice, nothing blocks yet):\n{text}\n{review}"),
             }})))
         }
         "Stop" => {

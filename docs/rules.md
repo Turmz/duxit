@@ -40,6 +40,11 @@ warning and make blocked zoom an error in strict mode with these settings.
 Run `duxit test-rules` to verify every enabled example and
 `duxit explain duxit/no-zoom-lock` to see the guidance for one rule.
 
+## Unslop plugin
+
+[`@duxit/unslop`](unslop.md) adds 14 errors, 22 warnings and ten visual review
+questions for agents. Enable it explicitly in the plugins array.
+
 ## Angular plugin
 
 The built-in plugin `@duxit/angular` (turn it on with `"plugins": ["@duxit/angular"]` in

@@ -2080,3 +2080,66 @@ fn standard_rules_are_on_for_new_projects_and_opt_in_for_existing_ones() {
         "duxit/no-javascript-url" | "duxit/no-nested-light-dark"
     )));
 }
+
+#[test]
+fn unslop_is_opt_in_and_respects_policy_and_scoped_styles() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let config = |s: &str| std::fs::write(root.join("duxit.json"), s).unwrap();
+    let check = || duxit(root, &["check", "--format", "json", "--cap", "0"]);
+    std::fs::write(
+        root.join("view.tsx"),
+        r#"const h = <h2 className="font-bold italic">News</h2>;"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("view.vue"),"<template><p>News</p></template>\n<style>.a { transition: all 200ms; } .b { background: linear-gradient(red, blue); } .c { background-clip: text; }</style>").unwrap();
+    std::fs::write(
+        root.join("view.svelte"),
+        "<style>p { padding: 13px; }</style><p>News</p>",
+    )
+    .unwrap();
+    config(r#"{"mode":"strict"}"#);
+    assert!(problems(&json(&check())).is_empty());
+    config(r#"{"mode":"strict","plugins":["@duxit/unslop"]}"#);
+    let out = check();
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let report = json(&out);
+    let p = problems(&report);
+    assert!(
+        p.iter()
+            .any(|(id, _, line, _)| id == "unslop/no-transition-all" && *line == 2),
+        "{p:?}"
+    );
+    assert!(p.iter().any(|(id, _, _, _)| id == "unslop/no-heavy-type"));
+    assert!(
+        p.iter()
+            .any(|(id, _, _, _)| id == "unslop/consistent-spacing")
+    );
+    assert!(
+        !p.iter()
+            .any(|(id, _, _, _)| id == "unslop/no-gradient-text")
+    );
+    let tested = duxit(root, &["test-rules"]);
+    assert!(
+        stdout(&tested).contains("All 36 rules passed"),
+        "{}",
+        stdout(&tested)
+    );
+    config(
+        r#"{"mode":"strict","plugins":["@duxit/unslop"],"rules":{
+        "unslop/no-heavy-type":{"options":{"maxWeight":700}},
+        "unslop/no-transition-all":{"severity":"off"},
+        "unslop/consistent-spacing":{"scale":[13]}
+    }}"#,
+    );
+    let out = check();
+    assert!(out.status.success(), "{} {}", stdout(&out), stderr(&out));
+    let p = problems(&json(&out));
+    assert_eq!(p.len(), 2, "{p:?}");
+    config(
+        r#"{"plugins":["@duxit/unslop"],"rules":{"unslop/consistent-spacing":{"options":{"scale":["wrong"]}}}}"#,
+    );
+    let out = check();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("unslop/consistent-spacing.scale"));
+}

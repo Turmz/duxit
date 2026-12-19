@@ -14,6 +14,13 @@ pub fn parse(src: &str) -> CssParse {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Declaration {
+    pub block: usize,
+    pub span: Span,
+    pub in_keyframes: bool,
+}
+
 /// What duxit's rules need from one stylesheet. Spans are byte ranges in
 /// the source.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -27,6 +34,8 @@ pub struct Stylesheet {
     pub defines: Vec<Named>,
     /// Custom properties read with `var(--x)`.
     pub uses: Vec<Named>,
+    /// Ordinary property spans paired with the opening offset of their declaration list.
+    pub declarations: Vec<Declaration>,
     /// Nested light-dark() calls, including a direct reference to a locally defined pair.
     pub nested_light_dark: Vec<Span>,
     /// Style rules whose selector has `:hover`.
@@ -274,6 +283,16 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                     name.kind(),
                     K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
                 );
+                if !dashed
+                    && !in_query
+                    && let Some(block) = declaration_block(&n)
+                {
+                    out.declarations.push(Declaration {
+                        block,
+                        span: span(&n),
+                        in_keyframes: n.ancestors().any(|a| a.kind() == K::CSS_KEYFRAMES_AT_RULE),
+                    });
+                }
                 if dashed && !in_query {
                     // Biome keeps custom property values as raw tokens. Look only
                     // at the beginning of a parsed declaration, never inside strings.

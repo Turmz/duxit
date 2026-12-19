@@ -592,6 +592,28 @@ fn merged_options(
     given: &BTreeMap<String, serde_json::Value>,
 ) -> Result<BTreeMap<String, serde_json::Value>> {
     let mut options = rule.options.clone();
+    // Also accept the grouped options syntax for Unslop, keeping the normal
+    // flattened Duxit form for compatibility with the rest of the rules.
+    let unslop = rule
+        .path
+        .as_ref()
+        .is_some_and(|p| p.starts_with("@duxit/unslop"));
+    if unslop && let Some(group) = given.get("options") {
+        let group = group
+            .as_object()
+            .ok_or_else(|| Error::new(format!("rules.{}.options must be an object", rule.id)))?;
+        let mut flat = given.clone();
+        flat.remove("options");
+        for (key, value) in group {
+            if key == "options" || flat.insert(key.clone(), value.clone()).is_some() {
+                return Err(Error::new(format!(
+                    "rules.{}: invalid or duplicate option {key}",
+                    rule.id
+                )));
+            }
+        }
+        return merged_options(rule, &flat);
+    }
     for (key, value) in given {
         let Some(default) = rule.options.get(key) else {
             let known: Vec<&str> = rule.options.keys().map(String::as_str).collect();
@@ -612,6 +634,26 @@ fn merged_options(
                 json_type(default),
                 json_type(value)
             )));
+        }
+        if unslop {
+            let valid = match key.as_str() {
+                "scale" => value.as_array().is_some_and(|a| {
+                    !a.is_empty() && a.iter().all(|n| n.as_f64().is_some_and(|n| n >= 0.))
+                }),
+                "phrases" => value.as_array().is_some_and(|a| {
+                    a.iter()
+                        .all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+                }),
+                "maxWeight" => value.as_f64().is_some_and(|n| (1.0..=1000.0).contains(&n)),
+                "maxMs" | "maxSize" => value.as_f64().is_some_and(|n| n >= 0.),
+                _ => value.as_u64().is_some(),
+            };
+            if !valid {
+                return Err(Error::new(format!(
+                    "{CONFIG_FILE}: rules.{}.{key}: invalid value {value}",
+                    rule.id
+                )));
+            }
         }
         options.insert(key.clone(), value.clone());
     }
@@ -682,6 +724,7 @@ pub struct FileCtx<'a> {
     pub module: Option<&'a typescript::Module>,
     /// `.scss` and `.css` files.
     pub sheet: Option<&'a scss::Stylesheet>,
+    pub(crate) design: std::cell::OnceCell<Vec<checks::unslop::Scope>>,
     /// The JS rules' `file` object, built on first use.
     pub js: std::cell::OnceCell<(String, Utf16)>,
 }
@@ -884,6 +927,14 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
                 }
             }
         }
+        Pattern::Builtin(name) if let Some(id) = name.strip_prefix("unslop/") => {
+            out = checks::unslop::run(
+                id,
+                file,
+                &rule.options,
+                rule.rule.message.as_deref().unwrap_or(name),
+            );
+        }
         Pattern::Builtin(name) => out = checks::run(name, file, &rule.options, index),
         // Run by `run_rules`, which reports a failing rule apart.
         Pattern::Js(_) => {}
@@ -1059,6 +1110,7 @@ fn run_rules(
         templates: &templates,
         module: module.as_ref(),
         sheet: sheet.as_ref(),
+        design: std::cell::OnceCell::new(),
         js: std::cell::OnceCell::new(),
     };
     for r in rules {

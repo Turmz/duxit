@@ -178,6 +178,9 @@ JavaScript functions, and rules can come from npm packages (`"plugins"` in `duxi
 
 ## Built in
 
+For 36 opt-in design checks and a visual review checklist for agents, add
+[`@duxit/unslop`](docs/unslop.md) to your plugins.
+
 New projects start in advisory mode with 16 rules across two built-in plugins.
 No extra npm packages are needed. To add the new checks to an existing project,
 keep your other plugins and add `@duxit/standard-rules` to `duxit.json`.

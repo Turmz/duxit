@@ -3,6 +3,7 @@
 //! its options (front matter `options`, then `duxit.json`).
 
 mod standard;
+pub(crate) mod unslop;
 
 use crate::engine::FileCtx;
 use crate::index::{self, Index};

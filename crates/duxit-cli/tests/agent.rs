@@ -764,3 +764,27 @@ fn init_mcp_refuses_a_link_to_another_file() {
         "{\"mode\": \"strict\"}\n"
     );
 }
+
+#[test]
+fn unslop_gives_visual_review_advice_even_for_clean_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/unslop"],"ignore":["generated/**"]}"#,
+    );
+    write(root, "page.html", "<p>New invoices</p>");
+    write(root, "generated/page.html", "<p>New invoices</p>");
+    let (_, msg) = hook(root, edit_event("PostToolUse", root, "page.html"));
+    assert!(
+        msg["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("Unslop visual review")
+    );
+    assert_eq!(
+        hook(root, edit_event("PostToolUse", root, "generated/page.html")).1,
+        Value::Null
+    );
+}

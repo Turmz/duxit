@@ -7,7 +7,7 @@ use crate::{CONFIG_FILE, Error, Result};
 use std::path::{Path, PathBuf};
 
 /// The built-in plugins.
-pub const NAMES: &[&str] = &["@duxit/angular", "@duxit/standard-rules"];
+pub const NAMES: &[&str] = &["@duxit/angular", "@duxit/standard-rules", "@duxit/unslop"];
 
 macro_rules! rule {
     ($plugin:literal, $file:literal) => {
@@ -37,6 +37,42 @@ pub const RULES: &[(&str, &str, &str)] = &[
     rule!("standard-rules", "no-obsolete-html.md"),
     rule!("standard-rules", "no-positive-tabindex.md"),
     rule!("standard-rules", "no-zoom-lock.md"),
+    rule!("unslop", "no-gradient-text.md"),
+    rule!("unslop", "no-heavy-type.md"),
+    rule!("unslop", "no-tracked-uppercase.md"),
+    rule!("unslop", "no-transition-all.md"),
+    rule!("unslop", "no-layout-animation.md"),
+    rule!("unslop", "no-negative-small-tracking.md"),
+    rule!("unslop", "no-text-glow.md"),
+    rule!("unslop", "no-gradient-wordmark.md"),
+    rule!("unslop", "no-animated-gradient.md"),
+    rule!("unslop", "no-heading-shimmer.md"),
+    rule!("unslop", "no-floating-decoration.md"),
+    rule!("unslop", "no-breathing-glow.md"),
+    rule!("unslop", "no-stretched-images.md"),
+    rule!("unslop", "no-placeholder-links.md"),
+    rule!("unslop", "no-decorative-gradient.md"),
+    rule!("unslop", "no-colored-shadow.md"),
+    rule!("unslop", "no-excessive-shadow.md"),
+    rule!("unslop", "no-glassmorphism.md"),
+    rule!("unslop", "no-neon-border.md"),
+    rule!("unslop", "no-background-blob.md"),
+    rule!("unslop", "no-excessive-font-families.md"),
+    rule!("unslop", "no-excessive-font-weights.md"),
+    rule!("unslop", "no-italic-heading.md"),
+    rule!("unslop", "no-uppercase-heading.md"),
+    rule!("unslop", "no-emoji-label.md"),
+    rule!("unslop", "no-ai-buzzwords.md"),
+    rule!("unslop", "no-decorative-sparkles.md"),
+    rule!("unslop", "consistent-spacing.md"),
+    rule!("unslop", "consistent-radius.md"),
+    rule!("unslop", "consistent-control-height.md"),
+    rule!("unslop", "no-excessive-pill.md"),
+    rule!("unslop", "no-nested-card.md"),
+    rule!("unslop", "no-excessive-divider.md"),
+    rule!("unslop", "no-unnecessary-pulse.md"),
+    rule!("unslop", "no-infinite-animation.md"),
+    rule!("unslop", "no-excessive-duration.md"),
 ];
 
 /// Parse the rules of every built-in plugin in `plugins`. Other names are
@@ -156,7 +192,12 @@ mod tests {
             ids.push(rule.id.clone());
             let t = crate::testing::test_rule(rule, file.to_string());
             assert!(t.ok(), "{file}: {:?}", t.failures);
-            assert_eq!(format!("duxit/{}", file.trim_end_matches(".md")), t.rule);
+            let scope = if *plugin == "@duxit/unslop" {
+                "unslop"
+            } else {
+                "duxit"
+            };
+            assert_eq!(format!("{scope}/{}", file.trim_end_matches(".md")), t.rule);
         }
         assert_eq!(ids.len(), RULES.len());
         ids.sort();
