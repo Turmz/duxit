@@ -1002,3 +1002,150 @@ fn codex_post_patch_advice_disambiguates_multiple_projects() {
     assert!(advice.contains("packages/a/src/form.html"), "{advice}");
     assert!(advice.contains("packages/b/src/form.html"), "{advice}");
 }
+
+#[test]
+fn gemini_setup_preserves_settings_and_uses_hoisted_npm_from_a_subfolder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("packages/web");
+    write(&root, "duxit.json", "{}");
+    write(&root, "src/file.ts", "");
+    write(
+        &root,
+        ".gemini/settings.json",
+        r#"{"theme":"dark","hooks":{"AfterAgent":[{"hooks":[{"name":"custom","type":"command","command":"echo custom"}]}]}}"#,
+    );
+    let init = || duxit(&root.join("src"), &["init", "--agent", "gemini"]);
+    let path = root.join(".gemini/settings.json");
+    assert!(init().status.success());
+    let first = std::fs::read_to_string(&path).unwrap();
+    assert!(first.contains("duxit hook gemini"));
+    assert!(!first.contains("npx"));
+    assert!(!root.join(".mcp.json").exists());
+    assert!(!root.join("src/.gemini").exists());
+    write(dir.path(), "node_modules/.bin/duxit", "");
+    assert!(init().status.success());
+    let second = std::fs::read_to_string(&path).unwrap();
+    let json: Value = serde_json::from_str(&second).unwrap();
+    assert_eq!(json["theme"], "dark");
+    let hooks = &json["hooks"];
+    assert_eq!(hooks["AfterAgent"][0]["hooks"][0]["command"], "echo custom");
+    assert_eq!(hooks["AfterAgent"].as_array().unwrap().len(), 2);
+    for (event, i) in [("BeforeTool", 0), ("AfterTool", 0), ("AfterAgent", 1)] {
+        assert_eq!(
+            hooks[event][i]["hooks"][0]["command"],
+            "npx --offline --no-install duxit hook gemini"
+        );
+    }
+    assert_eq!(
+        hooks["BeforeTool"][0]["matcher"],
+        "write_file|replace|run_shell_command"
+    );
+    assert_eq!(hooks["AfterTool"][0]["matcher"], "write_file|replace");
+    assert!(init().status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+    // Coexistence with Claude Code and Codex.
+    assert!(
+        duxit(&root, &["init", "--agent", "claude"])
+            .status
+            .success()
+    );
+    assert!(duxit(&root, &["init", "--agent", "codex"]).status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+}
+
+#[test]
+fn gemini_validates_before_creating_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for invalid in [
+        "{",
+        "[]",
+        r#"{"hooks":false}"#,
+        r#"{"hooks":{"AfterAgent":[{}]}}"#,
+    ] {
+        write(root, ".gemini/settings.json", invalid);
+        let output = duxit(root, &["init", "--agent", "gemini", "--mcp"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(text(&output.stderr).contains("settings.json"));
+        assert_eq!(
+            std::fs::read_to_string(root.join(".gemini/settings.json")).unwrap(),
+            invalid
+        );
+        assert!(!root.join("duxit.json").exists());
+        assert!(!root.join(".mcp.json").exists());
+    }
+}
+
+#[test]
+fn gemini_handles_file_edits_shell_policy_push_and_stop() {
+    let dir = demo();
+    let root = dir.path();
+    let call = |event: Value| {
+        let (exit, out) = agent_hook(root, "gemini", event);
+        assert_eq!(exit, 0);
+        out
+    };
+    let file_event = |event: &str, tool: &str, rel: &str| {
+        call(json!({
+            "hook_event_name": event,
+            "tool_name": tool,
+            "tool_input": {"file_path": root.join(rel).to_str().unwrap()},
+        }))
+    };
+    let shell_event = |command: &str| {
+        call(json!({
+            "hook_event_name": "BeforeTool",
+            "tool_name": "run_shell_command",
+            "tool_input": {"command": command},
+        }))
+    };
+
+    // Protected files are denied before writing or replacing.
+    for tool in ["write_file", "replace"] {
+        for rel in [
+            "duxit.json",
+            ".duxit/rules/new.md",
+            ".duxit/baseline.json",
+            ".gemini/settings.json",
+        ] {
+            let reply = file_event("BeforeTool", tool, rel);
+            assert_eq!(reply["decision"], "deny", "{tool} {rel}: {reply}");
+            assert!(reply["reason"].is_string(), "{tool} {rel}: {reply}");
+        }
+    }
+    assert_eq!(
+        shell_event("echo '{}' > .gemini/settings.json")["decision"],
+        "deny"
+    );
+    assert_eq!(shell_event("duxit accept x")["decision"], "deny");
+    assert_eq!(file_event("BeforeTool", "replace", "a.html"), Value::Null);
+
+    // AfterTool gives advice without blocking, omitting Claude's hookEventName.
+    write(root, "a.html", "<input type='checkbox'>");
+    let reply = file_event("AfterTool", "write_file", "a.html");
+    assert!(reply["hookSpecificOutput"].get("hookEventName").is_none());
+    let advice = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(advice.contains("a.html"), "{advice}");
+
+    // AfterAgent denies once in strict mode, then lets the agent stop.
+    let first_stop = call(json!({"hook_event_name":"AfterAgent","stop_hook_active":false}));
+    assert_eq!(first_stop["decision"], "deny", "{first_stop}");
+    assert!(first_stop["reason"].is_string(), "{first_stop}");
+    let retry = call(json!({"hook_event_name":"AfterAgent","stop_hook_active":true}));
+    assert!(retry["decision"].is_null() && retry["systemMessage"].is_string());
+
+    // Push is blocked while committed problems remain.
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    assert_eq!(shell_event("git push origin HEAD")["decision"], "deny");
+
+    // Advisory mode allows push and stop; clean file clears advice.
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(shell_event("git push origin HEAD"), Value::Null);
+    assert_eq!(call(json!({"hook_event_name":"AfterAgent"})), Value::Null);
+    write(root, "a.html", "<p>Ready</p>");
+    assert_eq!(file_event("AfterTool", "replace", "a.html"), Value::Null);
+}

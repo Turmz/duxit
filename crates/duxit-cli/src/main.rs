@@ -109,12 +109,14 @@ enum Command {
     },
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Agent {
     /// Claude Code.
     Claude,
     /// OpenAI Codex project hooks.
     Codex,
+    /// Gemini CLI project hooks.
+    Gemini,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -337,6 +339,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let gemini = if matches!(agent, Some(Agent::Gemini)) {
+        Some(agent::gemini::prepare(root)?)
+    } else {
+        None
+    };
     let server = if mcp { agent::prepare_mcp(root)? } else { None };
     if project.is_none() {
         create_project(root)?;
@@ -363,6 +370,24 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
         if mcp {
             println!(
                 "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
+            );
+        }
+    }
+    if let Some(setup) = gemini {
+        if setup.install(root)? {
+            println!(
+                "Added Gemini CLI hooks to .gemini/settings.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .gemini/settings.json.");
+        }
+        println!(
+            "Open the trusted project in Gemini CLI and review the hooks with /hooks before use."
+        );
+        if mcp {
+            println!(
+                "The separate .mcp.json is for compatible clients. Gemini CLI uses mcpServers in .gemini/settings.json."
             );
         }
     }

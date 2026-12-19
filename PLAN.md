@@ -281,8 +281,8 @@ payloads before implementing each adapter.
 1. **OpenAI Codex** (implemented, see [setup and limits](docs/codex.md)) — `duxit init --agent codex` and `duxit hook codex`.
    Use project hooks for patch feedback, protected paths, push and stop
    checks. Document trust, local npm binaries and supported client versions.
-2. **Gemini CLI** — `duxit init --agent gemini`. Map native before-tool,
-   after-tool and end-of-turn events to the same project policy.
+2. **Gemini CLI** (implemented, see [setup and limits](docs/gemini.md)) — `duxit init --agent gemini` and `duxit hook gemini`.
+   Map native `BeforeTool`, `AfterTool` and `AfterAgent` events to the same project policy.
 3. **Cursor** — cover editor edits, shell commands and completion with
    project hooks. Verify the behavior for background agents separately.
 4. **GitHub Copilot** — check supported hooks in CLI, VS Code and the cloud

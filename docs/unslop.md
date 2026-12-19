@@ -31,8 +31,9 @@ push and CI phases. Edits still get feedback without blocking. Require
 `duxit check` in CI for enforcement across clients. There are no automatic
 design rewrites.
 
-For agent feedback run `duxit init --agent claude` or [`duxit init --agent codex`](codex.md).
-MCP's `rules_for_file` and the Claude and Codex post-edit hooks
+For agent feedback run `duxit init --agent claude`, [`duxit init --agent codex`](codex.md)
+or [`duxit init --agent gemini`](gemini.md).
+MCP's `rules_for_file` and the Claude, Codex and Gemini CLI post-edit hooks
 include ten review questions for HTML, JSX, TSX, Vue, Svelte, CSS and SCSS
 files with active Unslop rules, even when the source passes. Script files
 still receive inline template diagnostics without the visual checklist. The checklist asks the agent to inspect the UI. Duxit
