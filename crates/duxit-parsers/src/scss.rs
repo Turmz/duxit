@@ -27,10 +27,10 @@ pub struct Stylesheet {
     pub defines: Vec<Named>,
     /// Custom properties read with `var(--x)`.
     pub uses: Vec<Named>,
-    /// Font-size values declared on native form field selectors.
-    pub field_font_sizes: Vec<Span>,
     /// Nested light-dark() calls, including a direct reference to a locally defined pair.
     pub nested_light_dark: Vec<Span>,
+    /// Font-size values declared on native form field selectors.
+    pub field_font_sizes: Vec<Span>,
     /// Style rules whose selector has `:hover`.
     pub hover_rules: Vec<HoverRule>,
     /// `transition*` and `animation*` declarations.
@@ -343,10 +343,6 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 let in_query = n
                     .ancestors()
                     .any(|a| format!("{:?}", a.kind()).contains("QUERY"));
-                let dashed = matches!(
-                    name.kind(),
-                    K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
-                );
                 if text.eq_ignore_ascii_case("font-size")
                     && !in_query
                     && let Some(block) = declaration_block(&n)
@@ -361,6 +357,10 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                         sizes.insert(block, (important, span(&value)));
                     }
                 }
+                let dashed = matches!(
+                    name.kind(),
+                    K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
+                );
                 if dashed && !in_query {
                     // Biome keeps custom property values as raw tokens. Look only
                     // at the beginning of a parsed declaration, never inside strings.
