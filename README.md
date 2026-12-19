@@ -215,7 +215,7 @@ For 36 opt-in design checks and a visual review checklist for agents, add
 
 ## Status
 
-Early (0.1). The plan and every design decision are in [PLAN.md](PLAN.md). Windows notes:
+Version 0.3.0. See the [release notes](CHANGELOG.md) and [PLAN.md](PLAN.md). Windows notes:
 [docs/windows.md](docs/windows.md).
 
 ## Support

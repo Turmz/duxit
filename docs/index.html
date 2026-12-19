@@ -114,25 +114,25 @@ template.element: input[type=checkbox]
 ```pass
 &lt;ui-checkbox [(checked)]="remember" /&gt;
 ```</code></pre>
-  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. The upcoming <code>@duxit/standard-rules</code> plugin adds nine warnings for issues such as small input text, hidden keyboard controls and disabled zoom. The eight rules in <code>@duxit/angular</code> include <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>.</p>
+  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable 17 rules across two built-in plugins: <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a> adds nine warnings for issues such as small input text, hidden keyboard controls and disabled zoom, and <code>@duxit/angular</code> adds eight rules including <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>. For 36 opt-in design checks and a visual review checklist for agents, add <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
 
   <h2>Where it runs</h2>
   <table>
     <thead><tr><th scope="col">Where</th><th scope="col">How</th></tr></thead>
     <tbody>
-      <tr><td>Terminal and CI</td><td><code>duxit check</code>, <code>--changed</code>, <code>--format json</code></td></tr>
+      <tr><td>Terminal and CI</td><td><code>duxit check</code>, <code>--changed</code>, <code>--format json</code>, grouped output with hyperlinks and <code>--fix</code></td></tr>
       <tr><td>Existing code</td><td><code>duxit baseline</code>: old problems stay warnings, new ones block</td></tr>
-      <tr><td>Codex</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/codex.md"><code>duxit init --agent codex</code></a> adds project hooks for patches, completion and pushes in the upcoming release.</td></tr>
-      <tr><td>Gemini CLI</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/gemini.md"><code>duxit init --agent gemini</code></a> adds project hooks for edits, completion and pushes in the upcoming release.</td></tr>
-      <tr><td>Claude Code</td><td><code>duxit init --agent claude</code>: check after each edit, block a bad push</td></tr>
-      <tr><td>Editors</td><td><code>duxit lsp</code> and a <a href="https://github.com/Turmz/duxit/blob/master/docs/lsp.md">VS Code extension</a>: problems as you type, quick fixes</td></tr>
-      <tr><td>AI agents</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/mcp.md"><code>duxit mcp</code></a>: the rules for a file, a rule's text, a check of unsaved text</td></tr>
+      <tr><td>Codex</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/codex.md"><code>duxit init --agent codex</code></a>: project hooks for patches, completion and pushes</td></tr>
+      <tr><td>Gemini CLI</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/gemini.md"><code>duxit init --agent gemini</code></a>: project hooks for edits, completion and pushes</td></tr>
+      <tr><td>Claude Code</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/phase-4.md"><code>duxit init --agent claude</code></a>: hooks after each edit and before pushes; add <code>--mcp</code> for the read-only server</td></tr>
+      <tr><td>Editors</td><td><code>duxit lsp</code> and a <a href="https://github.com/Turmz/duxit/blob/master/docs/lsp.md">VS Code extension</a>: problems as you type, quick fixes and fix all</td></tr>
+      <tr><td>AI agents</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/mcp.md"><code>duxit mcp</code></a>: the rules for a file, a rule's text, a check of unsaved text, optional rule proposals</td></tr>
       <tr><td>GitHub</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/github-action.md">GitHub Action</a>: problems as notes on the pull request</td></tr>
     </tbody>
   </table>
 
   <h2>Status</h2>
-  <p>Early: version 0.1. The plan and every design decision are in <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">PLAN.md</a>. Questions and bugs: <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a>.</p>
+  <p>Version 0.3.0. See the <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md">release notes</a> and <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">PLAN.md</a>. Questions and bugs: <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a>.</p>
 
   <h2>Support</h2>
   <p>duxit is free and open source. If it helps you, you can buy me a coffee.</p>
