@@ -289,6 +289,26 @@ impl Finder<'_> {
     }
 }
 
+fn jsx_font_size(expr: &ast::Expression) -> Option<String> {
+    let ast::Expression::ObjectExpression(obj) = expr else {
+        return None;
+    };
+    for item in obj.properties.iter().rev() {
+        // A later spread or computed key could override an earlier size.
+        let ast::ObjectPropertyKind::ObjectProperty(p) = item else {
+            return None;
+        };
+        let key = p.key.static_name()?;
+        if key.as_js_str().as_str() == Some("fontSize") {
+            return match p.value.get_inner_expression() {
+                ast::Expression::NumericLiteral(n) => Some(format!("{}px", n.value)),
+                value => static_string(value),
+            };
+        }
+    }
+    None
+}
+
 impl<'a> Visit<'a> for Finder<'_> {
     fn visit_jsx_opening_element(&mut self, it: &ast::JSXOpeningElement<'a>) {
         let text = |s: oxc_span::Span| s.source_text(self.src).to_owned();
@@ -300,6 +320,17 @@ impl<'a> Visit<'a> for Finder<'_> {
             };
             let quoted =
                 |v, s: oxc_span::Span| (v, Span::new(s.start as usize + 1, s.end as usize - 1));
+            let jsx_font_size = match &a.value {
+                Some(ast::JSXAttributeValue::ExpressionContainer(c))
+                    if a.name.span().source_text(self.src) == "style" =>
+                {
+                    c.expression
+                        .as_expression()
+                        .map(ast::Expression::get_inner_expression)
+                        .and_then(jsx_font_size)
+                }
+                _ => None,
+            };
             let mut boolean = None;
             let (value, value_span) = match &a.value {
                 Some(ast::JSXAttributeValue::StringLiteral(s)) => {
@@ -326,6 +357,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             attrs.push(Attr {
                 name: text(a.name.span()),
                 boolean,
+                jsx_font_size,
                 value,
                 span: span_of(a.span),
                 value_span,

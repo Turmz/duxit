@@ -404,11 +404,11 @@ fn init_creates_a_valid_project_once() {
         stdout(&out),
         "No problems in 0 files. Mode advisory, phase ci.\n"
     );
-    // `init` turns on both built-in plugins: their 16 rules pass their fixtures.
+    // `init` turns on both built-in plugins: their 17 rules pass their fixtures.
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(
-        stdout(&out).ends_with("All 16 rules passed.\n"),
+        stdout(&out).ends_with("All 17 rules passed.\n"),
         "{}",
         stdout(&out)
     );

@@ -19,6 +19,16 @@ pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
             .collect();
     }
     let mut hits = Vec::new();
+    if name == "min-input-font-size"
+        && let Some(sheet) = file.sheet
+    {
+        for span in &sheet.field_font_sizes {
+            let size = &file.src[span.start..span.end];
+            if small_size(size) {
+                hits.push(Hit::new(span.start, span.end, field_message(size)));
+            }
+        }
+    }
     for parsed in file.templates {
         for el in &parsed.template.elements {
             // A component may use similarly named props for unrelated purposes.
@@ -35,6 +45,11 @@ pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
                 ))
             };
             match name {
+                "min-input-font-size" => {
+                    if let Some((attr, size)) = small_field(el) {
+                        report(attr, field_message(&size));
+                    }
+                }
                 "no-positive-tabindex" => {
                     if let Some((a, n)) = tab_index(el)
                         && n > 0
@@ -152,4 +167,56 @@ fn locks_zoom(content: &str) -> bool {
                     .is_ok_and(|scale| (0.0..2.0).contains(&scale))
         }
     })
+}
+
+fn field_message(size: &str) -> String {
+    format!(
+        "iPhone Safari may automatically zoom on focus at `{size}`. Use at least 16px (1rem at the default root size)"
+    )
+}
+
+fn small_size(size: &str) -> bool {
+    let size = size.trim().to_ascii_lowercase();
+    let (value, threshold) = if let Some(px) = size.strip_suffix("px") {
+        (px, 16.)
+    } else if let Some(rem) = size.strip_suffix("rem") {
+        (rem, 1.)
+    } else {
+        return size.parse::<f64>() == Ok(0.);
+    };
+    value
+        .parse::<f64>()
+        .is_ok_and(|n| (0.0..threshold).contains(&n))
+}
+
+fn small_field(el: &Element) -> Option<(&Attr, String)> {
+    let tag = |name| el.name_matches(&el.name, name);
+    if tag("input") {
+        if let Some(kind) = el.attr("type").and_then(value)
+            && !duxit_parsers::template::text_input_type(kind)
+        {
+            return None;
+        }
+    } else if !tag("textarea") && !tag("select") {
+        return None;
+    }
+
+    if let Some(style) = el.attr("style")
+        && let Some(size) = style
+            .jsx_font_size
+            .clone()
+            .or_else(|| duxit_parsers::scss::inline_font_size(value(style)?))
+    {
+        return small_size(&size).then_some((style, size));
+    }
+    let class = el.attr("class").or_else(|| el.attr("className"))?;
+    let token = value(class)?.split_ascii_whitespace().find(|token| {
+        let name = token.trim_matches('!').split('/').next().unwrap_or("");
+        matches!(name, "text-xs" | "text-sm")
+            || name
+                .strip_prefix("text-[")
+                .and_then(|v| v.strip_suffix(']'))
+                .is_some_and(small_size)
+    })?;
+    Some((class, token.to_string()))
 }

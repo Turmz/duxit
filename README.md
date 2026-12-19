@@ -178,7 +178,7 @@ JavaScript functions, and rules can come from npm packages (`"plugins"` in `duxi
 
 ## Built in
 
-New projects start in advisory mode with 16 rules across two built-in plugins.
+New projects start in advisory mode with 17 rules across two built-in plugins.
 No extra npm packages are needed. To add the new checks to an existing project,
 keep your other plugins and add `@duxit/standard-rules` to `duxit.json`.
 
@@ -188,7 +188,7 @@ keep your other plugins and add `@duxit/standard-rules` to `duxit.json`.
 }
 ```
 
-`@duxit/standard-rules` adds eight warnings for keyboard navigation, page zoom,
+`@duxit/standard-rules` adds nine warnings for keyboard navigation, small input text, page zoom,
 obsolete markup, JavaScript links, theme colors, translation markers and legacy animations.
 For example, `<button aria-hidden="true">Save</button>` is still reachable by keyboard
 but hidden from screen readers. Remove `aria-hidden` to expose the control.
