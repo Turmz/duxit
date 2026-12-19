@@ -105,15 +105,18 @@ impl Scope {
                 "font" | "text" | "tracking" | "rounded" | "transition" | "animate"
                     if arbitrary.is_some() =>
                 {
+                    let v = arbitrary.unwrap().replace('_', " ");
                     let key = match key {
-                        "font" => "font-weight",
-                        "text" => "font-size",
+                        "font" if v.parse::<f64>().is_ok() => "font-weight",
+                        "font" => "font-family",
+                        "text" if px(&v).is_some() => "font-size",
+                        "text" => return,
                         "tracking" => "letter-spacing",
                         "rounded" => "border-radius",
                         "transition" => "transition-property",
                         _ => "animation",
                     };
-                    set(key, arbitrary.unwrap().replace('_', " "));
+                    set(key, v);
                 }
                 _ => {}
             }
@@ -125,7 +128,7 @@ fn scopes(file: &FileCtx) -> Vec<Scope> {
     let mut out = Vec::new();
     for parsed in file.templates {
         let src = parsed.inline.as_ref().map_or(file.src, |t| t.text());
-        let mut card_end = None;
+        let mut cards = BTreeSet::new();
         for el in &parsed.template.elements {
             let attr = |name| el.attr(name).and_then(|a| a.value.as_deref());
             let class = el.attr("class").or_else(|| el.attr("className"));
@@ -138,7 +141,9 @@ fn scopes(file: &FileCtx) -> Vec<Scope> {
             if el.names == duxit_parsers::template::Names::Html {
                 s.tag.make_ascii_lowercase();
             }
-            if let Some(list) = class.and_then(|a| a.value.as_deref()) {
+            if let Some(list) = class.and_then(|a| a.value.as_deref())
+                && !list.contains("{{")
+            {
                 for c in list
                     .split_ascii_whitespace()
                     .filter(|c| !c.contains(':') && !c.contains(['{', '}']))
@@ -171,30 +176,27 @@ fn scopes(file: &FileCtx) -> Vec<Scope> {
                     && (attr("height").is_some() || s.prefix("h-"))
                     || s.prefix("size-"));
             let card = s.has("card") || s.tag == "Card";
-            s.nested_card = card
-                && card_end.is_some_and(|end| {
-                    src.get(end..el.span.start)
-                        .is_some_and(|gap| gap.trim().is_empty())
-                });
-            card_end = if card && !src[el.span.start..el.span.end].ends_with("/>") {
-                Some(el.span.end)
-            } else {
-                None
-            };
+            if card {
+                s.nested_card = el
+                    .parent_start
+                    .is_some_and(|parent| cards.contains(&parent));
+                cards.insert(el.span.start);
+            }
             // Only literal leading text, never script bodies, expressions or adjacent siblings.
-            if matches!(
-                s.tag.as_str(),
-                "button"
-                    | "label"
-                    | "a"
-                    | "span"
-                    | "p"
-                    | "li"
-                    | "option"
-                    | "small"
-                    | "strong"
-                    | "div"
-            ) || s.heading()
+            if !src[el.span.start..el.span.end].ends_with("/>")
+                && (matches!(
+                    s.tag.as_str(),
+                    "button"
+                        | "label"
+                        | "a"
+                        | "span"
+                        | "p"
+                        | "li"
+                        | "option"
+                        | "small"
+                        | "strong"
+                        | "div"
+                ) || s.heading())
             {
                 let text = src[el.span.end..]
                     .split(['<', '{'])
@@ -210,7 +212,12 @@ fn scopes(file: &FileCtx) -> Vec<Scope> {
         let mut blocks = BTreeMap::new();
         for decl in &sheet.declarations {
             let span = decl.span;
-            let Some((key, value)) = file.src[span.start..span.end].split_once(':') else {
+            let Some((key, value)) = decl
+                .uncommented
+                .as_deref()
+                .unwrap_or(&file.src[span.start..span.end])
+                .split_once(':')
+            else {
                 continue;
             };
             let scope = blocks.entry(decl.block).or_insert_with(|| Scope {
@@ -250,23 +257,67 @@ fn ms(v: &str) -> Option<f64> {
     }
 }
 
-// Ignore commas inside color and easing functions.
-fn layers(value: &str) -> impl Iterator<Item = &str> {
+// Only split at the top level, preserving quoted names and easing functions.
+fn parts(value: &str, separator: fn(char) -> bool) -> impl Iterator<Item = &str> + Clone {
     let mut depth = 0u32;
+    let mut quote = None;
+    let mut escaped = false;
     value
-        .split(move |c| match c {
-            '(' => {
-                depth += 1;
-                false
+        .split(move |c| {
+            if escaped {
+                escaped = false;
+                return false;
             }
-            ')' => {
-                depth = depth.saturating_sub(1);
-                false
+            if c == '\\' {
+                escaped = true;
+                return false;
             }
-            ',' => depth == 0,
-            _ => false,
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+                return false;
+            }
+            match c {
+                '"' | '\'' => quote = Some(c),
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                _ => return depth == 0 && separator(c),
+            }
+            false
         })
         .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
+fn layers(value: &str) -> impl Iterator<Item = &str> + Clone {
+    parts(value, |c| c == ',')
+}
+fn words(value: &str) -> impl Iterator<Item = &str> + Clone {
+    parts(value, char::is_whitespace)
+}
+
+// If all components are times, timing functions or behavior keywords,
+// the omitted transition property defaults to all. Leave variables unknown.
+fn implicit_all(item: &str) -> bool {
+    words(item).all(|v| {
+        ms(v).is_some()
+            || matches!(
+                v,
+                "ease"
+                    | "ease-in"
+                    | "ease-out"
+                    | "ease-in-out"
+                    | "linear"
+                    | "step-start"
+                    | "step-end"
+                    | "normal"
+                    | "allow-discrete"
+            )
+            || ["cubic-bezier(", "steps(", "linear("]
+                .iter()
+                .any(|f| v.starts_with(f))
+    })
 }
 
 fn colored(v: &str) -> bool {
@@ -302,7 +353,10 @@ fn colored(v: &str) -> bool {
 
 fn glow(value: &str) -> bool {
     layers(value).any(|layer| {
-        let mut nums = layer.split_whitespace().filter_map(px);
+        if !words(layer).any(colored) {
+            return false;
+        }
+        let mut nums = words(layer).filter_map(px);
         nums.next() == Some(0.) && nums.next() == Some(0.) && nums.next().is_some_and(|v| v > 0.)
     })
 }
@@ -340,25 +394,56 @@ fn layout_property(key: &str) -> bool {
         || key.starts_with("padding-")
 }
 
-fn loop_named(animation: &str, names: &[&str]) -> bool {
-    layers(animation).any(|l| {
-        let mut words = l.split_whitespace();
-        words.clone().any(|v| names.contains(&v)) && words.any(|v| v == "infinite")
+// A shorthand resets earlier longhands. Later longhand lists repeat to
+// match the number of animation names, truncating any extra counts.
+fn loops(s: &Scope, names: &[&str]) -> bool {
+    let shorthand = s.props.get("animation");
+    let later = |key: &str| {
+        s.props
+            .get(key)
+            .filter(|(_, span)| shorthand.is_none_or(|(_, base)| span.start > base.start))
+            .map(|(v, _)| v.as_str())
+    };
+    let name_list = later("animation-name");
+    let counts = later("animation-iteration-count");
+
+    let mut iterations = layers(counts.unwrap_or("")).cycle();
+    let mut fallback = layers(s.get("animation")).cycle();
+    layers(name_list.unwrap_or_else(|| s.get("animation"))).any(|item| {
+        let infinite = if let Some(count) = iterations.next() {
+            count == "infinite"
+        } else {
+            fallback
+                .next()
+                .is_some_and(|v| words(v).any(|w| w == "infinite"))
+        };
+        infinite
+            && item != "none"
+            && (names.is_empty()
+                || words(item).any(|v| names.contains(&v.trim_matches(['\'', '"']))))
     })
 }
 
-fn infinite(s: &Scope) -> bool {
-    ["animation", "animation-iteration-count"]
-        .iter()
-        .any(|key| layers(s.get(key)).any(|l| l.split_whitespace().any(|v| v == "infinite")))
-}
-
 fn shadow(s: &Scope) -> bool {
-    s.classes.iter().any(|c| {
-        c.strip_prefix("shadow-")
-            .and_then(|v| v.split('-').next())
-            .is_some_and(colored)
-    }) || layers(s.get("box-shadow")).any(|l| l.split_whitespace().any(colored))
+    let blurred = [
+        "shadow",
+        "shadow-sm",
+        "shadow-md",
+        "shadow-lg",
+        "shadow-xl",
+        "shadow-2xl",
+    ]
+    .iter()
+    .any(|c| s.has(c));
+    blurred
+        && s.classes.iter().any(|c| {
+            c.strip_prefix("shadow-")
+                .and_then(|v| v.split('-').next())
+                .is_some_and(colored)
+        })
+        || layers(s.get("box-shadow")).any(|l| {
+            words(l).any(colored) && words(l).filter_map(px).nth(2).is_some_and(|blur| blur > 0.)
+        })
 }
 
 fn tracked(s: &Scope) -> Option<f64> {
@@ -417,19 +502,27 @@ pub(crate) fn run(id: &str, file: &FileCtx, opts: &Options, message: &str) -> Ve
                         v == "all"
                     }
                 };
-                ["transition-property", "transition"]
-                    .iter()
-                    .any(|key| layers(prop(key)).any(|l| l.split_whitespace().any(check)))
-                    || (layout
-                        && s.in_keyframes
-                        && s.props.iter().any(|(k, (_, span))| {
-                            if layout_property(k) {
-                                at = *span;
-                                true
-                            } else {
-                                false
-                            }
-                        }))
+                let key = if s.props.get("transition-property").is_some_and(|(_, span)| {
+                    s.props
+                        .get("transition")
+                        .is_none_or(|(_, base)| span.start > base.start)
+                }) {
+                    "transition-property"
+                } else {
+                    "transition"
+                };
+                layers(prop(key)).any(|l| {
+                    words(l).any(check) || (!layout && key == "transition" && implicit_all(l))
+                }) || (layout
+                    && s.in_keyframes
+                    && s.props.iter().any(|(k, (_, span))| {
+                        if layout_property(k) {
+                            at = *span;
+                            true
+                        } else {
+                            false
+                        }
+                    }))
             }
             "no-negative-small-tracking" => {
                 px(prop("font-size")).is_some_and(|v| v <= limit("maxSize"))
@@ -437,23 +530,29 @@ pub(crate) fn run(id: &str, file: &FileCtx, opts: &Options, message: &str) -> Ve
             }
             "no-text-glow" => glow(prop("text-shadow")),
             "no-gradient-wordmark" => s.has("wordmark") && gradient(s),
-            "no-animated-gradient" => {
-                gradient(s)
-                    && loop_named(
-                        prop("animation"),
-                        &[
-                            "gradient",
-                            "gradient-shift",
-                            "gradient-slide",
-                            "animated-gradient",
-                        ],
-                    )
+            "no-animated-gradient" | "no-breathing-glow" | "no-infinite-animation" => {
+                prop("animation");
+                prop("animation-iteration-count");
+                prop("animation-name");
+                match id {
+                    "no-animated-gradient" => {
+                        gradient(s)
+                            && loops(
+                                s,
+                                &[
+                                    "gradient",
+                                    "gradient-shift",
+                                    "gradient-slide",
+                                    "animated-gradient",
+                                ],
+                            )
+                    }
+                    "no-breathing-glow" => loops(s, &["glow", "pulse-glow", "breathing-glow"]),
+                    _ => loops(s, &[]),
+                }
             }
             "no-heading-shimmer" => s.heading() && s.has("animate-shimmer"),
             "no-floating-decoration" => s.decorative && s.has("animate-float"),
-            "no-breathing-glow" => {
-                loop_named(prop("animation"), &["glow", "pulse-glow", "breathing-glow"])
-            }
             "no-stretched-images" => s.tag == "img" && s.sized && s.has("object-fill"),
             "no-placeholder-links" => s.placeholder.is_some_and(|span| {
                 at = span;
@@ -510,16 +609,18 @@ pub(crate) fn run(id: &str, file: &FileCtx, opts: &Options, message: &str) -> Ve
                 } else {
                     ("font-weight", "maxWeights")
                 };
-                let value = prop(key)
-                    .split(',')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .trim_matches(['\'', '"']);
-                !value.is_empty()
-                    && !value.starts_with("var(")
-                    && distinct.insert(value)
-                    && distinct.len() as f64 > limit(max)
+                let value = layers(prop(key)).next().unwrap_or("");
+                let value = match value {
+                    "" | "inherit" | "initial" | "unset" | "revert" | "revert-layer" => continue,
+                    "serif" | "sans-serif" | "monospace" | "system-ui" | "cursive" | "fantasy"
+                    | "ui-serif" | "ui-sans-serif" | "ui-monospace" | "ui-rounded" | "math"
+                    | "emoji" | "fangsong" => continue,
+                    "normal" if key == "font-weight" => "400",
+                    "bold" if key == "font-weight" => "700",
+                    v if v.starts_with("var(") => continue,
+                    v => v.trim_matches(['\'', '"']),
+                };
+                distinct.insert(value.to_ascii_lowercase()) && distinct.len() as f64 > limit(max)
             }
             "no-italic-heading" => s.heading() && s.has("italic"),
             "no-uppercase-heading" => {
@@ -530,7 +631,9 @@ pub(crate) fn run(id: &str, file: &FileCtx, opts: &Options, message: &str) -> Ve
             }
             "no-emoji-label" => {
                 matches!(s.tag.as_str(), "button" | "a" | "label" | "option")
-                    && s.text.chars().any(|c| matches!(c,'🌀'..='🫿'|'☀'..='➿'))
+                    && s.text
+                        .chars()
+                        .any(|c| matches!(c, '🀀'..='🫿' | '☀' | '⚡' | '✨' | '❤'))
             }
             "no-ai-buzzwords" => {
                 !s.text.is_empty()
@@ -562,7 +665,7 @@ pub(crate) fn run(id: &str, file: &FileCtx, opts: &Options, message: &str) -> Ve
                 }
             }),
             "consistent-radius" => {
-                px(prop("border-radius")).is_some_and(|n| n < 999.)
+                px(prop("border-radius")).is_some_and(|n| n < 32.)
                     && off_scale(s.get("border-radius"))
             }
             "consistent-control-height" => {
@@ -587,11 +690,6 @@ pub(crate) fn run(id: &str, file: &FileCtx, opts: &Options, message: &str) -> Ve
                 !s.has("animate-none")
                     && layers(prop("animation"))
                         .any(|l| l.split_whitespace().any(|v| matches!(v, "pulse" | "ping")))
-            }
-            "no-infinite-animation" => {
-                prop("animation");
-                prop("animation-iteration-count");
-                infinite(s)
             }
             "no-excessive-duration" => ["transition", "transition-duration"].iter().any(|k| {
                 layers(prop(k)).any(|l| {

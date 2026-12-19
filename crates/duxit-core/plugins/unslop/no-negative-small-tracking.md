@@ -19,3 +19,11 @@ builtin: unslop/no-negative-small-tracking
 ```pass html
 <span class="text-3xl tracking-tight">Activity</span>
 ```
+
+```fail html
+<span class="text-sm text-[#fff] tracking-tight">Read</span>
+```
+
+```fail html
+<span class="text-[#fff] text-sm tracking-tight">Read</span>
+```

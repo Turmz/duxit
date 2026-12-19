@@ -21,3 +21,11 @@ builtin: unslop/no-animated-gradient
 ```pass css
 .badge { background: linear-gradient(red, blue); animation: spin 1s infinite; }
 ```
+
+```fail css
+.item { background: linear-gradient(red, blue); animation-name: fade, gradient; animation-iteration-count: 2, infinite; }
+```
+
+```pass css
+.item { background: linear-gradient(red, blue); animation-name: gradient, spin; animation-iteration-count: 1, infinite; }
+```

@@ -25,3 +25,11 @@ builtin: unslop/no-layout-animation
 ```pass css
 @keyframes expand { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 ```
+
+```pass css
+.item { transition: opacity /* width stays fixed */ 150ms; }
+```
+
+```fail css
+.item { transition: width/**/150ms; }
+```

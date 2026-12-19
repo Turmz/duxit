@@ -17,3 +17,19 @@ builtin: unslop/no-nested-card
 ```pass html
 <div class="card"></div><div class="card"></div>
 ```
+
+```fail html
+<div class="card"><h2>News</h2>More<!-- note --><section class="card">Details</section></div>
+```
+
+```fail jsx
+const panel = <Card><h2>News</h2><Card /></Card>;
+```
+
+```pass jsx
+const panel = <Card><section><Card /></section></Card>;
+```
+
+```pass html
+<div class="card"><section><div class="card">News</div></section></div>
+```

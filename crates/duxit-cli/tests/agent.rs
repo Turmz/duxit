@@ -787,4 +787,11 @@ fn unslop_gives_visual_review_advice_even_for_clean_edits() {
         hook(root, edit_event("PostToolUse", root, "generated/page.html")).1,
         Value::Null
     );
+    for path in ["server.ts", "build.js", "config.mjs", "test.cjs"] {
+        write(root, path, "const loaded = true;");
+        assert_eq!(
+            hook(root, edit_event("PostToolUse", root, path)).1,
+            Value::Null
+        );
+    }
 }

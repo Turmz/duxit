@@ -128,6 +128,7 @@ impl Component {
         }
         for mut el in m.jsx_elements {
             el.span = el.span.shift(offset);
+            el.parent_start = el.parent_start.map(|start| start + offset);
             for attr in &mut el.attrs {
                 attr.span = attr.span.shift(offset);
                 attr.value_span = attr.value_span.map(|s| s.shift(offset));

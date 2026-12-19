@@ -17,3 +17,11 @@ builtin: unslop/no-emoji-label
 ```pass html
 <button>Launch</button>
 ```
+
+```pass jsx
+const panel = <div><button aria-label="Save" />🚀</div>;
+```
+
+```pass html
+<button aria-label="Close">✕</button><label>★★★★☆</label><button>✓ →</button>
+```

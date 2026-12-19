@@ -19,3 +19,15 @@ builtin: unslop/no-excessive-font-weights
 ```pass html
 <span class="font-medium">Activity</span>
 ```
+
+```pass css
+.a { font-weight: normal } .b { font-weight: 400 } .c { font-weight: 500 } .d { font-weight: inherit }
+```
+
+```pass css
+.a { font-weight: bold } .b { font-weight: 700 } .c { font-weight: 500 }
+```
+
+```pass html
+<p class="font-[Inter]">A</p><p class="font-[600]">B</p><p class="font-medium">C</p>
+```

@@ -33,8 +33,9 @@ design rewrites.
 
 For agent feedback run `duxit init --agent claude --mcp` or configure either
 integration separately. MCP's `rules_for_file` and the Claude post-edit hook
-include ten review questions for files with active Unslop rules, even when
-the source passes. The checklist asks the agent to inspect the UI. Duxit
+include ten review questions for HTML, JSX, TSX, Vue, Svelte, CSS and SCSS
+files with active Unslop rules, even when the source passes. Script files
+still receive inline template diagnostics without the visual checklist. The checklist asks the agent to inspect the UI. Duxit
 does not take screenshots, verify the review or assign it an exit code.
 
 ## Coverage
@@ -47,7 +48,8 @@ does not take screenshots, verify the review or assign it an exit code.
   are grouped by their own declaration list. Duxit does not resolve selectors,
   inheritance, variables, Sass expressions or the cascade. Element-specific
   rules such as heading checks use markup. Dimensions use 16px per rem and
-  4px per numeric spacing step. Zero spacing is always allowed.
+  4px per numeric spacing step. Zero spacing is always allowed. Single radii
+  of 32px or more are treated as potential pills and skipped.
 - Copy checks inspect leading literal text in common UI elements. Counts are
   per source file. Loops, conditional rendering and hidden elements can change
   what actually appears. Treat the results as prompts for a design decision.
@@ -78,9 +80,9 @@ does not take screenshots, verify the review or assign it an exit code.
 
 | Rule | Guidance |
 | --- | --- |
-| [consistent-control-height](../crates/duxit-core/plugins/unslop/consistent-control-height.md) | Use a control height from the configured scale (`scale: [24, 28, 32, 36, 40, 44, 48, 56]`) |
+| [consistent-control-height](../crates/duxit-core/plugins/unslop/consistent-control-height.md) | Use a control height from the configured scale (`scale: [20, 24, 28, 32, 36, 40, 44, 48, 56]`) |
 | [consistent-radius](../crates/duxit-core/plugins/unslop/consistent-radius.md) | Choose a radius on the configured scale (`scale: [2, 4, 6, 8, 12, 16, 24]`) |
-| [consistent-spacing](../crates/duxit-core/plugins/unslop/consistent-spacing.md) | Choose a spacing value on the configured scale (`scale: [4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96]`) |
+| [consistent-spacing](../crates/duxit-core/plugins/unslop/consistent-spacing.md) | Choose a spacing value on the configured scale (`scale: [2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288, 320, 384]`) |
 | [no-ai-buzzwords](../crates/duxit-core/plugins/unslop/no-ai-buzzwords.md) | Describe a concrete benefit (`phrases: ["unlock the power", "revolutionize your", "game-changing", "supercharge your", "seamlessly integrate"]`) |
 | [no-background-blob](../crates/duxit-core/plugins/unslop/no-background-blob.md) | Remove the decorative blurred circle |
 | [no-colored-shadow](../crates/duxit-core/plugins/unslop/no-colored-shadow.md) | Try a neutral shadow |

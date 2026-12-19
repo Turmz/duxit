@@ -19,3 +19,15 @@ builtin: unslop/no-heavy-type
 ```pass html
 <span class="font-semibold">Activity</span>
 ```
+
+```pass html
+<p class="{{ active ? 'label font-bold prominent' : '' }}">News</p>
+```
+
+```pass css
+@font-face { font-family: Demo; src: url(demo-bold.woff2); font-weight: 700; }
+```
+
+```fail css
+.title { font-weight: /* emphasis */ 700; }
+```

@@ -17,3 +17,19 @@ builtin: unslop/no-breathing-glow
 ```pass css
 .item { animation: glow 200ms; }
 ```
+
+```fail css
+.item { animation-name: glow; animation-duration: 2s; animation-iteration-count: infinite; }
+```
+
+```fail css
+.item { animation-name: spin, fade, glow; animation-iteration-count: infinite, 1; }
+```
+
+```pass css
+.item { animation-name: glow, spin; animation-iteration-count: 1, infinite; }
+```
+
+```pass css
+.item { animation: glow 2s infinite; animation-iteration-count: 1; }
+```
