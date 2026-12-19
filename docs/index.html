@@ -46,7 +46,8 @@
   a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
   h1 { font: 700 3rem/1 var(--mono); letter-spacing: -0.04em; margin: 0 0 0.5rem; }
   h1 span { color: var(--accent); }
-  .lead { font-size: 1.3rem; line-height: 1.45; margin: 0 0 0.4rem; text-wrap: balance; }
+  .lead { font-size: 1.3rem; line-height: 1.45; margin: 0 0 0.6rem; text-wrap: balance; }
+  .intro { color: var(--fg); margin: 0 0 0.75rem; }
   .meta { color: var(--muted); margin: 0 0 2rem; }
   h2 { font-size: 1.2rem; margin: 3rem 0 0.75rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
   pre, code { font-family: var(--mono); font-size: 0.88em; }
@@ -57,13 +58,12 @@
   }
   pre code { background: none; padding: 0; font-size: 1em; }
   .c { color: var(--muted); }
-  ul.why { padding: 0; list-style: none; display: grid; gap: 1rem; }
-  ul.why li { padding-left: 1rem; border-left: 2px solid var(--line); }
-  ul.why strong { display: block; }
+  .note { color: var(--muted); font-size: 0.95rem; margin-top: 1rem; }
   table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
   th, td { text-align: left; padding: 0.5rem 0.6rem 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-weight: 600; }
   td code { white-space: nowrap; }
+  table.compare td code { white-space: normal; }
   .coffee {
     display: inline-block; margin-top: 0.25rem; padding: 0.55rem 1rem; border-radius: 8px;
     border: 1px solid var(--line); background: var(--code-bg); color: var(--fg); text-decoration: none; font-weight: 600;
@@ -76,23 +76,31 @@
 <main>
   <header>
     <h1>dux<span>it</span></h1>
-    <p class="lead">Fast checks for JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS.</p>
-    <p class="meta">One Rust binary · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a></p>
+    <p class="lead">One fast linter for scripts, templates and styles — built for teams and coding agents.</p>
+    <p class="intro">ESLint checks your JS and TS. Stylelint checks your CSS and SCSS. Your HTML templates, inline Angular templates, cross-file rules and AI coding agents end up caught in between. <strong>duxit</strong> reads JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS in a single Rust binary, with every rule written as a readable Markdown file.</p>
+    <p class="meta">One Rust binary · No Node runtime · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a></p>
   </header>
 
 <pre><code>npm i -D @duxit/cli
 npx duxit init
 npx duxit check</code></pre>
 
-  <h2>Why duxit</h2>
-  <ul class="why">
-    <li><strong>One tool for scripts, templates and styles.</strong> ESLint sees JS and TS, Stylelint sees SCSS, and Angular templates fall between them. duxit reads them all, inline <code>template:</code> strings too.</li>
-    <li><strong>Checks across files.</strong> A template uses an i18n <code>@@id</code> that is missing from your <code>.xlf</code> file. SCSS uses a <code>--token</code> that nobody defines. duxit sees it.</li>
-    <li><strong>The rule and its check in one file.</strong> A rule is Markdown: the why for people and agents, the check, and <code>fail</code> / <code>pass</code> examples that test it.</li>
-    <li><strong>Made for agents.</strong> Short output with a cap, the reason for every problem, safe fixes, and hooks so an agent's work and your CI run the same checks.</li>
-  </ul>
+  <h2>Why not just ESLint and Stylelint?</h2>
+  <p>ESLint and Stylelint are great at what they do, and you don't have to rip them out. They just weren't designed to check your whole frontend together — or to tell both a teammate and an AI agent <em>why</em> your team has a rule.</p>
+  <table class="compare">
+    <thead><tr><th scope="col"></th><th scope="col">ESLint + Stylelint</th><th scope="col">duxit</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Languages</strong></td><td>Separate tools, configs and plugins for JS/TS and CSS/SCSS; templates often need extra glue</td><td>One binary and one <code>duxit.json</code> for scripts, HTML/JSX/Vue/Svelte templates, inline Angular templates and styles</td></tr>
+      <tr><td><strong>Cross-file checks</strong></td><td>Mostly one file at a time</td><td>Checks across files — e.g. an i18n <code>@@id</code> missing from <code>.xlf</code>, or a CSS <code>--token</code> nobody defines</td></tr>
+      <tr><td><strong>Custom rules</strong></td><td>AST boilerplate, plugin packaging and separate test files</td><td>One Markdown file with the <em>why</em>, a simple check selector (or small JS function) and inline <code>fail</code>/<code>pass</code> tests</td></tr>
+      <tr><td><strong>Speed</strong></td><td>Runs on Node with a plugin graph</td><td>One native Rust binary (npm only installs it; no Node process runs the checks)</td></tr>
+      <tr><td><strong>Coding agents</strong></td><td>Verbose output without team rationale</td><td>Capped output with the reason for every finding, safe fixes, native hooks for Claude Code, Codex and Gemini CLI, plus an MCP server</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Start alongside your existing setup: run <code>duxit baseline</code> so old findings stay warnings while new code is checked strictly.</p>
 
   <h2>A rule is a Markdown file</h2>
+  <p>Instead of writing a custom ESLint plugin with AST code and a separate test suite, a team rule looks like this:</p>
 <pre><code><span class="c">&lt;!-- .duxit/rules/no-native-checkbox.md --&gt;</span>
 ---
 id: acme/no-native-checkbox
