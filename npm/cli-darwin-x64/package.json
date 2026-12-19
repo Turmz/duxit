@@ -1,6 +1,6 @@
 {
   "name": "@duxit/cli-darwin-x64",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The duxit binary for macOS x64. Install `@duxit/cli` instead.",
   "license": "MIT",
   "repository": {

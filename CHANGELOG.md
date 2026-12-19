@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 `duxit init --mcp` registers the read-only server in the project's `.mcp.json`.
 Combine it with `--agent claude` to install hooks at the same time.
 
