@@ -191,9 +191,22 @@ fn light_dark_name(n: &CssSyntaxNode) -> bool {
 fn inside_light_dark(n: &CssSyntaxNode) -> bool {
     n.ancestors()
         .skip(1)
-        .find(|a| a.kind() == K::CSS_FUNCTION)
-        .and_then(|f| f.children().next())
-        .is_some_and(|name| light_dark_name(&name))
+        .filter(|a| a.kind() == K::CSS_FUNCTION)
+        .filter_map(|f| f.children().next())
+        .any(|name| light_dark_name(&name))
+}
+
+fn declaration_block(n: &CssSyntaxNode) -> Option<usize> {
+    n.ancestors()
+        .find(|a| {
+            matches!(
+                a.kind(),
+                K::CSS_DECLARATION_OR_RULE_LIST
+                    | K::CSS_DECLARATION_OR_AT_RULE_LIST
+                    | K::CSS_DECLARATION_LIST
+            )
+        })
+        .map(|list| span(&list).start)
 }
 
 /// Parse `src` and collect its [`Stylesheet`] facts.
@@ -212,7 +225,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
             .collect(),
         ..Stylesheet::default()
     };
-    // Resolve only direct references with one unambiguous definition in this block.
+    // Require a unique definition in the stylesheet and the same declaration
+    // block as the use. We cannot infer inheritance across selectors.
     let mut themed = std::collections::BTreeMap::new();
     let mut nested_vars = Vec::new();
     for n in parse.syntax().descendants() {
@@ -270,8 +284,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                         .is_some_and(|v| v.eq_ignore_ascii_case("light-dark("));
                     themed
                         .entry(text.clone())
-                        .and_modify(|v| *v = false)
-                        .or_insert(pair);
+                        .and_modify(|v| *v = None)
+                        .or_insert_with(|| if pair { declaration_block(&n) } else { None });
                     out.defines.push(Named {
                         name: text,
                         span: span(&name),
@@ -302,8 +316,9 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                     let property = arg.text_trimmed().to_string();
                     if inside_light_dark(&n)
                         && src[span(&n).start..span(&arg).start].trim_end() == "var("
+                        && let Some(block) = declaration_block(&n)
                     {
-                        nested_vars.push((property.clone(), span(&n)));
+                        nested_vars.push((property.clone(), block, span(&n)));
                     }
                     out.uses.push(Named {
                         name: property,
@@ -356,8 +371,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
             _ => {}
         }
     }
-    for (name, range) in nested_vars {
-        if themed.get(&name) == Some(&true) {
+    for (name, block, range) in nested_vars {
+        if themed.get(&name) == Some(&Some(block)) {
             out.nested_light_dark.push(range);
         }
     }

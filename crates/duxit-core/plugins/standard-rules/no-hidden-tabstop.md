@@ -38,3 +38,23 @@ const item = <div aria-hidden={true} tabIndex={0} />;
 ```pass jsx
 const hidden = <a href="/news" aria-hidden={false}>News</a>;
 ```
+
+```fail jsx
+const next = <button disabled={false} aria-hidden={true}>Next</button>;
+```
+
+```fail tsx
+const link = <a href="/" hidden={false} inert={false} aria-hidden="true">Home</a>;
+```
+
+```pass jsx
+const next = <button disabled={true} aria-hidden={true}>Next</button>;
+```
+
+```pass jsx
+const next = <button disabled="false" aria-hidden={true}>Next</button>;
+```
+
+```pass html
+<button disabled="false" aria-hidden="true">Next</button>
+```

@@ -18,7 +18,7 @@ as warnings. They leave the choice of replacement to the developer.
 | `duxit/no-zoom-lock` | A viewport disables user scaling or sets a maximum scale below 2. |
 | `duxit/no-obsolete-html` | A presentation element such as `marquee`, `blink` or `center`. |
 | `duxit/no-javascript-url` | A literal `javascript:` destination on a link or image map area. |
-| `duxit/no-nested-light-dark` | Nested color choices, including references to a single local custom property definition starting with `light-dark()`. |
+| `duxit/no-nested-light-dark` | Nested color choices, including references to a unique custom property defined with `light-dark()` in the same declaration block. |
 | `duxit/i18n-attribute-exists` | An Angular translation marker such as `i18n-title` has no corresponding attribute or binding. |
 | `duxit/no-legacy-animations` | An import of `@angular/animations` or one of its subpaths. |
 

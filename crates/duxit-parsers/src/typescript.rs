@@ -300,6 +300,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             };
             let quoted =
                 |v, s: oxc_span::Span| (v, Span::new(s.start as usize + 1, s.end as usize - 1));
+            let mut boolean = None;
             let (value, value_span) = match &a.value {
                 Some(ast::JSXAttributeValue::StringLiteral(s)) => {
                     s.value.as_str().map(|v| quoted(v.to_owned(), s.span))
@@ -314,6 +315,7 @@ impl<'a> Visit<'a> for Finder<'_> {
                             Some((n.value.to_string(), span_of(n.span)))
                         }
                         ast::Expression::BooleanLiteral(b) => {
+                            boolean = Some(b.value);
                             Some((b.value.to_string(), span_of(b.span)))
                         }
                         _ => static_string(expr).map(|v| quoted(v, expr.span())),
@@ -323,6 +325,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             .unzip();
             attrs.push(Attr {
                 name: text(a.name.span()),
+                boolean,
                 value,
                 span: span_of(a.span),
                 value_span,

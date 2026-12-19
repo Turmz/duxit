@@ -86,6 +86,8 @@ pub struct Attr {
     pub name: String,
     /// The value without its quotes; `None` for a bare attribute.
     pub value: Option<String>,
+    /// JSX boolean literal, distinct from a string like `"false"`.
+    pub boolean: Option<bool>,
     /// The whole attribute, name and value.
     pub span: Span,
     /// The value without its quotes.
@@ -124,6 +126,7 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode) -> Option<El
                     attrs.push(Attr {
                         name: name.to_string(),
                         value: value.map(str::to_string),
+                        boolean: None,
                         span: range,
                         value_span,
                     });

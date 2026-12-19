@@ -118,11 +118,12 @@ fn tab_index(el: &Element) -> Option<(&Attr, i32)> {
 
 fn tab_stop(el: &Element) -> bool {
     let tag = |name| el.name_matches(&el.name, name);
-    if el.attr("inert").is_some() || el.attr("hidden").is_some() {
+    let enabled = |name| el.attr(name).is_some_and(|a| a.boolean != Some(false));
+    if enabled("inert") || enabled("hidden") {
         return false;
     }
     let control = tag("button") || tag("input") || tag("select") || tag("textarea");
-    if (control && el.attr("disabled").is_some())
+    if (control && enabled("disabled"))
         || (tag("input")
             && el
                 .attr("type")
