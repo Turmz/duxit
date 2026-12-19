@@ -111,6 +111,26 @@ fn agents_ask_for_rules_explanations_and_checks() {
     assert_eq!(r["isError"], true);
     assert!(text(&r).contains("`path`"), "{}", text(&r));
 
+    assert!(
+        !text(&call(
+            "tools/call",
+            json!({"name":"rules_for_file","arguments":{"path":"page.vue"}})
+        ))
+        .contains("Unslop visual review")
+    );
+    write(root, "duxit.json", r#"{"plugins":["@duxit/unslop"]}"#);
+    let r = call(
+        "tools/call",
+        json!({"name":"rules_for_file","arguments":{"path":"page.vue"}}),
+    );
+    assert!(text(&r).contains("unslop/no-heavy-type"));
+    assert!(text(&r).contains("Unslop visual review"));
+    assert!(text(&r).contains("10. Does the mobile layout"));
+    let r = call(
+        "tools/call",
+        json!({"name":"rules_for_file","arguments":{"path":"server.ts"}}),
+    );
+    assert!(!text(&r).contains("Unslop visual review"));
     drop(call);
     drop(stdin);
     assert!(child.wait().unwrap().success());

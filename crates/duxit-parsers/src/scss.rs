@@ -14,6 +14,15 @@ pub fn parse(src: &str) -> CssParse {
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declaration {
+    pub block: usize,
+    pub span: Span,
+    pub in_keyframes: bool,
+    /// Reconstructed only for declarations containing comment trivia.
+    pub uncommented: Option<String>,
+}
+
 /// What duxit's rules need from one stylesheet. Spans are byte ranges in
 /// the source.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -27,6 +36,8 @@ pub struct Stylesheet {
     pub defines: Vec<Named>,
     /// Custom properties read with `var(--x)`.
     pub uses: Vec<Named>,
+    /// Ordinary property spans paired with the opening offset of their declaration list.
+    pub declarations: Vec<Declaration>,
     /// Nested light-dark() calls, including a direct reference to a locally defined pair.
     pub nested_light_dark: Vec<Span>,
     /// Style rules whose selector has `:hover`.
@@ -182,6 +193,26 @@ fn root_font_size(declaration: &CssSyntaxNode) -> bool {
             })
 }
 
+// Keep quoted strings intact and never join tokens separated by comments.
+fn uncommented(n: &CssSyntaxNode, src: &str) -> Option<String> {
+    let range = span(n);
+    let raw = &src[range.start..range.end];
+    if !raw.contains("/*") && !raw.contains("//") {
+        return None;
+    }
+    let mut text = String::new();
+    let mut end = range.start;
+    for token in n.descendants_tokens(biome_rowan::Direction::Next) {
+        let r = token.text_trimmed_range();
+        if usize::from(r.start()) > end {
+            text.push(' ');
+        }
+        text.push_str(token.text_trimmed());
+        end = r.end().into();
+    }
+    Some(text)
+}
+
 fn light_dark_name(n: &CssSyntaxNode) -> bool {
     n.text_trimmed()
         .to_string()
@@ -274,6 +305,20 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                     name.kind(),
                     K::CSS_DASHED_IDENTIFIER | K::SCSS_INTERPOLATED_DASHED_IDENTIFIER
                 );
+                if !dashed
+                    && !in_query
+                    && let Some(block) = declaration_block(&n)
+                {
+                    if n.ancestors().any(|a| a.kind() == K::CSS_FONT_FACE_AT_RULE) {
+                        continue;
+                    }
+                    out.declarations.push(Declaration {
+                        uncommented: uncommented(&n, src),
+                        block,
+                        span: span(&n),
+                        in_keyframes: n.ancestors().any(|a| a.kind() == K::CSS_KEYFRAMES_AT_RULE),
+                    });
+                }
                 if dashed && !in_query {
                     // Biome keeps custom property values as raw tokens. Look only
                     // at the beginning of a parsed declaration, never inside strings.

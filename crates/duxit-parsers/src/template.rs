@@ -59,6 +59,8 @@ pub struct Element {
     pub name: String,
     /// The opening tag, from `<` to `>`.
     pub span: Span,
+    /// Source start of the directly enclosing element's opening tag.
+    pub parent_start: Option<usize>,
     pub attrs: Vec<Attr>,
 }
 
@@ -136,6 +138,17 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode) -> Option<El
         }
     }
     Some(Element {
+        parent_start: node
+            .ancestors()
+            .find(|a| a.kind() == K::HTML_ELEMENT_LIST)
+            .and_then(|list| list.parent())
+            .filter(|parent| parent.kind() == K::HTML_ELEMENT)
+            .and_then(|parent| {
+                parent
+                    .children()
+                    .find(|n| n.kind() == K::HTML_OPENING_ELEMENT)
+            })
+            .map(|opening| span(opening.text_trimmed_range()).start),
         names: Names::Html,
         name: name?,
         span: span(node.text_trimmed_range()),

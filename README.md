@@ -197,6 +197,9 @@ but hidden from screen readers. Remove `aria-hidden` to expose the control.
 `duxit/no-px` (with a fix to `rem`), `duxit/i18n-id-exists`, `duxit/no-legacy-control-flow`,
 `duxit/hover-needs-fallback` and `duxit/reduced-motion`. See [docs/rules.md](docs/rules.md).
 
+For 36 opt-in design checks and a visual review checklist for agents, add
+[`@duxit/unslop`](docs/unslop.md) to your plugins.
+
 ## Where it runs
 
 | Where | How | Docs |

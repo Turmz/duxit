@@ -96,6 +96,13 @@ impl Component {
         append_shifted!(uses);
         append_shifted!(motion);
         styles
+            .declarations
+            .extend(sheet.declarations.into_iter().map(|mut d| {
+                d.block += offset;
+                d.span = d.span.shift(offset);
+                d
+            }));
+        styles
             .nested_light_dark
             .extend(sheet.nested_light_dark.into_iter().map(|s| s.shift(offset)));
         append_shifted!(px);
@@ -121,6 +128,7 @@ impl Component {
         }
         for mut el in m.jsx_elements {
             el.span = el.span.shift(offset);
+            el.parent_start = el.parent_start.map(|start| start + offset);
             for attr in &mut el.attrs {
                 attr.span = attr.span.shift(offset);
                 attr.value_span = attr.value_span.map(|s| s.shift(offset));

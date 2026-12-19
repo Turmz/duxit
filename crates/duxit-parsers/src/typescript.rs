@@ -213,6 +213,7 @@ pub fn module_for_extension(src: &str, ext: &str) -> Module {
     let mut finder = Finder {
         javascript: kind.is_javascript(),
         src,
+        jsx_parents: Default::default(),
         out: Module::default(),
     };
     finder.visit_program(&ret.program);
@@ -240,6 +241,7 @@ pub fn expression_calls(src: &str) -> Vec<Call> {
     let mut finder = Finder {
         javascript: false,
         src,
+        jsx_parents: Default::default(),
         out: Module::default(),
     };
     finder.visit_expression(&expr);
@@ -249,6 +251,7 @@ pub fn expression_calls(src: &str) -> Vec<Call> {
 struct Finder<'s> {
     javascript: bool,
     src: &'s str,
+    jsx_parents: std::collections::BTreeMap<u32, usize>,
     out: Module,
 }
 
@@ -290,6 +293,18 @@ impl Finder<'_> {
 }
 
 impl<'a> Visit<'a> for Finder<'_> {
+    fn visit_jsx_element(&mut self, it: &ast::JSXElement<'a>) {
+        for child in &it.children {
+            if let ast::JSXChild::Element(child) = child {
+                self.jsx_parents.insert(
+                    child.opening_element.span.start,
+                    it.opening_element.span.start as usize,
+                );
+            }
+        }
+        oxc_ast_visit::walk::walk_jsx_element(self, it);
+    }
+
     fn visit_jsx_opening_element(&mut self, it: &ast::JSXOpeningElement<'a>) {
         let text = |s: oxc_span::Span| s.source_text(self.src).to_owned();
         let mut attrs = Vec::new();
@@ -332,6 +347,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             });
         }
         self.out.jsx_elements.push(Element {
+            parent_start: self.jsx_parents.remove(&it.span.start),
             names: crate::template::Names::Exact,
             name: text(it.name.span()),
             span: span_of(it.span),

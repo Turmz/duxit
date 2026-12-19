@@ -210,7 +210,13 @@ impl Check {
                 "ts.call" => patterns.push(Pattern::Call(CallPattern::parse(rest).map_err(at)?)),
                 "builtin" => {
                     let name = rest.trim();
-                    if !crate::checks::NAMES.contains(&name) {
+                    if !crate::checks::NAMES.contains(&name)
+                        && !name.strip_prefix("unslop/").is_some_and(|id| {
+                            crate::plugins::RULES.iter().any(|(plugin, file, _)| {
+                                *plugin == "@duxit/unslop" && file.strip_suffix(".md") == Some(id)
+                            })
+                        })
+                    {
                         return Err(at(format!(
                             "unknown builtin `{name}` (known: {})",
                             crate::checks::NAMES.join(", ")
