@@ -43,9 +43,10 @@ verify_binary() (
   metadata="$(npm pack "$1" --registry "$registry" --userconfig ./empty.npmrc --cache ./cache \
     --ignore-scripts --prefer-online --fetch-retries=0 --fetch-timeout=15000 --json)" || exit 1
   node -e '
-      const [pkg] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+      const parsed = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+      const [pkg] = Array.isArray(parsed) ? parsed : Object.values(parsed);
       const [id, exe] = process.argv.slice(1);
-      if (pkg.id !== id || !pkg.files.some(f => f.path === exe && f.size > 0)) {
+      if (!pkg || pkg.id !== id || !pkg.files.some(f => f.path === exe && f.size > 0)) {
         console.error("Expected " + exe + " in " + id);
         process.exit(1);
       }
