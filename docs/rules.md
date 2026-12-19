@@ -2,6 +2,46 @@
 
 duxit reports these itself. Project rules live in rule files (`.duxit/rules/*.md`).
 
+## Standard rules
+
+`duxit init` enables `@duxit/standard-rules` alongside `@duxit/angular` in new
+projects. To opt in on an existing project, add `@duxit/standard-rules` to the
+`plugins` array. Both plugins ship inside the binary and work independently.
+
+All eight [standard rules](../crates/duxit-core/plugins/standard-rules/) start
+as warnings. They leave the choice of replacement to the developer.
+
+| Rule | What triggers it |
+| --- | --- |
+| `duxit/no-positive-tabindex` | A positive static tab index changes keyboard order. |
+| `duxit/no-hidden-tabstop` | A link, form control or explicitly tabbable element has `aria-hidden="true"`. |
+| `duxit/no-zoom-lock` | A viewport disables user scaling or sets a maximum scale below 2. |
+| `duxit/no-obsolete-html` | A presentation element such as `marquee`, `blink` or `center`. |
+| `duxit/no-javascript-url` | A literal `javascript:` destination on a link or image map area. |
+| `duxit/no-nested-light-dark` | Nested color choices, including references to a unique custom property defined with `light-dark()` in the same declaration block. |
+| `duxit/i18n-attribute-exists` | An Angular translation marker such as `i18n-title` has no corresponding attribute or binding. |
+| `duxit/no-legacy-animations` | An import of `@angular/animations` or one of its subpaths. |
+
+The accessibility checks use static attributes on the element itself. They cannot
+determine runtime focus order, ancestor visibility or the full CSS cascade.
+For example, keep this project's legacy animation code out of the migration
+warning and make blocked zoom an error in strict mode with these settings.
+
+```json
+{
+  "plugins": ["@duxit/standard-rules"],
+  "rules": {
+    "duxit/no-legacy-animations": { "ignore": ["legacy/**"] },
+    "duxit/no-zoom-lock": { "severity": "error" }
+  }
+}
+```
+
+Run `duxit test-rules` to verify every enabled example and
+`duxit explain duxit/no-zoom-lock` to see the guidance for one rule.
+
+## Angular plugin
+
 The built-in plugin `@duxit/angular` (turn it on with `"plugins": ["@duxit/angular"]` in
 `duxit.json`) has eight rules. Their prose, options and fixtures are in
 [`crates/duxit-core/plugins/angular/`](../crates/duxit-core/plugins/angular/):

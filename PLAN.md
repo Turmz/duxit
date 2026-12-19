@@ -190,6 +190,9 @@ These come from the owner's real repo. They cover every parser and the cross-fil
 
 ## 6. Build plan, step by step
 
+After v0, new projects also enable `@duxit/standard-rules` (see [the rule list](docs/rules.md)).
+Project-specific policies remain in separate plugins.
+
 Each phase ends with its acceptance check. Don't start a phase before the previous one's
 check passes. Work on a branch, open small PRs into `master`, and keep `master` green.
 
