@@ -338,7 +338,7 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     if let Some(settings) = server {
         agent::install_mcp(root, &settings)?;
         println!("Added the read-only Duxit server to .mcp.json.");
-        if settings["mcpServers"]["duxit"]["command"] == "duxit" {
+        if settings.needs_path {
             println!("The MCP client needs duxit on its PATH.");
         }
     } else if mcp {

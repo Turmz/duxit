@@ -492,20 +492,28 @@ fn outgoing(root: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
     Ok(out)
 }
 
+pub struct McpSetup {
+    original: Option<String>,
+    settings: Value,
+    pub needs_path: bool,
+}
+
+fn read_mcp(path: &Path) -> Result<Option<String>, Error> {
+    let error = |e| Error::new(format!("{}: {e}", path.display()));
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => std::fs::read_to_string(path).map(Some).map_err(error),
+        Ok(_) => Err(Error::new(".mcp.json must be a regular file")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(error(e)),
+    }
+}
+
 /// Validate the shared config before creating a project or installing hooks.
 /// Leave an existing server alone, including custom arguments and credentials.
-pub fn prepare_mcp(root: &Path) -> Result<Option<Value>, Error> {
-    let path = root.join(".mcp.json");
-    let error = |e| Error::new(format!("{}: {e}", path.display()));
-    let mut settings: Value = match std::fs::symlink_metadata(&path) {
-        Ok(meta) if meta.is_file() => {
-            let text = std::fs::read_to_string(&path).map_err(error)?;
-            serde_json::from_str(&text).map_err(|e| Error::new(format!(".mcp.json: {e}")))?
-        }
-        Ok(_) => return Err(Error::new(".mcp.json must be a regular file")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
-        Err(e) => return Err(error(e)),
-    };
+pub fn prepare_mcp(root: &Path) -> Result<Option<McpSetup>, Error> {
+    let original = read_mcp(&root.join(".mcp.json"))?;
+    let mut settings: Value = serde_json::from_str(original.as_deref().unwrap_or("{}"))
+        .map_err(|e| Error::new(format!(".mcp.json: {e}")))?;
     let servers = settings
         .as_object_mut()
         .ok_or_else(|| Error::new(".mcp.json must be an object"))?
@@ -520,23 +528,44 @@ pub fn prepare_mcp(root: &Path) -> Result<Option<Value>, Error> {
         return Ok(None);
     }
     // Resolve local and hoisted bins without downloading packages at startup.
-    let server = if local_bin_depth(root).is_some() {
-        json!({"command":"npx", "args":["--offline", "--no-install", "duxit", "mcp"]})
-    } else {
+    let needs_path = local_bin_depth(root).is_none();
+    let server = if needs_path {
         json!({"command":"duxit", "args":["mcp"]})
+    } else if cfg!(windows) {
+        json!({"command":"cmd.exe", "args":["/d", "/c", "npx", "--offline", "--no-install", "duxit", "mcp"]})
+    } else {
+        json!({"command":"npx", "args":["--offline", "--no-install", "duxit", "mcp"]})
     };
     servers.insert("duxit".into(), server);
-    Ok(Some(settings))
+    Ok(Some(McpSetup {
+        original,
+        settings,
+        needs_path,
+    }))
 }
 
-pub fn install_mcp(root: &Path, settings: &Value) -> Result<(), Error> {
+pub fn install_mcp(root: &Path, setup: &McpSetup) -> Result<(), Error> {
     use std::io::Write;
     let path = root.join(".mcp.json");
     let error = |e| Error::new(format!("{}: {e}", path.display()));
     let mut temp = tempfile::NamedTempFile::new_in(root).map_err(error)?;
-    let text = serde_json::to_string_pretty(settings).expect("serializes");
+    let text = serde_json::to_string_pretty(&setup.settings).expect("serializes");
     writeln!(temp, "{text}").map_err(error)?;
-    temp.persist(&path).map_err(|e| error(e.error))?;
+    let retry = || Error::new(".mcp.json changed during setup. Retry duxit init --mcp.");
+    if let Some(original) = &setup.original {
+        if read_mcp(&path)?.as_ref() != Some(original) {
+            return Err(retry());
+        }
+        temp.persist(&path).map_err(|e| error(e.error))?;
+    } else {
+        temp.persist_noclobber(&path).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                retry()
+            } else {
+                error(e.error)
+            }
+        })?;
+    }
     Ok(())
 }
 
@@ -626,6 +655,23 @@ pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_setup_preserves_intervening_creations_and_edits() {
+        for original in [None, Some(r#"{"mcpServers":{}}"#)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(".mcp.json");
+            if let Some(text) = original {
+                std::fs::write(&path, text).unwrap();
+            }
+            let setup = prepare_mcp(dir.path()).unwrap().unwrap();
+            let edit = r#"{"mcpServers":{"other":{"command":"custom"}}}"#;
+            std::fs::write(&path, edit).unwrap();
+            let err = install_mcp(dir.path(), &setup).unwrap_err();
+            assert!(err.0.contains("Retry duxit init --mcp"));
+            assert_eq!(std::fs::read_to_string(path).unwrap(), edit);
+        }
+    }
 
     #[test]
     fn protected_paths_and_commands() {

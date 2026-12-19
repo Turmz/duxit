@@ -36,7 +36,9 @@ asks each person before it starts a project server.
 - Use `npx duxit init --agent claude --mcp` to install both the hooks and server.
   Without `--mcp`, installing the hooks leaves `.mcp.json` alone.
 - With a local or hoisted npm binary, the generated command is
-  `npx --offline --no-install duxit mcp`. It does not download packages.
+  `npx --offline --no-install duxit mcp`. On Windows, Duxit prefixes this
+  with `cmd.exe /d /c` to run the npm shim. When sharing the file across
+  operating systems, adjust the launcher accordingly. Both run offline.
   Otherwise, the client must have `duxit` on its PATH.
 - Duxit keeps other servers and leaves an existing `mcpServers.duxit` entry
   unchanged. To switch launchers later, edit that entry yourself.

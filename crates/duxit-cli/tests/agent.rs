@@ -712,7 +712,11 @@ fn init_mcp_merges_at_project_root_with_hooks_and_hoisted_bin() {
     );
     assert_eq!(
         settings["mcpServers"]["duxit"],
-        json!({"command":"npx","args":["--offline","--no-install","duxit","mcp"]})
+        if cfg!(windows) {
+            json!({"command":"cmd.exe","args":["/d","/c","npx","--offline","--no-install","duxit","mcp"]})
+        } else {
+            json!({"command":"npx","args":["--offline","--no-install","duxit","mcp"]})
+        }
     );
 }
 
