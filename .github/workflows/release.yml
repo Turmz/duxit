@@ -17,8 +17,8 @@ jobs:
   version:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: The tag names the Cargo and npm version
@@ -47,14 +47,14 @@ jobs:
     env:
       RUSTFLAGS: ${{ matrix.exe && '-C target-feature=+crt-static' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       # Static Linux binaries run on any distribution.
       - if: matrix.npm == 'linux-x64'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: matrix.zig
         with:
           python-version: "3.12"
@@ -64,7 +64,7 @@ jobs:
         run: cargo zigbuild --release --locked -p duxit-cli --target ${{ matrix.target }}
       - if: ${{ !matrix.zig }}
         run: cargo build --release --locked -p duxit-cli --target ${{ matrix.target }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: matrix.run
         with:
           node-version: 22
@@ -72,7 +72,7 @@ jobs:
       - name: Publish to a test registry, install and run like a user
         if: matrix.run
         run: scripts/npm-smoke.sh target/${{ matrix.target }}/release/duxit${{ matrix.exe }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: duxit-${{ matrix.npm }}
           path: target/${{ matrix.target }}/release/duxit${{ matrix.exe }}
@@ -85,12 +85,12 @@ jobs:
     # approval (docs/release.md), so no other workflow can read the token.
     environment: npm
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       # No --provenance: npm only gives it to builds from public repositories.
