@@ -123,6 +123,8 @@ enum Agent {
     Copilot,
     /// Google Antigravity CLI project hooks.
     Antigravity,
+    /// Windsurf Cascade workspace hooks.
+    Windsurf,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -184,6 +186,7 @@ fn main() -> ExitCode {
         // hook error in Claude Code; exit 2 would block.
         Command::Hook { agent } => {
             return match agent::hook(agent) {
+                Ok(out) if agent == Agent::Windsurf => agent::windsurf::respond(out),
                 Ok(out) => {
                     if let Some(v) = out {
                         println!("{v}");
@@ -345,6 +348,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let windsurf = if matches!(agent, Some(Agent::Windsurf)) {
+        Some(agent::windsurf::prepare(root)?)
+    } else {
+        None
+    };
     let agy = if matches!(agent, Some(Agent::Antigravity)) {
         Some(agent::antigravity::prepare(root)?)
     } else {
@@ -393,6 +401,19 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
                 "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
             );
         }
+    }
+    if let Some(setup) = windsurf {
+        if setup.install(root)? {
+            println!(
+                "Added Windsurf Cascade hooks to {}. They run `{}`.",
+                setup.file, setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in {}.", setup.file);
+        }
+        println!(
+            "Review the hooks and reload the editor window. Cascade cannot enforce a stop check."
+        );
     }
     if let Some(setup) = agy {
         if setup.install(root)? {

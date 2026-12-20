@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Add [Windsurf Cascade hooks](docs/windsurf.md) for protected writes, edit reports and pushes.
+
 Add experimental [Antigravity CLI hooks](docs/antigravity.md) for agy.
 
 Add [GitHub Copilot hooks](docs/copilot.md) for CLI, VS Code and cloud agent sessions.

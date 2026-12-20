@@ -289,7 +289,9 @@ payloads before implementing each adapter.
    Verify CLI, VS Code and cloud agent sessions separately.
 5. **Antigravity CLI** (experimental, see [setup and limits](docs/antigravity.md)) — `duxit init --agent antigravity`.
    Verify advice and continuation behavior in a live agy session.
-6. **Windsurf, Cline and OpenCode** — assess each client's native hooks or
+6. **Windsurf Cascade** (implemented, see [setup and limits](docs/windsurf.md)) — `duxit init --agent windsurf`.
+   Verify denied actions and user-visible advice in a live desktop session.
+7. **Cline and OpenCode** — assess each client's native hooks or
    plugin API. Offer MCP and project instructions where hooks are unavailable.
 
 For each client, preserve existing project settings on repeated setup, leave
