@@ -1,4 +1,5 @@
 //! Shared coding agent project hook policy.
+pub mod antigravity;
 pub mod codex;
 pub mod copilot;
 pub mod cursor;
@@ -44,6 +45,9 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
         .map_err(|e| Error::new(format!("hook input: {e}")))?;
     let input: Value =
         serde_json::from_str(&input).map_err(|e| Error::new(format!("hook input: {e}")))?;
+    if agent == Agent::Antigravity {
+        return antigravity::hook(&input);
+    }
     let event = input["hook_event_name"].as_str().unwrap_or_default();
     let mut result = handle(agent, event, &input)?;
     if agent == Agent::Copilot
@@ -95,7 +99,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
                 .collect()
         }
         Agent::Cursor => Vec::new(),
-        Agent::Gemini => input["tool_input"]["file_path"]
+        Agent::Gemini | Agent::Antigravity => input["tool_input"]["file_path"]
             .as_str()
             .map(|f| lexical(&cwd.join(f)))
             .into_iter()
@@ -107,13 +111,14 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             "bash" | "Bash" | "powershell" | "PowerShell" | "run_in_terminal"
         ),
         Agent::Cursor => event == "beforeShellExecution",
+        Agent::Antigravity => tool == "run_command",
         Agent::Gemini => tool == "run_shell_command",
         Agent::Claude | Agent::Codex => tool == "Bash",
     };
     let deny_response = |reason: &str| {
         if agent == Agent::Cursor {
             json!({"permission":"deny","agent_message":reason,"user_message":reason})
-        } else if agent == Agent::Gemini {
+        } else if matches!(agent, Agent::Gemini | Agent::Antigravity) {
             json!({"decision": "deny", "reason": reason})
         } else {
             deny(reason)
@@ -121,7 +126,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
     };
     match (agent, event) {
         (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
-        | (Agent::Gemini, "BeforeTool")
+        | (Agent::Gemini | Agent::Antigravity, "BeforeTool")
         | (Agent::Cursor, "beforeShellExecution")
             if is_shell =>
         {
@@ -138,7 +143,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
                 .then(|| deny_response(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
         (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
-        | (Agent::Gemini, "BeforeTool")
+        | (Agent::Gemini | Agent::Antigravity, "BeforeTool")
         | (Agent::Cursor, "preToolUse") => {
             // Both forms: a symlinked `.duxit/rules` resolves to a path that
             // is not protected, and a link to it from elsewhere to one that is.
@@ -208,6 +213,24 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
 // A single Codex patch can change several files, including files in
 // different Duxit projects. Load each project once and cap its own report.
 fn edit_advice(agent: Agent, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
+    let Some(additional) = edit_message(cwd, paths)? else {
+        return Ok(None);
+    };
+    if agent == Agent::Cursor {
+        return Ok(Some(json!({"additional_context":additional})));
+    }
+    let specific = if agent == Agent::Gemini {
+        json!({"additionalContext": additional})
+    } else {
+        json!({
+            "hookEventName": "PostToolUse",
+            "additionalContext": additional,
+        })
+    };
+    Ok(Some(json!({"hookSpecificOutput": specific})))
+}
+
+fn edit_message(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<String>, Error> {
     let mut groups = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
     for path in paths {
         let file = canonical(&path);
@@ -251,19 +274,9 @@ fn edit_advice(agent: Agent, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<V
     if text.is_empty() && review.is_empty() {
         return Ok(None);
     }
-    let additional = format!("duxit (advice, nothing blocks yet):\n{text}\n{review}");
-    if agent == Agent::Cursor {
-        return Ok(Some(json!({"additional_context":additional})));
-    }
-    let specific = if agent == Agent::Gemini {
-        json!({"additionalContext": additional})
-    } else {
-        json!({
-            "hookEventName": "PostToolUse",
-            "additionalContext": additional,
-        })
-    };
-    Ok(Some(json!({"hookSpecificOutput": specific})))
+    Ok(Some(format!(
+        "duxit (advice, nothing blocks yet):\n{text}\n{review}"
+    )))
 }
 
 const FIX_HINT: &str = "\nFix these. If a rule is wrong, do not work around it: propose a change \
@@ -381,6 +394,7 @@ pub fn protected(rel: &str) -> bool {
         || parts.ends_with(&[".codex", "hooks.json"])
         || parts.ends_with(&[".codex", "config.toml"])
         || parts.windows(3).any(|p| p[0]==".github" && p[1]=="hooks" && p[2].ends_with(".json"))
+        || parts.ends_with(&[".agents", "hooks.json"])
         || parts.ends_with(&[".cursor", "hooks.json"])
         || parts.ends_with(&[".gemini", "settings.json"])
         || parts.ends_with(&[".claude", "settings.json"])
@@ -415,6 +429,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".codex/config.toml",
         ".gemini/settings.json",
         ".cursor/hooks.json",
+        ".agents/hooks.json",
         ".github/hooks/",
     ];
     let quiet = command
@@ -436,7 +451,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
             "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
-             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json or .github/hooks/, \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json or .github/hooks/, \
              which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));

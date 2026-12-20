@@ -287,8 +287,8 @@ payloads before implementing each adapter.
    Verify editor and background agent behavior in live Cursor sessions separately.
 4. **GitHub Copilot** (implemented, see [setup and limits](docs/copilot.md)) — `duxit init --agent copilot`.
    Verify CLI, VS Code and cloud agent sessions separately.
-5. **Antigravity CLI** — add project hooks for protected edits, feedback,
-   shell commands and completion. Verify the agy protocol separately from Gemini CLI.
+5. **Antigravity CLI** (experimental, see [setup and limits](docs/antigravity.md)) — `duxit init --agent antigravity`.
+   Verify advice and continuation behavior in a live agy session.
 6. **Windsurf, Cline and OpenCode** — assess each client's native hooks or
    plugin API. Offer MCP and project instructions where hooks are unavailable.
 

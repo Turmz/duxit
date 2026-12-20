@@ -121,6 +121,8 @@ enum Agent {
     Cursor,
     /// GitHub Copilot project hooks.
     Copilot,
+    /// Google Antigravity CLI project hooks.
+    Antigravity,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -343,6 +345,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let agy = if matches!(agent, Some(Agent::Antigravity)) {
+        Some(agent::antigravity::prepare(root)?)
+    } else {
+        None
+    };
     let copilot = if matches!(agent, Some(Agent::Copilot)) {
         Some(agent::copilot::prepare(root)?)
     } else {
@@ -386,6 +393,17 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
                 "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
             );
         }
+    }
+    if let Some(setup) = agy {
+        if setup.install(root)? {
+            println!(
+                "Added Antigravity CLI hooks to .agents/hooks.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .agents/hooks.json.");
+        }
+        println!("Review the hooks before trusting the workspace. Start a new agy session.");
     }
     if let Some(setup) = copilot {
         if setup.install(root)? {
