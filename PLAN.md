@@ -285,9 +285,11 @@ payloads before implementing each adapter.
    Map native `BeforeTool`, `AfterTool` and `AfterAgent` events to the same project policy.
 3. **Cursor** (implemented, see [setup and limits](docs/cursor.md)) — `duxit init --agent cursor` and `duxit hook cursor`.
    Verify editor and background agent behavior in live Cursor sessions separately.
-4. **GitHub Copilot** — check supported hooks in CLI, VS Code and the cloud
-   coding agent. Document which events can block in each client.
-5. **Windsurf, Cline and OpenCode** — assess each client's native hooks or
+4. **GitHub Copilot** (implemented, see [setup and limits](docs/copilot.md)) — `duxit init --agent copilot`.
+   Verify CLI, VS Code and cloud agent sessions separately.
+5. **Antigravity CLI** — add project hooks for protected edits, feedback,
+   shell commands and completion. Verify the agy protocol separately from Gemini CLI.
+6. **Windsurf, Cline and OpenCode** — assess each client's native hooks or
    plugin API. Offer MCP and project instructions where hooks are unavailable.
 
 For each client, preserve existing project settings on repeated setup, leave
