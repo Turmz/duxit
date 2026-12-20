@@ -1538,3 +1538,25 @@ fn antigravity_protects_writes_advises_before_invocation_and_retries_once() {
     assert_eq!(shell("git push origin HEAD")["decision"], "allow");
     assert_eq!(stop(0, false), Value::Null);
 }
+
+#[test]
+fn antigravity_keeps_write_protection_without_a_git_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(
+        duxit(root, &["init", "--agent", "antigravity"])
+            .status
+            .success()
+    );
+    let call = |input| agent_hook(&root.join(".agents"), "antigravity", input);
+    for event in [
+        json!({"invocationNum":1}),
+        json!({"terminationReason":"NO_TOOL_CALL","executionNum":0}),
+    ] {
+        assert_eq!(call(event), (0, Value::Null));
+    }
+    let (exit, reply) =
+        call(json!({"toolCall":{"name":"write_to_file","args":{"TargetFile":"duxit.json"}}}));
+    assert_eq!(exit, 0);
+    assert_eq!(reply["decision"], "deny");
+}

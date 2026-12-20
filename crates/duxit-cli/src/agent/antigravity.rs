@@ -121,7 +121,16 @@ pub(super) fn hook(input: &Value) -> Result<Option<Value>, Error> {
                 .or_else(|| Some(json!({"decision":"allow"}))),
         );
     }
-    if input.get("terminationReason").is_some() {
+    // Only advice and completion depend on a Git worktree. Keep file
+    // protection active in projects initialized outside a repository.
+    let stop = input.get("terminationReason").is_some();
+    let advise = input["invocationNum"].as_u64().is_some_and(|n| n > 0);
+    if !(stop || advise)
+        || super::git_text(root, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true")
+    {
+        return Ok(None);
+    }
+    if stop {
         if input["terminationReason"] != "NO_TOOL_CALL"
             || input["continuationActive"] == true
             || input["executionNum"].as_u64() != Some(0)
@@ -140,7 +149,7 @@ pub(super) fn hook(input: &Value) -> Result<Option<Value>, Error> {
     }
     // PostToolUse ignores output. Inject transient advice before the next
     // model invocation, without storing user code or a per-session queue.
-    if input["invocationNum"].as_u64().is_some_and(|n| n > 0)
+    if advise
         && let Ok(project) = duxit_core::engine::find_root(root)
         && let Some(message) = super::edit_message(root, super::changed_files(&project)?)?
     {
