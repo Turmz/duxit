@@ -6,12 +6,14 @@ workspace root, run setup yourself.
 - For a local npm install, run `npx --offline --no-install duxit init --agent windsurf`.
 - For a standalone binary on PATH, run `duxit init --agent windsurf`.
 
-Review the commands in `.windsurf/hooks.json` before trusting the workspace.
-In the Command Palette, run **Developer: Reload Window**. Make sure the
-editor can find `npx` or `duxit` on PATH.
+Before trusting the workspace, open **the file reported by `duxit init`**
+and review all three Duxit commands. Setup uses `.windsurf/hooks.json`
+by default. If `.devin/hooks.json` already exists, setup uses that file
+instead. If both files exist, choose one before setup to avoid duplicates.
 
-Setup uses an existing `.devin/hooks.json` for Devin Desktop's Cascade
-hooks. If both files exist, choose one before setup to avoid duplicates.
+Make sure the editor can find `npx` or `duxit` on PATH. In the Command
+Palette, run **Developer: Reload Window**.
+
 Devin CLI uses a different hook format and is outside this integration.
 
 Setup preserves unrelated hooks. Repeat it after changing installation
@@ -22,11 +24,32 @@ Global settings and trust records stay unchanged.
 
 ## Check the integration
 
-In a disposable workspace, ask Cascade to add
-`<input style="font-size:14px">` to an HTML file. With standard rules enabled,
-look for an iPhone focus zoom warning in the hook output. Change the size
-to `1rem` and check that the warning clears. Ask Cascade to edit `duxit.json`
-and check that the edit is denied with an explanation.
+In a disposable workspace, ask Cascade to edit `duxit.json`. Check that
+Cascade denies the write with an explanation and leaves the file unchanged.
+This verifies that the editor is running the protection hook.
+
+With the standard rules enabled, ask Cascade to save
+`<input style="font-size:14px">` in `test.html` at the workspace root.
+Some editors hide external command output even with `show_output` enabled.
+If you cannot see the findings, replay the post-write hook in a terminal
+from the workspace root. Use the command from the reviewed hook file.
+
+```sh
+# Local npm installation
+echo '{"agent_action_name":"post_write_code","tool_info":{"file_path":"test.html"}}' |
+  npx --offline --no-install duxit hook windsurf
+```
+
+```sh
+# Standalone binary on PATH
+echo '{"agent_action_name":"post_write_code","tool_info":{"file_path":"test.html"}}' |
+  duxit hook windsurf
+```
+
+Look for `duxit/min-input-font-size` and the iPhone focus zoom warning.
+Change the size to `1rem`, save and rerun the same command. The warning
+should clear. Replay checks the current file and cannot confirm whether
+Cascade ran the original post-write hook.
 
 | Event | Behavior |
 | --- | --- |
