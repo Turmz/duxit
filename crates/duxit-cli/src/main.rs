@@ -125,6 +125,8 @@ enum Agent {
     Antigravity,
     /// Windsurf Cascade workspace hooks.
     Windsurf,
+    /// Cline workspace hooks.
+    Cline,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -348,6 +350,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let cline = if matches!(agent, Some(Agent::Cline)) {
+        Some(agent::cline::prepare(root)?)
+    } else {
+        None
+    };
     let windsurf = if matches!(agent, Some(Agent::Windsurf)) {
         Some(agent::windsurf::prepare(root)?)
     } else {
@@ -401,6 +408,14 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
                 "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
             );
         }
+    }
+    if let Some(setup) = cline {
+        if setup.install(root)? {
+            println!("Installed Cline PreToolUse and PostToolUse in .clinerules/hooks/.");
+        } else {
+            println!("Duxit hooks are already in .clinerules/hooks/.");
+        }
+        println!("Review both scripts before enabling Hooks in Cline. Start a new task.");
     }
     if let Some(setup) = windsurf {
         if setup.install(root)? {
