@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Add experimental [Antigravity CLI hooks](docs/antigravity.md) for agy.
+
 Add [GitHub Copilot hooks](docs/copilot.md) for CLI, VS Code and cloud agent sessions.
 
 `duxit init --agent cursor` adds project hooks for protected files, edit

@@ -1422,3 +1422,110 @@ fn copilot_cli_cloud_and_vscode_share_policy() {
         Value::Null
     );
 }
+
+#[test]
+fn antigravity_setup_preserves_named_hooks_and_rejects_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = ".agents/hooks.json";
+    let init = || duxit(root, &["init", "--agent", "antigravity"]);
+    for bad in ["{", "[]", r#"{"duxit":{"enabled":false}}"#] {
+        write(root, path, bad);
+        assert!(!init().status.success());
+        assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), bad);
+        assert!(!root.join("duxit.json").exists());
+    }
+    write(
+        root,
+        path,
+        r#"{"team":{"Stop":[{"type":"command","command":"echo custom"}]}}"#,
+    );
+    assert!(init().status.success());
+    assert!(
+        duxit(root, &["init", "--agent", "copilot"])
+            .status
+            .success()
+    );
+    write(root, "node_modules/.bin/duxit", "");
+    assert!(init().status.success());
+    let bytes = std::fs::read(root.join(path)).unwrap();
+    let settings: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(settings["team"]["Stop"][0]["command"], "echo custom");
+    let ours = &settings["duxit"];
+    assert_eq!(ours["PreToolUse"][0]["matcher"], "*");
+    for handler in [
+        &ours["PreToolUse"][0]["hooks"][0],
+        &ours["PreInvocation"][0],
+        &ours["Stop"][0],
+    ] {
+        assert_eq!(
+            handler["command"],
+            "npx --offline --no-install duxit hook antigravity"
+        );
+    }
+    assert!(init().status.success());
+    assert_eq!(std::fs::read(root.join(path)).unwrap(), bytes);
+    assert!(root.join(".github/hooks/duxit.json").exists());
+}
+
+#[test]
+fn antigravity_protects_writes_advises_before_invocation_and_retries_once() {
+    let dir = demo();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".agents")).unwrap();
+    let call = |event: Value| {
+        let (exit, out) = agent_hook(&root.join(".agents"), "antigravity", event);
+        assert_eq!(exit, 0);
+        out
+    };
+    let tool = |name: &str, args: Value| call(json!({"toolCall":{"name":name,"args":args}}));
+    for name in [
+        "write_to_file",
+        "replace_file_content",
+        "multi_replace_file_content",
+    ] {
+        let reply = tool(name, json!({"TargetFile":".agents/hooks.json"}));
+        assert_eq!(reply["decision"], "deny");
+        assert!(reply["reason"].is_string());
+    }
+    assert_eq!(
+        tool("view_file", json!({"AbsolutePath":"duxit.json"}))["decision"],
+        "allow"
+    );
+    assert_eq!(
+        tool("write_to_file", json!({"TargetFile":"a.html"}))["decision"],
+        "allow"
+    );
+    let shell = |command: &str| tool("run_command", json!({"CommandLine":command,"Cwd":root}));
+    assert_eq!(shell("duxit baseline")["decision"], "deny");
+    let advice = || call(json!({"invocationNum":1}));
+    write(root, "a.html", "<p>Ready</p>");
+    assert_eq!(advice(), Value::Null);
+    write(root, "a.html", "<input type='checkbox'>");
+    assert_eq!(call(json!({"invocationNum":0})), Value::Null);
+    assert!(
+        advice()["injectSteps"][0]["ephemeralMessage"]
+            .as_str()
+            .unwrap()
+            .contains("a.html")
+    );
+    let stop = |n: usize, active: bool| {
+        call(
+            json!({"terminationReason":"NO_TOOL_CALL","executionNum":n,"continuationActive":active}),
+        )
+    };
+    assert_eq!(stop(0, false)["decision"], "continue");
+    assert_eq!(stop(1, true), Value::Null);
+    assert_eq!(stop(0, true), Value::Null);
+    assert_eq!(
+        call(json!({"executionNum":0,"terminationReason":"ERROR"})),
+        Value::Null
+    );
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    assert_eq!(shell("git push origin HEAD")["decision"], "deny");
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(shell("git push origin HEAD")["decision"], "allow");
+    assert_eq!(stop(0, false), Value::Null);
+}
