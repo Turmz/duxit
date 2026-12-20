@@ -119,6 +119,8 @@ enum Agent {
     Gemini,
     /// Cursor project hooks.
     Cursor,
+    /// GitHub Copilot project hooks.
+    Copilot,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -341,6 +343,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let copilot = if matches!(agent, Some(Agent::Copilot)) {
+        Some(agent::copilot::prepare(root)?)
+    } else {
+        None
+    };
     let cursor = if matches!(agent, Some(Agent::Cursor)) {
         Some(agent::cursor::prepare(root)?)
     } else {
@@ -379,6 +386,17 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
                 "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
             );
         }
+    }
+    if let Some(setup) = copilot {
+        if setup.install(root)? {
+            println!(
+                "Added GitHub Copilot hooks to .github/hooks/duxit.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .github/hooks/duxit.json.");
+        }
+        println!("Review the hooks before trusting the repository. Start a new Copilot session.");
     }
     if let Some(setup) = cursor {
         if setup.install(root)? {

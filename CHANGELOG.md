@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Add [GitHub Copilot hooks](docs/copilot.md) for CLI, VS Code and cloud agent sessions.
+
 `duxit init --agent cursor` adds project hooks for protected files, edit
 feedback, pushes and one strict-mode follow-up. See [Cursor setup](docs/cursor.md).
 

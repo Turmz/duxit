@@ -1299,3 +1299,126 @@ fn cursor_checks_edits_shell_and_one_completed_stop() {
     write(root, "a.html", "<p>Ready</p>");
     assert_eq!(file("postToolUse", "Write", args), json!({}));
 }
+
+#[test]
+fn copilot_setup_preserves_siblings_and_checks_settings_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = ".github/hooks/duxit.json";
+    let init = || duxit(root, &["init", "--agent", "copilot"]);
+    for bad in ["{", "[]", r#"{"version":2}"#, r#"{"hooks":{"Stop":1}}"#] {
+        write(root, path, bad);
+        assert!(!init().status.success());
+        assert!(!root.join("duxit.json").exists());
+        assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), bad);
+    }
+    write(
+        root,
+        path,
+        r#"{"hooks":{"PreToolUse":[{"type":"command","command":"echo custom"}]}}"#,
+    );
+    write(root, ".github/hooks/team.json", "{}");
+    assert!(init().status.success());
+    assert!(duxit(root, &["init", "--agent", "cursor"]).status.success());
+    write(root, "node_modules/.bin/duxit", "");
+    assert!(init().status.success());
+    let bytes = std::fs::read(root.join(path)).unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["version"], 1);
+    assert_eq!(value["hooks"]["PreToolUse"][0]["command"], "echo custom");
+    for (event, i) in [("PreToolUse", 1), ("PostToolUse", 0), ("Stop", 0)] {
+        assert_eq!(
+            value["hooks"][event][i],
+            json!({"type":"command","command":"npx --offline --no-install duxit hook copilot"})
+        );
+    }
+    assert!(init().status.success());
+    assert_eq!(std::fs::read(root.join(path)).unwrap(), bytes);
+    assert_eq!(
+        std::fs::read_to_string(root.join(".github/hooks/team.json")).unwrap(),
+        "{}"
+    );
+    assert!(root.join(".cursor/hooks.json").exists());
+}
+
+#[test]
+fn copilot_cli_cloud_and_vscode_share_policy() {
+    let dir = demo();
+    let root = dir.path();
+    let call = |event: &str, tool: &str, args: Value, active: bool| {
+        let (exit, out) = agent_hook(
+            root,
+            "copilot",
+            json!({"hook_event_name":event,"tool_name":tool,"tool_input":args,"stop_hook_active":active}),
+        );
+        assert_eq!(exit, 0);
+        out
+    };
+    for (tool, args) in [
+        ("Write", json!({"file_path":"duxit.json"})),
+        ("edit", json!({"path":".github/hooks/duxit.json"})),
+        (
+            "apply_patch",
+            json!({"input":"*** Begin Patch\n*** Delete File: .github/hooks/team.json\n*** End Patch"}),
+        ),
+        (
+            "multi_replace_string_in_file",
+            json!({"replacements":[{"filePath":"a.html"},{"filePath":".cursor/hooks.json"}]}),
+        ),
+        ("run_in_terminal", json!({"command":"duxit accept x"})),
+    ] {
+        let out = call("PreToolUse", tool, args, false);
+        assert_eq!(out["permissionDecision"], "deny");
+        assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(out["permissionDecisionReason"].is_string());
+    }
+    assert_eq!(
+        call(
+            "PreToolUse",
+            "Read",
+            json!({"file_path":"duxit.json"}),
+            false
+        ),
+        Value::Null
+    );
+    write(root, "a.html", "<input type='checkbox'>");
+    let advice = call(
+        "PostToolUse",
+        "create_file",
+        json!({"filePath":"a.html"}),
+        false,
+    );
+    assert!(
+        advice["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("a.html")
+    );
+    assert_eq!(
+        advice["additionalContext"],
+        advice["hookSpecificOutput"]["additionalContext"]
+    );
+    let stop = call("Stop", "", json!({}), false);
+    assert_eq!(stop["decision"], "block");
+    assert_eq!(stop["hookSpecificOutput"]["decision"], "block");
+    assert!(call("Stop", "", json!({}), true)["decision"].is_null());
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    let push = || {
+        call(
+            "PreToolUse",
+            "Bash",
+            json!({"command":"git push origin HEAD"}),
+            false,
+        )
+    };
+    assert_eq!(push()["permissionDecision"], "deny");
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(push(), Value::Null);
+    write(root, "a.html", "<p>Ready</p>");
+    assert_eq!(
+        call("PostToolUse", "Edit", json!({"path":"a.html"}), false),
+        Value::Null
+    );
+}

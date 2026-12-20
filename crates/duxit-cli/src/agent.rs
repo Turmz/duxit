@@ -1,5 +1,6 @@
 //! Shared coding agent project hook policy.
 pub mod codex;
+pub mod copilot;
 pub mod cursor;
 pub mod gemini;
 use crate::Agent;
@@ -44,7 +45,12 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
     let input: Value =
         serde_json::from_str(&input).map_err(|e| Error::new(format!("hook input: {e}")))?;
     let event = input["hook_event_name"].as_str().unwrap_or_default();
-    let result = handle(agent, event, &input)?;
+    let mut result = handle(agent, event, &input)?;
+    if agent == Agent::Copilot
+        && let Some(reply) = result.as_mut()
+    {
+        copilot::format_response(event, reply);
+    }
     // Cursor permission hooks expect a valid permission response even on success.
     if agent == Agent::Cursor && result.is_none() {
         return Ok(Some(match event {
@@ -77,6 +83,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             .map(|f| lexical(&cwd.join(f)))
             .into_iter()
             .collect(),
+        Agent::Copilot => copilot::paths(&cwd, tool, &input["tool_input"]),
         Agent::Codex if tool == "apply_patch" => codex::paths(&cwd, command),
         Agent::Codex => Vec::new(),
         Agent::Cursor if matches!(tool, "Write" | "Delete" | "StrReplace" | "Edit") => {
@@ -95,6 +102,10 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             .collect(),
     };
     let is_shell = match agent {
+        Agent::Copilot => matches!(
+            tool,
+            "bash" | "Bash" | "powershell" | "PowerShell" | "run_in_terminal"
+        ),
         Agent::Cursor => event == "beforeShellExecution",
         Agent::Gemini => tool == "run_shell_command",
         Agent::Claude | Agent::Codex => tool == "Bash",
@@ -109,7 +120,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
         }
     };
     match (agent, event) {
-        (Agent::Claude | Agent::Codex, "PreToolUse")
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
         | (Agent::Gemini, "BeforeTool")
         | (Agent::Cursor, "beforeShellExecution")
             if is_shell =>
@@ -126,7 +137,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             Ok((blocking > 0)
                 .then(|| deny_response(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
-        (Agent::Claude | Agent::Codex, "PreToolUse")
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
         | (Agent::Gemini, "BeforeTool")
         | (Agent::Cursor, "preToolUse") => {
             // Both forms: a symlinked `.duxit/rules` resolves to a path that
@@ -150,10 +161,10 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
                 "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
             ))))
         }
-        (Agent::Claude | Agent::Codex, "PostToolUse")
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "PostToolUse")
         | (Agent::Gemini, "AfterTool")
         | (Agent::Cursor, "postToolUse") => edit_advice(agent, &cwd, paths),
-        (Agent::Claude | Agent::Codex, "Stop")
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "Stop")
         | (Agent::Gemini, "AfterAgent")
         | (Agent::Cursor, "stop") => {
             if agent == Agent::Cursor
@@ -369,6 +380,7 @@ pub fn protected(rel: &str) -> bool {
         // The hooks live here; `disableAllHooks` in the local file turns them off.
         || parts.ends_with(&[".codex", "hooks.json"])
         || parts.ends_with(&[".codex", "config.toml"])
+        || parts.windows(3).any(|p| p[0]==".github" && p[1]=="hooks" && p[2].ends_with(".json"))
         || parts.ends_with(&[".cursor", "hooks.json"])
         || parts.ends_with(&[".gemini", "settings.json"])
         || parts.ends_with(&[".claude", "settings.json"])
@@ -403,6 +415,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".codex/config.toml",
         ".gemini/settings.json",
         ".cursor/hooks.json",
+        ".github/hooks/",
     ];
     let quiet = command
         .replace("2>&1", "")
@@ -423,7 +436,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
             "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
-             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json or .cursor/hooks.json, \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json or .github/hooks/, \
              which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
