@@ -129,7 +129,6 @@ pub(super) fn paths(cwd: &Path, tool: &str, args: &Value) -> Vec<std::path::Path
     };
     match tool {
         "Write"
-        | "Edit"
         | "MultiEdit"
         | "create"
         | "edit"
@@ -143,14 +142,23 @@ pub(super) fn paths(cwd: &Path, tool: &str, args: &Value) -> Vec<std::path::Path
             .flatten()
             .filter_map(path)
             .collect(),
-        "apply_patch" | "ApplyPatch" => super::codex::paths(
-            cwd,
-            args["input"]
-                .as_str()
-                .or(args["patch"].as_str())
-                .or(args.as_str())
-                .unwrap_or_default(),
-        ),
+        // PascalCase hooks also report apply_patch as Edit.
+        "Edit" | "apply_patch" | "ApplyPatch" => {
+            let mut paths = super::codex::paths(
+                cwd,
+                args["input"]
+                    .as_str()
+                    .or(args["patch"].as_str())
+                    .or(args.as_str())
+                    .unwrap_or_default(),
+            );
+            if let Some(file) = path(args)
+                && !paths.contains(&file)
+            {
+                paths.push(file);
+            }
+            paths
+        }
         _ => vec![],
     }
 }
