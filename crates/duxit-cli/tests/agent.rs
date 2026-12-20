@@ -33,6 +33,16 @@ fn hook(root: &Path, input: Value) -> (i32, Value) {
 
 fn agent_hook(root: &Path, agent: &str, mut input: Value) -> (i32, Value) {
     input["cwd"] = json!(root.to_str().unwrap());
+    let out = raw_hook(root, agent, input);
+    let answer = if out.stdout.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&out.stdout)))
+    };
+    (out.status.code().unwrap(), answer)
+}
+
+fn raw_hook(root: &Path, agent: &str, input: Value) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
         .env_remove("GITHUB_BASE_REF")
         .args(["hook", agent])
@@ -48,13 +58,7 @@ fn agent_hook(root: &Path, agent: &str, mut input: Value) -> (i32, Value) {
         .unwrap()
         .write_all(input.to_string().as_bytes())
         .unwrap();
-    let out = child.wait_with_output().unwrap();
-    let answer = if out.stdout.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&out.stdout)))
-    };
-    (out.status.code().unwrap(), answer)
+    child.wait_with_output().unwrap()
 }
 
 fn git(root: &Path, args: &[&str]) {
@@ -1559,4 +1563,108 @@ fn antigravity_keeps_write_protection_without_a_git_worktree() {
         call(json!({"toolCall":{"name":"write_to_file","args":{"TargetFile":"duxit.json"}}}));
     assert_eq!(exit, 0);
     assert_eq!(reply["decision"], "deny");
+}
+
+#[test]
+fn windsurf_setup_respects_cascade_settings_and_other_agents() {
+    for file in [".windsurf/hooks.json", ".devin/hooks.json"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let init = || duxit(root, &["init", "--agent", "windsurf"]);
+        for bad in [
+            "{",
+            "[]",
+            r#"{"hooks":{"pre_run_command":{}}}"#,
+            r#"{"hooks":{"post_write_code":[false]}}"#,
+        ] {
+            write(root, file, bad);
+            assert!(!init().status.success());
+            assert!(!root.join("duxit.json").exists());
+            assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), bad);
+        }
+        write(
+            root,
+            file,
+            r#"{"hooks":{"pre_write_code":[{"command":"echo custom","show_output":false}]}}"#,
+        );
+        assert!(init().status.success());
+        assert!(duxit(root, &["init", "--agent", "cursor"]).status.success());
+        write(root, "node_modules/.bin/duxit", "");
+        assert!(init().status.success());
+        let bytes = std::fs::read(root.join(file)).unwrap();
+        let settings: Value = serde_json::from_slice(&bytes).unwrap();
+        let hooks = &settings["hooks"];
+        assert_eq!(
+            hooks["pre_write_code"][0],
+            json!({"command":"echo custom","show_output":false})
+        );
+        for (event, i) in [
+            ("pre_write_code", 1),
+            ("post_write_code", 0),
+            ("pre_run_command", 0),
+        ] {
+            assert_eq!(hooks[event].as_array().unwrap().len(), i + 1);
+            assert_eq!(
+                hooks[event][i],
+                json!({"command":"npx --offline --no-install duxit hook windsurf","show_output":true})
+            );
+        }
+        assert!(init().status.success());
+        assert_eq!(std::fs::read(root.join(file)).unwrap(), bytes);
+        assert!(root.join(".cursor/hooks.json").exists());
+        let other = if file.starts_with(".devin") {
+            ".windsurf/hooks.json"
+        } else {
+            ".devin/hooks.json"
+        };
+        assert!(!root.join(other).exists());
+        write(root, other, "{}");
+        assert!(!init().status.success());
+        assert_eq!(std::fs::read(root.join(file)).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn windsurf_blocks_via_stderr_and_reports_edits_as_text() {
+    let dir = demo();
+    let root = dir.path();
+    let call = |event: &str, info: Value| {
+        raw_hook(
+            root,
+            "windsurf",
+            json!({"agent_action_name":event,"tool_info":info}),
+        )
+    };
+    let shell = |cmd: &str| call("pre_run_command", json!({"command_line":cmd,"cwd":root}));
+    for path in [
+        "duxit.json",
+        ".windsurf/hooks.json",
+        ".devin/hooks.json",
+        ".duxit/rules/new.md",
+    ] {
+        let out = call("pre_write_code", json!({"file_path":root.join(path)}));
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        assert!(text(&out.stderr).contains("may not edit"));
+    }
+    assert_eq!(shell("duxit baseline").status.code(), Some(2));
+    assert!(shell("git status").status.success());
+    let file = json!({"file_path":root.join("a.html"),"edits":[]});
+    assert!(call("pre_write_code", file.clone()).status.success());
+    write(root, "a.html", "<p>Ready</p>");
+    let clean = call("post_write_code", file.clone());
+    assert!(clean.status.success() && clean.stdout.is_empty());
+    write(root, "a.html", "<input type='checkbox'>");
+    let advice = call("post_write_code", file);
+    assert!(advice.status.success() && advice.stderr.is_empty());
+    assert!(text(&advice.stdout).contains("a.html"));
+    assert!(call("post_cascade_response", json!({})).status.success());
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    let denied = shell("git push origin HEAD");
+    assert_eq!(denied.status.code(), Some(2));
+    assert!(text(&denied.stderr).contains("do not push"));
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert!(shell("git push origin HEAD").status.success());
 }

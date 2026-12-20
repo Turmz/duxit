@@ -4,6 +4,7 @@ pub mod codex;
 pub mod copilot;
 pub mod cursor;
 pub mod gemini;
+pub mod windsurf;
 use crate::Agent;
 
 use duxit_core::baseline::BASELINE_FILE;
@@ -45,6 +46,9 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
         .map_err(|e| Error::new(format!("hook input: {e}")))?;
     let input: Value =
         serde_json::from_str(&input).map_err(|e| Error::new(format!("hook input: {e}")))?;
+    if agent == Agent::Windsurf {
+        return windsurf::hook(&input);
+    }
     if agent == Agent::Antigravity {
         return antigravity::hook(&input);
     }
@@ -99,7 +103,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
                 .collect()
         }
         Agent::Cursor => Vec::new(),
-        Agent::Gemini | Agent::Antigravity => input["tool_input"]["file_path"]
+        Agent::Gemini | Agent::Antigravity | Agent::Windsurf => input["tool_input"]["file_path"]
             .as_str()
             .map(|f| lexical(&cwd.join(f)))
             .into_iter()
@@ -111,14 +115,14 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             "bash" | "Bash" | "powershell" | "PowerShell" | "run_in_terminal"
         ),
         Agent::Cursor => event == "beforeShellExecution",
-        Agent::Antigravity => tool == "run_command",
+        Agent::Antigravity | Agent::Windsurf => tool == "run_command",
         Agent::Gemini => tool == "run_shell_command",
         Agent::Claude | Agent::Codex => tool == "Bash",
     };
     let deny_response = |reason: &str| {
         if agent == Agent::Cursor {
             json!({"permission":"deny","agent_message":reason,"user_message":reason})
-        } else if matches!(agent, Agent::Gemini | Agent::Antigravity) {
+        } else if matches!(agent, Agent::Gemini | Agent::Antigravity | Agent::Windsurf) {
             json!({"decision": "deny", "reason": reason})
         } else {
             deny(reason)
@@ -126,7 +130,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
     };
     match (agent, event) {
         (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
-        | (Agent::Gemini | Agent::Antigravity, "BeforeTool")
+        | (Agent::Gemini | Agent::Antigravity | Agent::Windsurf, "BeforeTool")
         | (Agent::Cursor, "beforeShellExecution")
             if is_shell =>
         {
@@ -143,7 +147,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
                 .then(|| deny_response(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
         (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
-        | (Agent::Gemini | Agent::Antigravity, "BeforeTool")
+        | (Agent::Gemini | Agent::Antigravity | Agent::Windsurf, "BeforeTool")
         | (Agent::Cursor, "preToolUse") => {
             // Both forms: a symlinked `.duxit/rules` resolves to a path that
             // is not protected, and a link to it from elsewhere to one that is.
@@ -395,6 +399,8 @@ pub fn protected(rel: &str) -> bool {
         || parts.ends_with(&[".codex", "config.toml"])
         || parts.windows(3).any(|p| p[0]==".github" && p[1]=="hooks" && p[2].ends_with(".json"))
         || parts.ends_with(&[".agents", "hooks.json"])
+        || parts.ends_with(&[".windsurf", "hooks.json"])
+        || parts.ends_with(&[".devin", "hooks.json"])
         || parts.ends_with(&[".cursor", "hooks.json"])
         || parts.ends_with(&[".gemini", "settings.json"])
         || parts.ends_with(&[".claude", "settings.json"])
@@ -429,6 +435,8 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".codex/config.toml",
         ".gemini/settings.json",
         ".cursor/hooks.json",
+        ".windsurf/hooks.json",
+        ".devin/hooks.json",
         ".agents/hooks.json",
         ".github/hooks/",
     ];
@@ -451,7 +459,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
             "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
-             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json or .github/hooks/, \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json, .windsurf/hooks.json, .devin/hooks.json or .github/hooks/, \
              which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
