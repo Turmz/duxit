@@ -1149,3 +1149,153 @@ fn gemini_handles_file_edits_shell_policy_push_and_stop() {
     write(root, "a.html", "<p>Ready</p>");
     assert_eq!(file_event("AfterTool", "replace", "a.html"), Value::Null);
 }
+
+#[test]
+fn cursor_setup_preserves_other_hooks_and_tracks_hoisted_npm() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("packages/web");
+    write(&root, "duxit.json", "{}");
+    write(&root, "src/file.ts", "");
+    write(
+        &root,
+        ".cursor/hooks.json",
+        r#"{"version":1,"hooks":{"stop":[{"command":"echo custom","timeout":7}],"afterFileEdit":[{"command":"format"}]}}"#,
+    );
+    assert!(
+        duxit(&root, &["init", "--agent", "gemini"])
+            .status
+            .success()
+    );
+    let other = root.join(".gemini/settings.json");
+    let before = std::fs::read(&other).unwrap();
+    let init = || duxit(&root.join("src"), &["init", "--agent", "cursor"]);
+    let path = root.join(".cursor/hooks.json");
+    assert!(init().status.success());
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("\"duxit hook cursor\"")
+    );
+    write(dir.path(), "node_modules/.bin/duxit", "");
+    assert!(init().status.success());
+    let bytes = std::fs::read(&path).unwrap();
+    let settings: Value = serde_json::from_slice(&bytes).unwrap();
+    let hooks = &settings["hooks"];
+    assert_eq!(settings["version"], 1);
+    assert_eq!(
+        hooks["stop"][0],
+        json!({"command":"echo custom","timeout":7})
+    );
+    assert_eq!(hooks["stop"][1]["loop_limit"], 1);
+    assert_eq!(hooks["afterFileEdit"][0]["command"], "format");
+    for (event, i) in [
+        ("preToolUse", 0),
+        ("postToolUse", 0),
+        ("beforeShellExecution", 0),
+        ("stop", 1),
+    ] {
+        assert_eq!(hooks[event].as_array().unwrap().len(), i + 1);
+        assert_eq!(
+            hooks[event][i]["command"],
+            "npx --offline --no-install duxit hook cursor"
+        );
+    }
+    assert!(init().status.success());
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    assert_eq!(std::fs::read(other).unwrap(), before);
+}
+
+#[test]
+fn cursor_validates_before_creating_a_project() {
+    for invalid in [
+        "{",
+        "[]",
+        r#"{"version":2}"#,
+        r#"{"hooks":[]}"#,
+        r#"{"hooks":{"stop":{}}}"#,
+        r#"{"hooks":{"preToolUse":[null]}}"#,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, ".cursor/hooks.json", invalid);
+        assert!(
+            !duxit(root, &["init", "--agent", "cursor", "--mcp"])
+                .status
+                .success()
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(".cursor/hooks.json")).unwrap(),
+            invalid
+        );
+        assert!(!root.join("duxit.json").exists());
+        assert!(!root.join(".mcp.json").exists());
+    }
+}
+
+#[test]
+fn cursor_checks_edits_shell_and_one_completed_stop() {
+    let dir = demo();
+    let root = dir.path();
+    let call = |event: Value| {
+        let (exit, out) = agent_hook(root, "cursor", event);
+        assert_eq!(exit, 0);
+        out
+    };
+    let file = |event: &str, tool: &str, args: Value| {
+        call(json!({"hook_event_name":event,"tool_name":tool,"tool_input":args}))
+    };
+    let shell = |cmd: &str| call(json!({"hook_event_name":"beforeShellExecution","command":cmd}));
+    let stop = |status: &str, count: usize| {
+        call(json!({"hook_event_name":"stop","status":status,"loop_count":count}))
+    };
+    for (tool, args) in [
+        ("Write", json!({"path":"duxit.json"})),
+        ("Delete", json!({"target_file":".cursor/hooks.json"})),
+        (
+            "StrReplace",
+            json!({"file_path":root.join(".duxit/rules/new.md")}),
+        ),
+    ] {
+        let result = file("preToolUse", tool, args);
+        assert_eq!(result["permission"], "deny");
+        assert!(result["agent_message"].is_string());
+        assert!(result["user_message"].is_string());
+    }
+    assert_eq!(
+        shell("echo '{}' > .cursor/hooks.json")["permission"],
+        "deny"
+    );
+    assert_eq!(shell("duxit baseline")["permission"], "deny");
+    assert_eq!(shell("git status")["permission"], "allow");
+    let args = json!({"path":"a.html"});
+    assert_eq!(
+        file("preToolUse", "Write", args.clone())["permission"],
+        "allow"
+    );
+    write(root, "a.html", "<input type='checkbox'>");
+    let advice = file("postToolUse", "Write", args.clone());
+    assert!(
+        advice["additional_context"]
+            .as_str()
+            .unwrap()
+            .contains("a.html")
+    );
+    assert!(
+        stop("completed", 0)["followup_message"]
+            .as_str()
+            .unwrap()
+            .contains("a.html")
+    );
+    assert_eq!(stop("completed", 1), json!({}));
+    assert_eq!(stop("aborted", 0), json!({}));
+    assert_eq!(stop("error", 0), json!({}));
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    assert_eq!(shell("git push origin HEAD")["permission"], "deny");
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(shell("git push origin HEAD")["permission"], "allow");
+    assert_eq!(stop("completed", 0), json!({}));
+    write(root, "a.html", "<p>Ready</p>");
+    assert_eq!(file("postToolUse", "Write", args), json!({}));
+}

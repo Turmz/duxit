@@ -1,5 +1,6 @@
-//! Shared Claude Code, Codex and Gemini CLI project hook policy.
+//! Shared coding agent project hook policy.
 pub mod codex;
+pub mod cursor;
 pub mod gemini;
 use crate::Agent;
 
@@ -42,13 +43,33 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
         .map_err(|e| Error::new(format!("hook input: {e}")))?;
     let input: Value =
         serde_json::from_str(&input).map_err(|e| Error::new(format!("hook input: {e}")))?;
+    let event = input["hook_event_name"].as_str().unwrap_or_default();
+    let result = handle(agent, event, &input)?;
+    // Cursor permission hooks expect a valid permission response even on success.
+    if agent == Agent::Cursor && result.is_none() {
+        return Ok(Some(match event {
+            "preToolUse" | "beforeShellExecution" => json!({"permission":"allow"}),
+            _ => json!({}),
+        }));
+    }
+    Ok(result)
+}
+
+fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Error> {
     let cwd = input["cwd"]
         .as_str()
+        .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
     let tool = input["tool_name"].as_str().unwrap_or_default();
-    let command = input["tool_input"]["command"].as_str().unwrap_or_default();
+    let command = if agent == Agent::Cursor {
+        &input["command"]
+    } else {
+        &input["tool_input"]["command"]
+    }
+    .as_str()
+    .unwrap_or_default();
     let paths: Vec<PathBuf> = match agent {
         Agent::Claude => input["tool_input"]["file_path"]
             .as_str()
@@ -58,6 +79,15 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
             .collect(),
         Agent::Codex if tool == "apply_patch" => codex::paths(&cwd, command),
         Agent::Codex => Vec::new(),
+        Agent::Cursor if matches!(tool, "Write" | "Delete" | "StrReplace" | "Edit") => {
+            let args = &input["tool_input"];
+            ["path", "file_path", "target_file", "filePath"]
+                .into_iter()
+                .filter_map(|key| args[key].as_str())
+                .map(|path| lexical(&cwd.join(path)))
+                .collect()
+        }
+        Agent::Cursor => Vec::new(),
         Agent::Gemini => input["tool_input"]["file_path"]
             .as_str()
             .map(|f| lexical(&cwd.join(f)))
@@ -65,19 +95,23 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
             .collect(),
     };
     let is_shell = match agent {
+        Agent::Cursor => event == "beforeShellExecution",
         Agent::Gemini => tool == "run_shell_command",
         Agent::Claude | Agent::Codex => tool == "Bash",
     };
     let deny_response = |reason: &str| {
-        if agent == Agent::Gemini {
+        if agent == Agent::Cursor {
+            json!({"permission":"deny","agent_message":reason,"user_message":reason})
+        } else if agent == Agent::Gemini {
             json!({"decision": "deny", "reason": reason})
         } else {
             deny(reason)
         }
     };
-    let event = input["hook_event_name"].as_str().unwrap_or_default();
     match (agent, event) {
-        (Agent::Claude | Agent::Codex, "PreToolUse") | (Agent::Gemini, "BeforeTool")
+        (Agent::Claude | Agent::Codex, "PreToolUse")
+        | (Agent::Gemini, "BeforeTool")
+        | (Agent::Cursor, "beforeShellExecution")
             if is_shell =>
         {
             if let Some(reason) = blocked_command(command) {
@@ -92,7 +126,9 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
             Ok((blocking > 0)
                 .then(|| deny_response(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
         }
-        (Agent::Claude | Agent::Codex, "PreToolUse") | (Agent::Gemini, "BeforeTool") => {
+        (Agent::Claude | Agent::Codex, "PreToolUse")
+        | (Agent::Gemini, "BeforeTool")
+        | (Agent::Cursor, "preToolUse") => {
             // Both forms: a symlinked `.duxit/rules` resolves to a path that
             // is not protected, and a link to it from elsewhere to one that is.
             // Outside a project too: `~/.claude/settings.json` can turn the
@@ -114,15 +150,27 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
                 "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
             ))))
         }
-        (Agent::Claude | Agent::Codex, "PostToolUse") | (Agent::Gemini, "AfterTool") => {
-            edit_advice(agent, &cwd, paths)
-        }
-        (Agent::Claude | Agent::Codex, "Stop") | (Agent::Gemini, "AfterAgent") => {
+        (Agent::Claude | Agent::Codex, "PostToolUse")
+        | (Agent::Gemini, "AfterTool")
+        | (Agent::Cursor, "postToolUse") => edit_advice(agent, &cwd, paths),
+        (Agent::Claude | Agent::Codex, "Stop")
+        | (Agent::Gemini, "AfterAgent")
+        | (Agent::Cursor, "stop") => {
+            if agent == Agent::Cursor
+                && (input["status"] != "completed" || input["loop_count"].as_u64().unwrap_or(0) > 0)
+            {
+                return Ok(None);
+            }
             let Some((report, blocking)) = check_changed(&cwd, Phase::Done)? else {
                 return Ok(None);
             };
             if blocking == 0 {
                 return Ok(None);
+            }
+            if agent == Agent::Cursor {
+                return Ok(Some(
+                    json!({"followup_message": format!("duxit: not done yet.\n{report}{FIX_HINT}")}),
+                ));
             }
             // Block once. If the agent stops again with problems left, it
             // could not fix them: let it stop and tell the person, so a
@@ -193,6 +241,9 @@ fn edit_advice(agent: Agent, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<V
         return Ok(None);
     }
     let additional = format!("duxit (advice, nothing blocks yet):\n{text}\n{review}");
+    if agent == Agent::Cursor {
+        return Ok(Some(json!({"additional_context":additional})));
+    }
     let specific = if agent == Agent::Gemini {
         json!({"additionalContext": additional})
     } else {
@@ -318,6 +369,7 @@ pub fn protected(rel: &str) -> bool {
         // The hooks live here; `disableAllHooks` in the local file turns them off.
         || parts.ends_with(&[".codex", "hooks.json"])
         || parts.ends_with(&[".codex", "config.toml"])
+        || parts.ends_with(&[".cursor", "hooks.json"])
         || parts.ends_with(&[".gemini", "settings.json"])
         || parts.ends_with(&[".claude", "settings.json"])
         || parts.ends_with(&[".claude", "settings.local.json"])
@@ -350,6 +402,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".codex/hooks.json",
         ".codex/config.toml",
         ".gemini/settings.json",
+        ".cursor/hooks.json",
     ];
     let quiet = command
         .replace("2>&1", "")
@@ -370,7 +423,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
             "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
-             .claude/settings*.json, .codex/hooks.json, .codex/config.toml or .gemini/settings.json, \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json or .cursor/hooks.json, \
              which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));

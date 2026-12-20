@@ -283,8 +283,8 @@ payloads before implementing each adapter.
    checks. Document trust, local npm binaries and supported client versions.
 2. **Gemini CLI** (implemented, see [setup and limits](docs/gemini.md)) — `duxit init --agent gemini` and `duxit hook gemini`.
    Map native `BeforeTool`, `AfterTool` and `AfterAgent` events to the same project policy.
-3. **Cursor** — cover editor edits, shell commands and completion with
-   project hooks. Verify the behavior for background agents separately.
+3. **Cursor** (implemented, see [setup and limits](docs/cursor.md)) — `duxit init --agent cursor` and `duxit hook cursor`.
+   Verify editor and background agent behavior in live Cursor sessions separately.
 4. **GitHub Copilot** — check supported hooks in CLI, VS Code and the cloud
    coding agent. Document which events can block in each client.
 5. **Windsurf, Cline and OpenCode** — assess each client's native hooks or
