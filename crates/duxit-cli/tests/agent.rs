@@ -1357,6 +1357,15 @@ fn copilot_cli_cloud_and_vscode_share_policy() {
     for (tool, args) in [
         ("Write", json!({"file_path":"duxit.json"})),
         ("edit", json!({"path":".github/hooks/duxit.json"})),
+        ("Edit", json!({"file_path":"duxit.json"})),
+        (
+            "Edit",
+            json!({"input":"*** Begin Patch\n*** Delete File: duxit.json\n*** End Patch"}),
+        ),
+        (
+            "Edit",
+            json!({"patch":"*** Begin Patch\n*** Update File: .github/hooks/duxit.json\n*** End Patch"}),
+        ),
         (
             "apply_patch",
             json!({"input":"*** Begin Patch\n*** Delete File: .github/hooks/team.json\n*** End Patch"}),
