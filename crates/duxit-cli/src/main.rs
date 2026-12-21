@@ -127,6 +127,9 @@ enum Agent {
     Windsurf,
     /// Cline workspace hooks.
     Cline,
+    /// OpenCode project plugin.
+    #[value(name = "opencode")]
+    OpenCode,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -350,6 +353,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let opencode = if matches!(agent, Some(Agent::OpenCode)) {
+        Some(agent::opencode::prepare(root)?)
+    } else {
+        None
+    };
     let cline = if matches!(agent, Some(Agent::Cline)) {
         Some(agent::cline::prepare(root)?)
     } else {
@@ -408,6 +416,16 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
                 "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
             );
         }
+    }
+    if let Some(setup) = opencode {
+        if setup.install(root)? {
+            println!("Installed .opencode/plugins/duxit.js.");
+        } else {
+            println!("Duxit is already in .opencode/plugins/duxit.js.");
+        }
+        println!(
+            "Review the plugin before opening the project in OpenCode. Restart OpenCode to load it."
+        );
     }
     if let Some(setup) = cline {
         if setup.install(root)? {

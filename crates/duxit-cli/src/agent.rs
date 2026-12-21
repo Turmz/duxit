@@ -5,6 +5,7 @@ pub mod codex;
 pub mod copilot;
 pub mod cursor;
 pub mod gemini;
+pub mod opencode;
 pub mod windsurf;
 use crate::Agent;
 
@@ -47,6 +48,9 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
         .map_err(|e| Error::new(format!("hook input: {e}")))?;
     let input: Value =
         serde_json::from_str(&input).map_err(|e| Error::new(format!("hook input: {e}")))?;
+    if agent == Agent::OpenCode {
+        return opencode::hook(&input).map(Some);
+    }
     if agent == Agent::Cline {
         return cline::hook(&input).map(Some);
     }
@@ -97,7 +101,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             .collect(),
         Agent::Copilot => copilot::paths(&cwd, tool, &input["tool_input"]),
         Agent::Codex if tool == "apply_patch" => codex::paths(&cwd, command),
-        Agent::Codex | Agent::Cline => Vec::new(),
+        Agent::Codex | Agent::Cline | Agent::OpenCode => Vec::new(),
         Agent::Cursor if matches!(tool, "Write" | "Delete" | "StrReplace" | "Edit") => {
             let args = &input["tool_input"];
             ["path", "file_path", "target_file", "filePath"]
@@ -114,7 +118,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             .collect(),
     };
     let is_shell = match agent {
-        Agent::Cline => false,
+        Agent::Cline | Agent::OpenCode => false,
         Agent::Copilot => matches!(
             tool,
             "bash" | "Bash" | "powershell" | "PowerShell" | "run_in_terminal"
@@ -410,6 +414,7 @@ pub fn protected(rel: &str) -> bool {
         || parts.windows(3).any(|p| p[0]==".github" && p[1]=="hooks" && p[2].ends_with(".json"))
         || parts.ends_with(&[".agents", "hooks.json"])
         || parts.windows(2).any(|p| matches!(p[0], ".clinerules" | ".cline") && p[1]=="hooks")
+        || parts.windows(2).any(|p| p[0]==".opencode" && matches!(p[1],"plugins"|"plugin"))
         || parts.ends_with(&[".windsurf", "hooks.json"])
         || parts.ends_with(&[".devin", "hooks.json"])
         || parts.ends_with(&[".cursor", "hooks.json"])
@@ -447,6 +452,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".gemini/settings.json",
         ".cursor/hooks.json",
         ".windsurf/hooks.json",
+        ".opencode/plugin",
         ".clinerules/hooks",
         ".cline/hooks",
         ".devin/hooks.json",
@@ -472,7 +478,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
             "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
-             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json, .windsurf/hooks.json, .devin/hooks.json, .clinerules/hooks/, .cline/hooks/ or .github/hooks/, \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json, .windsurf/hooks.json, .devin/hooks.json, .clinerules/hooks/, .cline/hooks/, .opencode/plugins/ or .github/hooks/, \
              which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));

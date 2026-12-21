@@ -1863,3 +1863,113 @@ fn cline_reinstall_restores_executable_scripts() {
         assert_eq!(std::fs::read(&path).unwrap(), original);
     }
 }
+
+#[test]
+fn opencode_setup_preserves_custom_plugins_and_follows_local_installs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let plugin = ".opencode/plugins/duxit.js";
+    let init = || duxit(root, &["init", "--agent", "opencode"]);
+    write(root, plugin, "custom");
+    assert!(!init().status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join(plugin)).unwrap(),
+        "custom"
+    );
+    assert!(!root.join("duxit.json").exists());
+    std::fs::remove_file(root.join(plugin)).unwrap();
+    write(root, ".opencode/plugins/team.ts", "keep");
+    write(root, "opencode.json", "{}");
+    assert!(init().status.success());
+    let read = || std::fs::read_to_string(root.join(plugin)).unwrap();
+    assert!(read().contains("const npm = false"));
+    assert!(duxit(root, &["init", "--agent", "cline"]).status.success());
+    write(root, "node_modules/.bin/duxit", "");
+    assert!(init().status.success());
+    let local = read();
+    assert!(local.contains("const npm = true"));
+    assert!(init().status.success());
+    assert_eq!(read(), local);
+    assert_eq!(
+        std::fs::read_to_string(root.join(".opencode/plugins/team.ts")).unwrap(),
+        "keep"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("opencode.json")).unwrap(),
+        "{}"
+    );
+    assert!(root.join(".clinerules/hooks").is_dir());
+}
+
+#[test]
+fn opencode_checks_patches_shell_workdirs_edits_and_idle() {
+    let dir = demo();
+    let root = dir.path();
+    let call = |event: &str, tool: &str, args: Value| {
+        let (exit, out) = agent_hook(
+            root,
+            "opencode",
+            json!({"event":event,"tool":tool,"args":args}),
+        );
+        assert_eq!(exit, 0);
+        out
+    };
+    for (tool, args) in [
+        ("write", json!({"filePath":"duxit.json"})),
+        (
+            "edit",
+            json!({"filePath":root.join(".opencode/plugins/duxit.js")}),
+        ),
+        ("bash", json!({"command":"rm .opencode/plugins/duxit.js"})),
+        (
+            "apply_patch",
+            json!({"patchText":"*** Begin Patch\n*** Update File: a.html\n*** Move to: .clinerules/hooks/PreToolUse\n*** End Patch"}),
+        ),
+    ] {
+        assert!(call("before", tool, args)["deny"].is_string());
+    }
+    let example = json!({"patchText":"*** Begin Patch\n*** Update File: README.md\n@@\n *** Delete File: duxit.json\n-old\n+new\n*** End Patch"});
+    assert_eq!(call("before", "apply_patch", example), json!({}));
+    for header in [
+        "*** Delete File:duxit.json",
+        "*** Add File:  duxit.json",
+        "*** Update File:duxit.json",
+    ] {
+        let patch = json!({"patchText":format!("*** Begin Patch\n{header}\n*** End Patch")});
+        assert!(call("before", "apply_patch", patch)["deny"].is_string());
+    }
+    let idle = || call("idle", "", json!({}));
+    let args = json!({"filePath":"a.html"});
+    assert_eq!(call("before", "write", args.clone()), json!({}));
+    write(root, "a.html", "<p>Ready</p>");
+    assert_eq!(call("after", "write", args.clone()), json!({}));
+    write(root, "a.html", "<input type='checkbox'>");
+    let edit = call("after", "edit", args);
+    assert!(edit["advice"].as_str().unwrap().contains("a.html"));
+    assert_eq!(
+        call(
+            "after",
+            "apply_patch",
+            json!({"patchText":"*** Begin Patch\n*** Update File: a.html\n*** End Patch"})
+        ),
+        edit
+    );
+    let warning = idle();
+    assert!(warning["warning"].is_string() && warning.get("deny").is_none());
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    let push = |cwd: &Path| {
+        call(
+            "before",
+            "bash",
+            json!({"command":"git push origin HEAD","workdir":cwd}),
+        )
+    };
+    assert!(push(root)["deny"].is_string());
+    let clean = demo();
+    assert_eq!(push(clean.path()), json!({}));
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(push(root), json!({}));
+    assert_eq!(idle(), json!({}));
+}

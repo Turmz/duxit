@@ -110,3 +110,55 @@ echo "$out" | node -e '
   if (n !== 2) { console.error(`expected 2 JS rule problems, got ${n}`); process.exit(1); }
   console.log(`npm install works on ${process.platform}-${process.arch}: ${v.summary.problems} problems, ${n} from the JS rule`);
 '
+
+# Load the generated OpenCode bridge and exercise the real local npm command.
+npx --no-install duxit init --agent opencode
+node --input-type=module <<'JS'
+import assert from "node:assert/strict"
+import { readFileSync, writeFileSync } from "node:fs"
+// OpenCode loads ESM regardless of the project's package.json module type.
+const plugin = readFileSync(".opencode/plugins/duxit.js").toString("base64")
+const { Duxit } = await import("data:text/javascript;base64," + plugin)
+const hooks = await Duxit({ directory: process.cwd() })
+await assert.rejects(
+  hooks["tool.execute.before"]({ tool: "write" }, { args: { filePath: "duxit.json" } }),
+  /may not edit/,
+)
+const filePath = "html/opencode-smoke.html"
+writeFileSync(filePath, '<input type="checkbox">')
+const result = { output: "written" }
+await hooks["tool.execute.after"]({ tool: "write", args: { filePath } }, result)
+assert.match(result.output, /^written[\s\S]*opencode-smoke\.html/)
+
+// Count scans without depending on the test workspace's Git status.
+import childProcess from "node:child_process"
+import { syncBuiltinESMExports } from "node:module"
+const scans = []
+childProcess.execFile = (_cmd, _args, _options, done) => ({
+  stdin: {
+    on() {},
+    end(input) {
+      scans.push(JSON.parse(input))
+      done(null, JSON.stringify({ warning: "remaining errors" }))
+    },
+  },
+})
+syncBuiltinESMExports()
+const notices = []
+const client = {
+  session: { get: async ({ path: { id } }) => {
+    if (id === "missing") throw new Error("session ended")
+    return { data: { id, parentID: id === "child" ? "root" : undefined } }
+  } },
+  tui: { showToast: async ({ body }) => notices.push(body.message) },
+}
+const bridge = await Duxit({ directory: process.cwd(), client })
+const idle = sessionID => bridge.event({ event: { type: "session.idle", properties: { sessionID } } })
+await idle("child")
+await idle("missing")
+await idle(undefined)
+assert.deepEqual(scans, [])
+await idle("root")
+assert.deepEqual(scans, [{ event: "idle" }])
+assert.deepEqual(notices, ["remaining errors"])
+JS
