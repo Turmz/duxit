@@ -78,6 +78,7 @@ pub struct Element {
     pub span: Span,
     /// Source start of the directly enclosing element's opening tag.
     pub parent_start: Option<usize>,
+    pub empty: bool,
     pub attrs: Vec<Attr>,
 }
 
@@ -125,7 +126,7 @@ pub struct Block {
 }
 
 /// Read an HTML opening tag without interpreting framework expressions.
-pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode) -> Option<Element> {
+pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode, src: &str) -> Option<Element> {
     let mut name = None;
     let mut attrs = Vec::new();
     for child in node.children() {
@@ -157,7 +158,34 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode) -> Option<El
             _ => {}
         }
     }
+    // Whitespace is a text node for :empty, even when the parser attaches
+    // it as trivia. Only comments can occur between the tags of an empty node.
+    let empty = node.kind() == K::HTML_SELF_CLOSING_ELEMENT
+        || node.parent().is_none_or(|parent| {
+            let Some(close) = parent
+                .children()
+                .find(|c| c.kind() == K::HTML_CLOSING_ELEMENT)
+            else {
+                return parent
+                    .children()
+                    .find(|n| n.kind() == K::HTML_ELEMENT_LIST)
+                    .is_none_or(|list| list.children().next().is_none());
+            };
+            let start = span(node.text_trimmed_range()).end;
+            let end = span(close.text_trimmed_range()).start;
+            let Some(mut body) = src.get(start..end) else {
+                return false;
+            };
+            while let Some(comment) = body.strip_prefix("<!--") {
+                let Some((_, rest)) = comment.split_once("-->") else {
+                    return false;
+                };
+                body = rest;
+            }
+            body.is_empty()
+        });
     Some(Element {
+        empty,
         parent_start: node
             .ancestors()
             .find(|a| a.kind() == K::HTML_ELEMENT_LIST)
@@ -199,7 +227,7 @@ pub fn parse(src: &str) -> Template {
         ) {
             continue;
         }
-        if let Some(el) = opening_tag(&node) {
+        if let Some(el) = opening_tag(&node, src) {
             for attr in &el.attrs {
                 if let Some(v) = attr.value_span {
                     attr_expressions(src, &attr.name, v, &mut expressions);

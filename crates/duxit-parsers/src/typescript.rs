@@ -161,6 +161,8 @@ pub struct Module {
     pub imports: Vec<Import>,
     /// Every call expression.
     pub calls: Vec<Call>,
+    pub literals: Vec<Span>,
+    pub members: Vec<Span>,
     /// oxc reported a syntax error. The facts found are still returned,
     /// but there may be more that oxc could not see.
     pub syntax_error: Option<SyntaxError>,
@@ -171,6 +173,7 @@ pub type InlineTemplates = Module;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Import {
+    pub names: Vec<String>,
     pub source: String,
     /// The string literal, with its quotes.
     pub span: Span,
@@ -179,6 +182,10 @@ pub struct Import {
 /// `name(args)` or `object.name(args)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
+    pub constructor: bool,
+    pub receiver: Option<String>,
+    /// Bare identifiers and boolean arguments, separate from strings.
+    pub identifiers: Vec<Option<String>>,
     pub name: String,
     /// Called as a member (`x.name(...)`).
     pub member: bool,
@@ -281,11 +288,60 @@ fn static_string(e: &ast::Expression) -> Option<String> {
 }
 
 impl Finder<'_> {
-    fn import(&mut self, s: &ast::StringLiteral) {
+    fn call(
+        &mut self,
+        callee: &ast::Expression,
+        arguments: &[ast::Argument],
+        span: oxc_span::Span,
+        constructor: bool,
+    ) {
+        let (name, member, receiver) = match callee {
+            ast::Expression::Identifier(id) => (id.name.to_string(), false, None),
+            ast::Expression::StaticMemberExpression(m) => {
+                // A wildcard receiver also matches computed objects and call
+                // chains. Avoid copying their entire source for every call.
+                let mut base = &m.object;
+                while let ast::Expression::StaticMemberExpression(parent) = base {
+                    base = &parent.object;
+                }
+                let receiver = matches!(
+                    base,
+                    ast::Expression::Identifier(_) | ast::Expression::ThisExpression(_)
+                )
+                .then(|| m.object.span().source_text(self.src).to_owned());
+                (m.property.name.to_string(), true, receiver)
+            }
+            _ => return,
+        };
+        let args = arguments
+            .iter()
+            .map(|a| a.as_expression().and_then(static_string))
+            .collect();
+        let identifiers = arguments
+            .iter()
+            .map(|a| match a.as_expression()? {
+                ast::Expression::Identifier(i) => Some(i.name.to_string()),
+                ast::Expression::BooleanLiteral(b) => Some(b.value.to_string()),
+                _ => None,
+            })
+            .collect();
+        self.out.calls.push(Call {
+            constructor,
+            member,
+            receiver,
+            name,
+            args,
+            identifiers,
+            span: span_of(span),
+        });
+    }
+
+    fn import(&mut self, s: &ast::StringLiteral, names: Vec<String>) {
         let Some(source) = s.value.as_str() else {
             return; // a lone surrogate: no real module has one
         };
         self.out.imports.push(Import {
+            names,
             source: source.to_string(),
             span: span_of(s.span),
         });
@@ -314,6 +370,7 @@ fn jsx_font_size(expr: &ast::Expression) -> Option<String> {
 
 impl<'a> Visit<'a> for Finder<'_> {
     fn visit_jsx_element(&mut self, it: &ast::JSXElement<'a>) {
+        let index = self.out.jsx_elements.len();
         for child in &it.children {
             if let ast::JSXChild::Element(child) = child {
                 self.jsx_parents.insert(
@@ -323,6 +380,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             }
         }
         oxc_ast_visit::walk::walk_jsx_element(self, it);
+        self.out.jsx_elements[index].empty = it.children.is_empty();
     }
 
     fn visit_jsx_opening_element(&mut self, it: &ast::JSXOpeningElement<'a>) {
@@ -379,6 +437,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             });
         }
         self.out.jsx_elements.push(Element {
+            empty: true,
             parent_start: self.jsx_parents.remove(&it.span.start),
             names: crate::template::Names::Exact,
             name: text(it.name.span()),
@@ -390,21 +449,33 @@ impl<'a> Visit<'a> for Finder<'_> {
     }
 
     fn visit_import_declaration(&mut self, it: &ast::ImportDeclaration<'a>) {
-        self.import(&it.source);
+        let names = it
+            .specifiers
+            .iter()
+            .flatten()
+            .filter_map(|s| match s {
+                ast::ImportDeclarationSpecifier::ImportSpecifier(i) => {
+                    Some(i.imported.name().to_string())
+                }
+                _ => None,
+            })
+            .collect();
+        self.import(&it.source, names);
     }
 
     fn visit_export_from_declaration(&mut self, it: &ast::ExportFromDeclaration<'a>) {
-        self.import(&it.source);
+        self.import(&it.source, Vec::new());
     }
 
     fn visit_export_all_declaration(&mut self, it: &ast::ExportAllDeclaration<'a>) {
-        self.import(&it.source);
+        self.import(&it.source, Vec::new());
     }
 
     fn visit_import_expression(&mut self, it: &ast::ImportExpression<'a>) {
         // `import('x')` and ``import(`x`)``; an interpolated path is dynamic.
         if let Some(source) = static_string(&it.source) {
             self.out.imports.push(Import {
+                names: Vec::new(),
                 source,
                 span: span_of(oxc_span::GetSpan::span(&it.source)),
             });
@@ -413,37 +484,39 @@ impl<'a> Visit<'a> for Finder<'_> {
     }
 
     fn visit_call_expression(&mut self, it: &ast::CallExpression<'a>) {
-        let callee = match &it.callee {
-            ast::Expression::Identifier(id) => Some((id.name.to_string(), false)),
-            ast::Expression::StaticMemberExpression(m) => Some((m.property.name.to_string(), true)),
-            _ => None,
-        };
-        if let Some((name, member)) = callee {
-            if self.javascript
-                && !member
-                && name == "require"
-                && let [arg] = it.arguments.as_slice()
-                && let Some(expr) = arg.as_expression()
-                && let Some(source) = static_string(expr)
-            {
-                self.out.imports.push(Import {
-                    source,
-                    span: span_of(oxc_span::GetSpan::span(expr)),
-                });
-            }
-            let args = it
-                .arguments
-                .iter()
-                .map(|a| a.as_expression().and_then(static_string))
-                .collect();
-            self.out.calls.push(Call {
-                name,
-                member,
-                args,
-                span: span_of(it.span),
+        if self.javascript
+            && matches!(&it.callee, ast::Expression::Identifier(id) if id.name == "require")
+            && let [arg] = it.arguments.as_slice()
+            && let Some(expr) = arg.as_expression()
+            && let Some(source) = static_string(expr)
+        {
+            self.out.imports.push(Import {
+                names: Vec::new(),
+                source,
+                span: span_of(expr.span()),
             });
         }
+        self.call(&it.callee, &it.arguments, it.span, false);
         oxc_ast_visit::walk::walk_call_expression(self, it);
+    }
+
+    fn visit_new_expression(&mut self, it: &ast::NewExpression<'a>) {
+        self.call(&it.callee, &it.arguments, it.span, true);
+        oxc_ast_visit::walk::walk_new_expression(self, it);
+    }
+
+    fn visit_template_literal(&mut self, it: &ast::TemplateLiteral<'a>) {
+        self.out.literals.push(span_of(it.span));
+        oxc_ast_visit::walk::walk_template_literal(self, it);
+    }
+
+    fn visit_static_member_expression(&mut self, it: &ast::StaticMemberExpression<'a>) {
+        self.out.members.push(span_of(it.span));
+        oxc_ast_visit::walk::walk_static_member_expression(self, it);
+    }
+
+    fn visit_identifier_reference(&mut self, it: &ast::IdentifierReference<'a>) {
+        self.out.members.push(span_of(it.span));
     }
 
     fn visit_decorator(&mut self, it: &ast::Decorator<'a>) {

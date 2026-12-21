@@ -41,7 +41,7 @@ pub(crate) fn collect_template(block: &HtmlSyntaxNode, src: &str, component: &mu
                 out.expressions.push(s);
             }
             K::HTML_OPENING_ELEMENT | K::HTML_SELF_CLOSING_ELEMENT => {
-                let Some(mut el) = opening_tag(&node) else {
+                let Some(mut el) = opening_tag(&node, src) else {
                     continue;
                 };
                 el.names = Names::Exact;

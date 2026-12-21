@@ -279,15 +279,28 @@ impl Rule {
             let scripts = check.patterns.iter().any(|p| {
                 matches!(
                     p,
-                    Pattern::TemplateElement(_) | Pattern::Call(_) | Pattern::Import(_)
+                    Pattern::TemplateElement(_)
+                        | Pattern::Call(_)
+                        | Pattern::Import(_)
+                        | Pattern::Member(_)
+                        | Pattern::Template(_)
                 ) || matches!(p, Pattern::Builtin(name) if name == "restricted-import")
             });
+            let styles = check
+                .patterns
+                .iter()
+                .any(|p| matches!(p, Pattern::AtRule(_) | Pattern::Declaration(_)));
             let defaults = if scripts {
                 DEFAULT_TEMPLATE_FILES
+            } else if styles {
+                &["**/*.vue", "**/*.svelte"]
             } else {
                 &["**/*.html", "**/*.ts"]
             };
             files = defaults.iter().map(|s| s.to_string()).collect();
+            if styles {
+                files.extend(["**/*.scss".to_string(), "**/*.css".to_string()]);
+            }
         }
         Ok(Rule {
             id: fm.id,

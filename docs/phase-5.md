@@ -56,9 +56,9 @@ function check(file, report) {
 | `path`, `lang` | Path from the project root; `html`, `ts`, `js`, `mjs`, `cjs`, `jsx`, `tsx`, `vue`, `svelte`, `scss` or `css`. |
 | `source` | The whole file. |
 | `options` | The rule's options, with `duxit.json` values applied. |
-| `elements` | Template elements: `{name, start, end, attrs: [{name, value, start, end}]}`. Inline templates in `.ts` files too. |
+| `elements` | Template elements with `name`, `start`, `end`, `attrs`, and [parent and children references](patterns.md#template-elements). Includes inline templates in TypeScript. |
 | `imports` | TS imports: `{source, start, end}`. |
-| `calls` | TS calls: `{name, member, args, start, end}` (`args`: string values, else `null`). |
+| `calls` | TS calls: `{name, member, constructor, args, start, end}` (`args`: string values, else `null`). |
 
 `start` and `end` are offsets in `file.source` in UTF-16 code units, as JS string indexes
 count them (`file.source.slice(el.start, el.end)` is the element), also for inline templates,

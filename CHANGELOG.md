@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Template rules now match classes, IDs, attribute operators, combinators,
+  `:empty`, `:first-child`, `:not()` and `:has()`. Unsupported pseudo-classes
+  report an error. JavaScript rules can follow element parents and children.
+- Add [patterns](docs/patterns.md) for CSS and SCSS at-rules and declarations,
+  script template literals and member references. Calls support constructors,
+  named receivers, identifiers, booleans and wildcards in static strings.
+  Import rules support module globs and named imports.
+- Review existing patterns that contain stars in quoted call arguments or
+  module specifiers. Stars now act as wildcards. A dot in a tag selector
+  introduces a class test.
+
 - Agent push checks use the committed configuration, ignore patterns,
   Markdown rules and baseline. Local changes still guide editing and
   completion. External plugins use the installed packages.

@@ -9,28 +9,12 @@
 //! builtin: no-px
 //! ```
 //!
-//! - `template.element`: elements in `.html` files and inline templates.
-//! - `ts.import`: module specifiers of `import`, `export ... from` and
-//!   `import()` in TypeScript and JavaScript files. A specifier matches itself and its subpaths
-//!   (`@angular/router` matches `@angular/router/testing`).
-//! - `ts.call`: one call per line: `name(args)` or `*.name(args)` (a method
-//!   call on anything). Each argument is a string literal that must match
-//!   the call's argument at that place, or `*` for any argument; more
-//!   arguments in the call are allowed. It checks TypeScript and JavaScript code and the
-//!   expressions in templates (`{{ }}`, bindings, block conditions).
-//! - `builtin`: a check written in Rust (see [`crate::checks`]), for rules
-//!   that are not a pattern. It reads the rule's options.
-//!
-//! Selectors are a small subset of CSS: an element name or `*`, then zero
-//! or more attribute tests: `[name]`, `[name=value]`, `[name="value"]`, and
-//! binding names in brackets (`[[checked]]`, `[[(ngModel)]]`),
-//! an optional `i` (ignore case) or `s` (exact case) flag before `]`. Names
-//! match ASCII case-insensitively, as in HTML. Values match exactly, except
-//! for the attributes that HTML lists as case-insensitive (`type`, `dir`,
-//! `method`, ...), as CSS does for HTML documents.
+//! See docs/patterns.md for the grammar, matching rules and examples.
 
 use crate::{Error, Result};
-use duxit_parsers::template::Element;
+mod selector;
+pub use selector::Selector;
+pub(crate) use selector::Tree;
 
 /// A parsed check block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +27,11 @@ pub enum Pattern {
     /// `template.element: <selectors>`
     TemplateElement(Vec<Selector>),
     /// `ts.import: <specifier>, ...`
-    Import(Vec<String>),
+    Import(Vec<ImportPattern>),
+    Template(String),
+    Member(String),
+    AtRule(String),
+    Declaration(String),
     /// `ts.call: <call>`
     Call(CallPattern),
     /// `builtin: <name>`
@@ -59,37 +47,45 @@ pub struct CallPattern {
     pub text: String,
     pub name: String,
     pub member: bool,
-    /// `None`: any argument.
+    constructor: bool,
+    receiver: Option<String>,
+    identifiers: Vec<Option<String>>,
+    /// Static strings. A missing string is either an identifier or a wildcard.
     pub args: Vec<Option<String>>,
 }
 
 impl CallPattern {
     fn parse(text: &str) -> std::result::Result<Self, String> {
         let text = text.trim();
-        let (member, rest) = match text.strip_prefix("*.") {
-            Some(rest) => (true, rest),
-            None => (false, text),
-        };
-        // `*` arguments become an identifier, so oxc reads them as "not a string".
-        let code = format!("{}{}", if member { "_." } else { "" }, any_args(rest));
+        let bad = || format!("expected a function, method or constructor call, found `{text}`");
+        let text = text.strip_suffix(';').unwrap_or(text).trim();
+        let open = text.find('(').ok_or_else(bad)?;
+        let target = text[..open].trim();
+        let constructor = target.starts_with("new ");
+        let target = target.strip_prefix("new ").unwrap_or(target).trim();
+        let (receiver, name) = target
+            .rsplit_once('.')
+            .map_or((None, target), |(obj, name)| (Some(obj), name));
+        if !identifier(name)
+            || receiver.is_some_and(|obj| obj != "*" && !obj.split('.').all(identifier))
+        {
+            return Err(bad());
+        }
+        let code = any_args(text);
         let module = duxit_parsers::typescript::module(&code);
-        let bad = || format!("expected `name(args)` or `*.name(args)`, found `{text}`");
-        if module.syntax_error.is_some() || module.calls.len() != 1 {
+        let [call] = module.calls.as_slice() else {
+            return Err(bad());
+        };
+        if module.syntax_error.is_some()
+            || call.span.start != 0
+            || call.span.end != code.len()
+            || call.name != name
+            || call.constructor != constructor
+            || !text.ends_with(')')
+        {
             return Err(bad());
         }
-        let call = &module.calls[0];
-        if call.span.start != 0 || call.span.end != code.trim_end_matches(';').len() {
-            return Err(bad());
-        }
-        let open = rest.find('(').ok_or_else(bad)?;
-        // `console.log(*)` would match no call: only `*.log(*)` can.
-        if rest[..open].trim() != call.name {
-            return Err(format!(
-                "`{text}`: name a function (`log(...)`) or any method (`*.log(...)`), not an object"
-            ));
-        }
-        // oxc reads every non-string argument as "any": only `*` may mean that.
-        let inner = &rest[open + 1..rest.rfind(')').ok_or_else(bad)?];
+        let inner = &text[open + 1..text.len() - 1];
         let written: Vec<&str> = if inner.trim().is_empty() {
             Vec::new()
         } else {
@@ -101,19 +97,23 @@ impl CallPattern {
         if written.len() != call.args.len() {
             return Err(bad());
         }
-        if let Some((arg, _)) = written
-            .iter()
-            .zip(&call.args)
-            .find(|(w, v)| v.is_none() && **w != "*")
-        {
-            return Err(format!(
-                "`{text}`: argument `{arg}` must be a string literal or `*`"
-            ));
+        let mut identifiers = Vec::new();
+        for (i, arg) in written.iter().enumerate() {
+            if *arg == "*" || call.args[i].is_some() {
+                identifiers.push(None);
+            } else if call.identifiers[i].as_deref() == Some(*arg) {
+                identifiers.push(Some(arg.to_string()));
+            } else {
+                return Err(format!("unsupported argument `{arg}` in `{text}`"));
+            }
         }
         Ok(Self {
             text: text.to_string(),
             name: call.name.clone(),
-            member,
+            member: receiver.is_some(),
+            receiver: receiver.filter(|r| *r != "*").map(str::to_string),
+            constructor,
+            identifiers,
             args: call.args.clone(),
         })
     }
@@ -121,12 +121,133 @@ impl CallPattern {
     pub fn matches(&self, call: &duxit_parsers::typescript::Call) -> bool {
         call.name == self.name
             && call.member == self.member
+            && call.constructor == self.constructor
+            && (self.receiver.is_none() || self.receiver == call.receiver)
             && call.args.len() >= self.args.len()
-            && self
-                .args
-                .iter()
-                .zip(&call.args)
-                .all(|(want, got)| want.is_none() || want == got)
+            && self.args.iter().enumerate().all(|(i, want)| {
+                if let Some(value) = want {
+                    call.args[i]
+                        .as_ref()
+                        .is_some_and(|got| wildcard(value, got))
+                } else {
+                    self.identifiers[i].is_none() || self.identifiers[i] == call.identifiers[i]
+                }
+            })
+    }
+}
+
+fn identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars().enumerate().all(|(i, c)| {
+            c == '_' || c == '$' || c.is_alphabetic() || (i > 0 && c.is_ascii_digit())
+        })
+}
+
+pub(crate) fn css_matches(pattern: &str, text: &str) -> bool {
+    fn normalize(s: &str) -> String {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace(": ", ":")
+            .replace(" :", ":")
+            .replace("( ", "(")
+            .replace(" )", ")")
+    }
+    wildcard(&normalize(pattern), &normalize(text))
+}
+
+/// Only stars have special meaning. In particular '?' in a URL is literal.
+pub(crate) fn wildcard(pattern: &str, value: &str) -> bool {
+    let Some((prefix, rest)) = pattern.split_once('*') else {
+        return pattern == value;
+    };
+    let (middle, suffix) = rest.rsplit_once('*').unwrap_or(("", rest));
+    let Some(mut tail) = value
+        .strip_prefix(prefix)
+        .and_then(|v| v.strip_suffix(suffix))
+    else {
+        return false;
+    };
+    for part in middle.split('*') {
+        let Some((_, rest)) = tail.split_once(part) else {
+            return false;
+        };
+        tail = rest;
+    }
+    true
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportPattern {
+    pub source: String,
+    names: Vec<String>,
+    glob: Option<globset::GlobMatcher>,
+}
+impl PartialEq for ImportPattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source && self.names == other.names
+    }
+}
+impl Eq for ImportPattern {}
+
+impl ImportPattern {
+    fn parse(text: &str) -> std::result::Result<Vec<Self>, String> {
+        let (names, specs) = if let Some((names, source)) = text.trim().split_once(" from ") {
+            let names = names
+                .trim()
+                .strip_prefix('{')
+                .and_then(|s| s.strip_suffix('}'))
+                .ok_or("expected `{ Name } from package`")?;
+            let names: Vec<_> = names.split(',').map(|s| s.trim().to_owned()).collect();
+            if !names.iter().all(|s| identifier(s)) {
+                return Err("invalid named import".into());
+            }
+            (names, source)
+        } else {
+            (Vec::new(), text)
+        };
+        specs
+            .split(',')
+            .map(|s| {
+                let s = s.trim();
+                let s = if s.starts_with(['\'', '"']) {
+                    s[1..]
+                        .strip_suffix(s.chars().next().unwrap())
+                        .ok_or("unclosed module specifier")?
+                } else {
+                    s
+                };
+                if s.is_empty()
+                    || s.contains(['{', '}', '\'', '"', '[', ']', '?'])
+                    || s.contains(char::is_whitespace)
+                {
+                    return Err(format!("invalid module specifier `{s}`"));
+                }
+                let glob = if s.contains('*') {
+                    Some(
+                        globset::GlobBuilder::new(s)
+                            .literal_separator(true)
+                            .build()
+                            .map_err(|e| e.to_string())?
+                            .compile_matcher(),
+                    )
+                } else {
+                    None
+                };
+                Ok(Self {
+                    source: s.into(),
+                    names: names.clone(),
+                    glob,
+                })
+            })
+            .collect()
+    }
+    pub fn matches(&self, i: &duxit_parsers::typescript::Import) -> bool {
+        self.names.iter().all(|n| i.names.contains(n))
+            && self.glob.as_ref().map_or_else(
+                || import_matches(&self.source, &i.source),
+                |g| g.is_match(&i.source),
+            )
     }
 }
 
@@ -134,8 +255,17 @@ impl CallPattern {
 /// name, not a string.
 fn any_args(code: &str) -> String {
     let mut quote = None;
+    let mut escaped = false;
     code.chars()
         .map(|c| match (quote, c) {
+            (Some(_), _) if escaped => {
+                escaped = false;
+                c
+            }
+            (Some(_), '\\') => {
+                escaped = true;
+                c
+            }
             (None, '"' | '\'' | '`') => {
                 quote = Some(c);
                 c
@@ -157,25 +287,20 @@ pub fn import_matches(spec: &str, source: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// One selector of a comma list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Selector {
-    /// The selector as written, for messages.
-    pub text: String,
-    /// `None` for `*`.
-    pub element: Option<String>,
-    pub attrs: Vec<AttrTest>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AttrTest {
-    pub name: String,
-    pub value: Option<String>,
-    pub ignore_case: Option<bool>,
-}
-
 /// Targets the engine knows, for error messages.
-pub const TARGETS: &[&str] = &["template.element", "ts.import", "ts.call", "builtin", "js"];
+pub const TARGETS: &[&str] = &[
+    "template.element",
+    "ts.import",
+    "ts.call",
+    "ts.template",
+    "ts.member",
+    "scss.atrule",
+    "scss.declaration",
+    "css.atrule",
+    "css.declaration",
+    "builtin",
+    "js",
+];
 
 impl Check {
     /// Parse a check block. Blank lines and lines starting with `#` are
@@ -195,17 +320,49 @@ impl Check {
             };
             match target.trim() {
                 "template.element" => {
-                    patterns.push(Pattern::TemplateElement(parse_selectors(rest).map_err(at)?));
+                    patterns.push(Pattern::TemplateElement(selector::parse(rest).map_err(at)?));
                 }
                 "ts.import" => {
-                    let specs: Vec<String> = rest
-                        .split(',')
-                        .map(|s| s.trim().trim_matches(['"', '\'']).to_string())
-                        .collect();
-                    if specs.iter().any(String::is_empty) {
-                        return Err(at(format!("empty module specifier in `{}`", rest.trim())));
+                    patterns.push(Pattern::Import(ImportPattern::parse(rest).map_err(at)?))
+                }
+                "ts.member" => {
+                    let name = rest.trim();
+                    if !name.split('.').all(identifier) {
+                        return Err(at(format!("expected a member name, found `{name}`")));
                     }
-                    patterns.push(Pattern::Import(specs));
+                    patterns.push(Pattern::Member(name.into()));
+                }
+                "ts.template" => {
+                    let text = rest.trim();
+                    let body = if let Some(inner) = text.strip_prefix('`') {
+                        inner
+                            .strip_suffix('`')
+                            .ok_or_else(|| at("unclosed template literal".into()))?
+                    } else {
+                        text
+                    };
+                    if body.is_empty() {
+                        return Err(at("expected a template pattern".into()));
+                    }
+                    patterns.push(Pattern::Template(body.into()));
+                }
+                "scss.atrule" | "css.atrule" => {
+                    let header = rest.trim().trim_end_matches(';').trim();
+                    if !header.starts_with('@') || header.len() < 2 || header.contains(['{', '}']) {
+                        return Err(at(
+                            "expected an at-rule header like `@media (max-width: *)`".into(),
+                        ));
+                    }
+                    patterns.push(Pattern::AtRule(header.into()));
+                }
+                "scss.declaration" | "css.declaration" => {
+                    let declaration = rest.trim().trim_end_matches(';').trim();
+                    if !declaration.split_once(':').is_some_and(|(key, value)| {
+                        !key.trim().is_empty() && !value.trim().is_empty()
+                    }) {
+                        return Err(at("expected a CSS declaration like `color: *`".into()));
+                    }
+                    patterns.push(Pattern::Declaration(declaration.into()));
                 }
                 "ts.call" => patterns.push(Pattern::Call(CallPattern::parse(rest).map_err(at)?)),
                 "builtin" => {
@@ -254,114 +411,17 @@ impl Check {
     }
 }
 
-impl Selector {
-    pub fn matches(&self, el: &Element) -> bool {
-        if let Some(name) = &self.element
-            && !el.name_matches(&el.name, name)
-        {
-            return false;
-        }
-        let component = el.names != duxit_parsers::template::Names::Html
-            && (el.name.starts_with(char::is_uppercase) || el.name.contains('.'));
-        self.attrs.iter().all(|t| {
-            let ignore_case = t.ignore_case.unwrap_or_else(|| {
-                !component
-                    && CASE_INSENSITIVE_ATTRS
-                        .iter()
-                        .any(|a| a.eq_ignore_ascii_case(&t.name))
-            });
-            el.attrs.iter().any(|a| {
-                el.name_matches(&a.name, &t.name)
-                    && match (&t.value, &a.value) {
-                        (None, _) => true,
-                        (Some(want), Some(got)) if ignore_case => want.eq_ignore_ascii_case(got),
-                        (Some(want), Some(got)) => want == got,
-                        (Some(_), None) => false,
-                    }
-            })
-        })
-    }
-}
-
-/// HTML attributes whose values selectors match case-insensitively
-/// (HTML Living Standard, "Case-sensitivity of selectors").
-const CASE_INSENSITIVE_ATTRS: &[&str] = &[
-    "accept",
-    "accept-charset",
-    "align",
-    "alink",
-    "axis",
-    "bgcolor",
-    "charset",
-    "checked",
-    "clear",
-    "codetype",
-    "color",
-    "compact",
-    "declare",
-    "defer",
-    "dir",
-    "direction",
-    "disabled",
-    "enctype",
-    "face",
-    "frame",
-    "hreflang",
-    "http-equiv",
-    "lang",
-    "language",
-    "link",
-    "media",
-    "method",
-    "multiple",
-    "nohref",
-    "noresize",
-    "noshade",
-    "nowrap",
-    "readonly",
-    "rel",
-    "rev",
-    "rules",
-    "scope",
-    "scrolling",
-    "selected",
-    "shape",
-    "target",
-    "text",
-    "type",
-    "valign",
-    "valuetype",
-    "vlink",
-];
-
-fn is_name_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')
-}
-
-fn is_attr_name_char(c: char) -> bool {
-    is_name_char(c) || matches!(c, '@' | '#' | '(' | ')' | '*')
-}
-
-fn parse_selectors(text: &str) -> std::result::Result<Vec<Selector>, String> {
-    let mut out = Vec::new();
-    for part in split_top_level_commas(text) {
-        let part = part.trim();
-        if part.is_empty() {
-            return Err(format!("empty selector in `{}`", text.trim()));
-        }
-        out.push(parse_selector(part)?);
-    }
-    Ok(out)
-}
-
 fn split_top_level_commas(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut depth, mut quote, mut start) = (0usize, None, 0);
+    let mut escaped = false;
     for (i, c) in text.char_indices() {
         match (quote, c) {
+            (Some(_), _) if escaped => escaped = false,
+            (Some(_), '\\') => escaped = true,
             (Some(q), c) if c == q => quote = None,
             (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
+            (None, '"' | '\'' | '`') => quote = Some(c),
             (None, '[') => depth += 1,
             (None, ']') => depth = depth.saturating_sub(1),
             (None, ',') if depth == 0 => {
@@ -375,108 +435,6 @@ fn split_top_level_commas(text: &str) -> Vec<&str> {
     parts
 }
 
-fn parse_selector(text: &str) -> std::result::Result<Selector, String> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    let element = if chars.first() == Some(&'*') {
-        i = 1;
-        None
-    } else {
-        let start = i;
-        while i < chars.len() && is_name_char(chars[i]) {
-            i += 1;
-        }
-        (i > start).then(|| chars[start..i].iter().collect())
-    };
-    let mut attrs = Vec::new();
-    while i < chars.len() {
-        if chars[i] != '[' {
-            return Err(format!("unexpected `{}` in selector `{text}`", chars[i]));
-        }
-        i += 1;
-        let skip_ws = |i: &mut usize| {
-            while *i < chars.len() && chars[*i].is_whitespace() {
-                *i += 1;
-            }
-        };
-        skip_ws(&mut i);
-        let start = i;
-        if chars.get(i) == Some(&'[') {
-            // A property binding name: `[checked]`, `[(ngModel)]`, `[attr.x]`.
-            i += 1;
-            while i < chars.len() && is_attr_name_char(chars[i]) {
-                i += 1;
-            }
-            if chars.get(i) != Some(&']') {
-                return Err(format!("expected `]` after a binding name in `{text}`"));
-            }
-            i += 1;
-        } else {
-            while i < chars.len() && is_attr_name_char(chars[i]) {
-                i += 1;
-            }
-        }
-        let name: String = chars[start..i].iter().collect();
-        if name.is_empty() {
-            return Err(format!("missing attribute name in `{text}`"));
-        }
-        skip_ws(&mut i);
-        let mut value = None;
-        if chars.get(i) == Some(&'=') {
-            i += 1;
-            skip_ws(&mut i);
-            let v: String = match chars.get(i) {
-                Some(&q @ ('"' | '\'')) => {
-                    let start = i + 1;
-                    let end = chars[start..]
-                        .iter()
-                        .position(|&c| c == q)
-                        .ok_or_else(|| format!("unclosed quote in `{text}`"))?;
-                    i = start + end + 1;
-                    chars[start..start + end].iter().collect()
-                }
-                _ => {
-                    let start = i;
-                    while i < chars.len() && !chars[i].is_whitespace() && chars[i] != ']' {
-                        i += 1;
-                    }
-                    chars[start..i].iter().collect()
-                }
-            };
-            if v.is_empty() {
-                return Err(format!("missing value after `=` in `{text}`"));
-            }
-            value = Some(v);
-            skip_ws(&mut i);
-        }
-        let mut ignore_case = None;
-        if let Some(&flag @ ('i' | 's' | 'I' | 'S')) = chars.get(i)
-            && value.is_some()
-        {
-            ignore_case = Some(flag.eq_ignore_ascii_case(&'i'));
-            i += 1;
-            skip_ws(&mut i);
-        }
-        if chars.get(i) != Some(&']') {
-            return Err(format!("expected `]` in `{text}`"));
-        }
-        i += 1;
-        attrs.push(AttrTest {
-            name,
-            value,
-            ignore_case,
-        });
-    }
-    if element.is_none() && attrs.is_empty() && chars.first() != Some(&'*') {
-        return Err(format!("empty selector `{text}`"));
-    }
-    Ok(Selector {
-        text: text.to_string(),
-        element,
-        attrs,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,11 +445,13 @@ mod tests {
         let Pattern::TemplateElement(sels) = &check.patterns[0] else {
             panic!()
         };
-        template::parse(html)
-            .elements
+        let t = template::parse(html);
+        let tree = Tree::new(&t.elements);
+        t.elements
             .iter()
-            .filter(|e| sels.iter().any(|s| s.matches(e)))
-            .map(|e| html[e.span.start..e.span.end].to_string())
+            .enumerate()
+            .filter(|(i, _)| sels.iter().any(|s| tree.select(s, false)[*i]))
+            .map(|(_, e)| html[e.span.start..e.span.end].to_string())
             .collect()
     }
 
@@ -568,7 +528,10 @@ mod tests {
             panic!()
         };
         assert_eq!(star.args, [Some("*".to_string())]);
-        assert_eq!(patterns[2], Pattern::Import(vec!["a/b".into(), "c".into()]));
+        assert_eq!(
+            patterns[2],
+            Pattern::Import(ImportPattern::parse("a/b,c").unwrap())
+        );
         let m = duxit_parsers::typescript::module(
             "x.join(', ', 1); join(', '); f(1, 'b', 2); f(1, 'c');",
         );
@@ -584,16 +547,27 @@ mod tests {
         assert!(import_matches("a/b", "a/b") && import_matches("a/b", "a/b/c"));
         assert!(!import_matches("a/b", "a/bc") && !import_matches("a/b", "a"));
         for bad in [
-            "ts.call: console.log(*)",
             "ts.call: *.a.b(*)",
             "ts.call: f(42)",
             "ts.call: f(*, 0)",
-            "ts.call: f(x)",
             "ts.call: join",
             "ts.call: a(); b()",
             "ts.call: x.y.z(1",
             "ts.import: a,,b",
             "builtin: nope",
+            "template.element: input:disabled",
+            "template.element: p::after",
+            "template.element: input[attr|=value]",
+            "template.element: div:not()",
+            "template.element: p:has(> )",
+            "template.element: a >",
+            "template.element: .",
+            "template.element: div[data==x]",
+            "ts.member: foo()",
+            "ts.template:",
+            "ts.import: { bad as alias } from module",
+            "scss.declaration: color",
+            "scss.atrule: media",
         ] {
             assert!(Check::parse(bad).is_err(), "{bad}");
         }
@@ -609,7 +583,7 @@ mod tests {
             ("template.element: input[type=]", "missing value"),
             ("template.element: input[type", "expected `]`"),
             ("template.element: input, ", "empty selector"),
-            ("template.element: input > b", "unexpected"),
+            ("template.element: input:hover", "unsupported pseudo-class"),
             (
                 "template.element: input[[type",
                 "expected `]` after a binding name",

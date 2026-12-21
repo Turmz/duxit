@@ -185,6 +185,11 @@ template.element: input[type=checkbox]
 `npx duxit test-rules` runs every `fail` and `pass` example. Rules can also be small
 JavaScript functions, and rules can come from npm packages (`"plugins"` in `duxit.json`).
 
+See the [pattern reference](docs/patterns.md) for selectors such as
+`form:not([(ngSubmit)])` and `label:has(input)`, script patterns for
+imports, calls, members and template literals, and CSS and SCSS checks.
+JavaScript rules can navigate from an element to its parent and children.
+
 ## Built in
 
 New projects start in advisory mode with 17 rules across two built-in plugins.

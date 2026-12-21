@@ -8,7 +8,7 @@ pub fn parse(src: &str) -> Component {
     crate::component::parse(src, biome_languages::html::HtmlFileSource::vue())
 }
 
-pub(crate) fn collect_template(body: &HtmlSyntaxNode, template: &mut Template) {
+pub(crate) fn collect_template(body: &HtmlSyntaxNode, src: &str, template: &mut Template) {
     let mut raw_until = 0;
     for node in body.descendants() {
         if usize::from(node.text_trimmed_range().start()) < raw_until {
@@ -18,7 +18,7 @@ pub(crate) fn collect_template(body: &HtmlSyntaxNode, template: &mut Template) {
             // Interpolations and the right-hand expression of v-for.
             K::HTML_TEXT_EXPRESSION => template.expressions.push(span(node.text_trimmed_range())),
             K::HTML_OPENING_ELEMENT | K::HTML_SELF_CLOSING_ELEMENT => {
-                let Some(mut el) = opening_tag(&node) else {
+                let Some(mut el) = opening_tag(&node, src) else {
                     continue;
                 };
                 el.names = crate::template::Names::Vue;

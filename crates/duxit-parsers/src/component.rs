@@ -31,7 +31,7 @@ pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) ->
         let tag = block
             .children()
             .find(|n| n.kind() == K::HTML_OPENING_ELEMENT)
-            .and_then(|n| opening_tag(&n));
+            .and_then(|n| opening_tag(&n, src));
         // Svelte markup is at the root, unlike Vue's template wrapper.
         if source.is_svelte()
             && !(block.kind() == K::HTML_ELEMENT
@@ -52,7 +52,9 @@ pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) ->
             .unwrap_or("");
         let range = span(body.text_trimmed_range());
         match (tag.name.as_str(), lang) {
-            ("template", "" | "html") => crate::vue::collect_template(&body, &mut out.template),
+            ("template", "" | "html") => {
+                crate::vue::collect_template(&body, src, &mut out.template)
+            }
             ("script", "" | "js" | "ts" | "jsx" | "tsx") => {
                 let ext = if matches!(lang, "" | "js") {
                     "mjs"
@@ -108,6 +110,12 @@ impl Component {
         styles
             .field_font_sizes
             .extend(sheet.field_font_sizes.into_iter().map(|s| s.shift(offset)));
+        styles
+            .at_rules
+            .extend(sheet.at_rules.into_iter().map(|s| s.shift(offset)));
+        styles
+            .declaration_spans
+            .extend(sheet.declaration_spans.into_iter().map(|s| s.shift(offset)));
         append_shifted!(px);
         append_shifted!(hover_rules);
         styles.sets_root_font_size |= sheet.sets_root_font_size;
@@ -141,5 +149,11 @@ impl Component {
         }
         self.script.imports.extend(m.imports);
         self.script.calls.extend(m.calls);
+        self.script
+            .members
+            .extend(m.members.into_iter().map(|s| s.shift(offset)));
+        self.script
+            .literals
+            .extend(m.literals.into_iter().map(|s| s.shift(offset)));
     }
 }

@@ -27,6 +27,10 @@ pub struct Declaration {
 /// the source.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Stylesheet {
+    /// At-rule headers without the body or trailing semicolon.
+    pub at_rules: Vec<Span>,
+    /// Full declaration spans for patterns, including custom properties and !important.
+    pub declaration_spans: Vec<Span>,
     /// `@use`, `@forward` and `@import` targets, as written.
     pub imports: Vec<Import>,
     /// Dimensions with the unit `px` (`4px`, `-2px`).
@@ -337,6 +341,18 @@ pub fn stylesheet(src: &str) -> Stylesheet {
     let mut sizes = std::collections::BTreeMap::new();
     for n in parse.syntax().descendants() {
         match n.kind() {
+            K::CSS_DECLARATION => out.declaration_spans.push(span(&n)),
+            K::CSS_AT_RULE => {
+                let mut header = span(&n);
+                if let Some(token) = n
+                    .descendants_tokens(biome_rowan::Direction::Next)
+                    .find(|t| matches!(t.text_trimmed(), "{" | ";"))
+                {
+                    header.end = token.text_trimmed_range().start().into();
+                }
+                header.end = header.start + src[header.start..header.end].trim_end().len();
+                out.at_rules.push(header);
+            }
             K::SCSS_USE_AT_RULE | K::SCSS_FORWARD_AT_RULE | K::SCSS_IMPORT_AT_RULE => {
                 let kind = match n.kind() {
                     K::SCSS_USE_AT_RULE => "use",

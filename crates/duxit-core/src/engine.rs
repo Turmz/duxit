@@ -927,8 +927,17 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
     match pattern {
         Pattern::TemplateElement(sels) => {
             for p in file.templates {
-                for el in &p.template.elements {
-                    if let Some(sel) = sels.iter().find(|s| s.matches(el)) {
+                let tree = crate::pattern::Tree::new(&p.template.elements);
+                let mut matches = vec![None; p.template.elements.len()];
+                for sel in sels {
+                    for (slot, hit) in matches.iter_mut().zip(tree.select(sel, false)) {
+                        if hit && slot.is_none() {
+                            *slot = Some(sel);
+                        }
+                    }
+                }
+                for (el, matched) in p.template.elements.iter().zip(matches) {
+                    if let Some(sel) = matched {
                         out.push(hit(
                             p.pos(el.span.start),
                             p.pos(el.span.end),
@@ -944,15 +953,57 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
                 .map(|m| m.imports.as_slice())
                 .unwrap_or_default()
             {
-                if let Some(spec) = specs
-                    .iter()
-                    .find(|s| crate::pattern::import_matches(s, &i.source))
-                {
+                if let Some(spec) = specs.iter().find(|s| s.matches(i)) {
                     out.push(hit(
                         i.span.start,
                         i.span.end,
-                        format!("import of `{}` matches `{spec}`", i.source),
+                        format!("import of `{}` matches `{}`", i.source, spec.source),
                     ));
+                }
+            }
+        }
+        Pattern::Template(pattern) => {
+            if let Some(module) = file.module {
+                for span in &module.literals {
+                    let text = &file.src[span.start..span.end];
+                    if let Some(body) = text.strip_prefix('`').and_then(|v| v.strip_suffix('`'))
+                        && (if pattern.contains('*') {
+                            crate::pattern::wildcard(pattern, body)
+                        } else {
+                            body.contains(pattern)
+                        })
+                    {
+                        out.push(hit(
+                            span.start,
+                            span.end,
+                            format!("template literal matches `{pattern}`"),
+                        ));
+                    }
+                }
+            }
+        }
+        Pattern::Member(name) => {
+            if let Some(module) = file.module {
+                for span in &module.members {
+                    let text = &file.src[span.start..span.end];
+                    if text == name || text.strip_suffix(name).is_some_and(|s| s.ends_with('.')) {
+                        out.push(hit(span.start, span.end, format!("reference to `{name}`")));
+                    }
+                }
+            }
+        }
+        Pattern::AtRule(want) | Pattern::Declaration(want) => {
+            if let Some(sheet) = file.sheet {
+                let spans = if matches!(pattern, Pattern::AtRule(_)) {
+                    &sheet.at_rules
+                } else {
+                    &sheet.declaration_spans
+                };
+                for span in spans {
+                    let got = &file.src[span.start..span.end];
+                    if crate::pattern::css_matches(want, got) {
+                        out.push(hit(span.start, span.end, format!("style matches `{want}`")));
+                    }
                 }
             }
         }
@@ -1047,7 +1098,10 @@ fn js_input(file: &FileCtx) -> (String, Utf16) {
     let span = |p: &Parsed, s: duxit_parsers::Span| (u.unit(p.pos(s.start)), u.unit(p.pos(s.end)));
     let mut elements = Vec::new();
     for p in file.templates {
-        for el in &p.template.elements {
+        let base = elements.len();
+        let tree = crate::pattern::Tree::new(&p.template.elements);
+        for (el, parent) in p.template.elements.iter().zip(tree.parents) {
+            let parent = parent.map(|i| base + i);
             let (start, end) = span(p, el.span);
             let attrs: Vec<_> = el
                 .attrs
@@ -1058,7 +1112,7 @@ fn js_input(file: &FileCtx) -> (String, Utf16) {
                 })
                 .collect();
             elements.push(
-                serde_json::json!({"name": el.name, "start": start, "end": end, "attrs": attrs}),
+                serde_json::json!({"name": el.name, "parent": parent, "start": start, "end": end, "attrs": attrs}),
             );
         }
     }
@@ -1076,7 +1130,7 @@ fn js_input(file: &FileCtx) -> (String, Utf16) {
         .unwrap_or_default()
         .iter()
         .map(|c| {
-            serde_json::json!({"name": c.name, "member": c.member, "args": c.args,
+            serde_json::json!({"name": c.name, "member": c.member, "constructor": c.constructor, "args": c.args,
                                "start": u.unit(c.span.start), "end": u.unit(c.span.end)})
         })
         .collect();
