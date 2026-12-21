@@ -24,7 +24,8 @@ as warnings. They leave the choice of replacement to the developer.
 | `duxit/no-legacy-animations` | An import of `@angular/animations` or one of its subpaths. |
 
 For a small literal font size in a stylesheet, `duxit/min-input-font-size`
-suggests `1rem`. Inline attributes and utility classes still get advice
+suggests `1rem` assuming a 16px root. A root font-size declaration in the
+same stylesheet or component suppresses the preview. Inline attributes and utility classes still get advice
 without a replacement. If `duxit/no-px` also applies, `--fix` can convert
 `14px` to `0.875rem` while preserving the size. Increasing it to `1rem`
 remains a separate decision.

@@ -14,7 +14,8 @@ text-sm and arbitrary sizes. It assumes the default Tailwind sizes and root
 font size. It cannot infer computed styles, custom themes or class-only CSS
 selectors. Check the rendered size on an iPhone when those affect the field.
 
-For a literal stylesheet size, review the proposed `1rem` in context. A
+The `1rem` preview assumes a 16px root. Duxit skips it when the same file
+sets a font size on `html` or `:root`. Check the computed size in context. A
 larger font can change the layout. Check that the text still fits.
 
 ```check

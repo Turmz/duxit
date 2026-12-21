@@ -26,7 +26,13 @@ pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
             let size = &file.src[span.start..span.end];
             if small_size(size) {
                 let mut hit = Hit::new(span.start, span.end, field_message(size));
-                hit.edit = Some(super::Edit::Review("1rem".into()));
+                if sheet.sets_root_font_size {
+                    hit.message
+                        .push_str(". Check the computed size against the custom root font size");
+                } else {
+                    hit.message.push_str(". Preview assumes a 16px root");
+                    hit.edit = Some(super::Edit::Review("1rem".into()));
+                }
                 hits.push(hit);
             }
         }
@@ -173,7 +179,7 @@ fn locks_zoom(content: &str) -> bool {
 
 fn field_message(size: &str) -> String {
     format!(
-        "iPhone Safari may automatically zoom on focus at `{size}`. Use at least 16px (1rem at the default root size)"
+        "iPhone Safari may automatically zoom on focus at `{size}`. Use a rendered size of at least 16px"
     )
 }
 

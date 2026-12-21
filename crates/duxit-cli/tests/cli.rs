@@ -2154,6 +2154,7 @@ fn review_input_size_alongside_safe_fix() {
     let root = dir.path();
     for format in ["pretty", "text"] {
         let out = stdout(&duxit(root, &["check", "--format", format]));
+        assert!(out.contains("Preview assumes a 16px root"), "{out}");
         assert!(out.contains("Review only"), "{out}");
         assert!(out.contains("- .875rem\n"), "{out}");
         assert!(out.contains("+ 1rem\n"), "{out}");
@@ -2237,4 +2238,29 @@ function check(file, report) {
     );
     let text = stdout(&duxit(dir.path(), &["check", "--format", "text"]));
     assert!(text.contains(r"+ new\n\u{1b}[31m"), "{text}");
+}
+
+#[test]
+fn custom_root_keeps_input_warning_without_a_rem_preview() {
+    for (path, src) in [
+        (
+            "form.css",
+            "html { font-size: 62.5%; } input { font-size: 14px; }",
+        ),
+        (
+            "form.scss",
+            "input { font-size: 14px; } :root { font-size: 10px; }",
+        ),
+        (
+            "form.vue",
+            "<style>html { font-size: 62.5%; }</style><style>input { font-size: 14px; }</style>",
+        ),
+    ] {
+        let dir = pack_project(&[(path, src)], r#"{"plugins":["@duxit/standard-rules"]}"#);
+        let result = json(&duxit(dir.path(), &["check", "--format", "json"]));
+        let p = &result["problems"][0];
+        assert_eq!(p["rule"], "duxit/min-input-font-size", "{result}");
+        assert!(p.get("suggestion").is_none(), "{result}");
+        assert!(p["message"].as_str().unwrap().contains("computed size"));
+    }
 }
