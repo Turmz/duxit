@@ -1,6 +1,7 @@
 ---
 id: duxit/min-input-font-size
 severity: warning
+fix: patch
 files: ["**/*.css", "**/*.scss", "**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.js", "**/*.mjs", "**/*.cjs"]
 ---
 Safari on iPhones can zoom in automatically when a field with text smaller
@@ -12,6 +13,10 @@ inline styles, static JSX fontSize values, and unprefixed Tailwind text-xs,
 text-sm and arbitrary sizes. It assumes the default Tailwind sizes and root
 font size. It cannot infer computed styles, custom themes or class-only CSS
 selectors. Check the rendered size on an iPhone when those affect the field.
+
+The `1rem` preview assumes a 16px root. Duxit skips it when the same file
+sets a font size on `html` or `:root`. Check the computed size in context. A
+larger font can change the layout. Check that the text still fits.
 
 ```check
 builtin: min-input-font-size

@@ -110,6 +110,7 @@ impl Component {
             .extend(sheet.field_font_sizes.into_iter().map(|s| s.shift(offset)));
         append_shifted!(px);
         append_shifted!(hover_rules);
+        styles.sets_root_font_size |= sheet.sets_root_font_size;
         styles.media_hover_none |= sheet.media_hover_none;
         styles.media_reduced_motion |= sheet.media_reduced_motion;
         for mut error in sheet.errors {

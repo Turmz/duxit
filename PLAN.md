@@ -36,8 +36,8 @@ agree or differ. Tackle each source of disagreement in a separate PR.
 - [x] **Package the schemas.** The [Pages build](scripts/pages.mjs) checks
   both public paths against the CLI schemas’ `$id` values. [CI](editors/vscode/test/schemas.js)
   tests a fresh `duxit.json` and rule front matter with VS Code’s JSON service.
-- [ ] **Confirm the first deployment.** Check the [Pages workflow](.github/workflows/pages.yml)
-  verifies the live [config](https://duxit.dev/schema/v0.json) and
+- [x] **Confirm the first deployment.** The [Pages run](https://github.com/Turmz/duxit/actions/runs/50823877555)
+  verified the live [config](https://duxit.dev/schema/v0.json) and
   [rule](https://duxit.dev/schema/rule.v0.json) schemas against the deployed commit.
 - [ ] **Check the commit being pushed.** The [push hook](crates/duxit-cli/src/agent.rs)
   reads committed file contents, but the [engine](crates/duxit-core/src/engine.rs)
@@ -61,11 +61,9 @@ agree or differ. Tackle each source of disagreement in a separate PR.
 Keep automatic fixes safe. Give people and agents a way to inspect a proposed
 change when applying it automatically could alter behavior.
 
-- [ ] **Define a review-only suggestion.** Start with one rule and a
-  fixture showing the original source, proposed diff and expected result.
-  Specify the file, source range and replacement in JSON. Show a readable
-  preview in the terminal. Running `--fix` must leave the suggested edit
-  untouched, even alongside a safe fix in the same file.
+- [x] **Define a review-only suggestion.** The [CLI tests](crates/duxit-cli/tests/cli.rs)
+  cover the input font preview, its JSON range and replacement, and a safe
+  edit in the same file. See [the rule API](docs/phase-5.md) for `fix: patch`.
 - [ ] **Carry the distinction into clients.** Test inline templates, Unicode,
   CRLF, overlapping edits and stale source. Editor fix-all must skip
   suggestions. MCP and agent responses must distinguish a proposal from

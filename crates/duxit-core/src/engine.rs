@@ -4,7 +4,7 @@
 
 use crate::baseline::{Baseline, fingerprint};
 use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE, SYNTAX_ERROR_RULE};
-use crate::checks::{self, Hit};
+use crate::checks::{self, Edit, Hit};
 use crate::config::{Config, Mode, SeverityOverride};
 use crate::index::Index;
 use crate::lines::LineIndex;
@@ -23,6 +23,24 @@ use std::path::{Path, PathBuf};
 pub const EXTENSIONS: &[&str] = &[
     "html", "ts", "js", "mjs", "cjs", "jsx", "tsx", "vue", "svelte", "scss", "css",
 ];
+
+/// A proposed replacement for the enclosing problem's range. Never auto-applied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Suggestion {
+    pub original: String,
+    pub replacement: String,
+}
+
+impl Suggestion {
+    /// Keep each side of the diff on one line, including plugin-provided text.
+    pub fn preview(&self) -> [String; 2] {
+        let escape = |s: &str| s.chars().flat_map(|c| c.escape_debug()).collect::<String>();
+        [
+            format!("- {}", escape(&self.original)),
+            format!("+ {}", escape(&self.replacement)),
+        ]
+    }
+}
 
 /// One problem in one file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -55,6 +73,8 @@ pub struct Problem {
     /// (`duxit check --fix` applies it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Suggestion>,
     /// Byte range in the file.
     #[serde(skip)]
     pub start: usize,
@@ -97,6 +117,7 @@ impl Problem {
             fingerprint: fingerprint(rule, text),
             rule_severity: severity,
             fix: None,
+            suggestion: None,
             start,
             end,
         }
@@ -863,7 +884,7 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
         start,
         end,
         message: rule.rule.message.clone().unwrap_or(message),
-        fix: None,
+        edit: None,
     };
     let mut out = Vec::new();
     match pattern {
@@ -1068,7 +1089,7 @@ fn js_hits(name: &str, rule: &ActiveRule, file: &FileCtx) -> std::result::Result
             start,
             end,
             message,
-            fix: r.fix,
+            edit: r.fix.map(Edit::Safe),
         });
     }
     Ok(hits)
@@ -1153,8 +1174,15 @@ fn run_rules(
                     h.message,
                     &src[h.start..h.end],
                 );
-                if r.rule.fix == Fix::Safe {
-                    p.fix = h.fix;
+                match (r.rule.fix, h.edit) {
+                    (Fix::Safe, Some(Edit::Safe(text))) => p.fix = Some(text),
+                    (Fix::Patch, Some(Edit::Safe(replacement) | Edit::Review(replacement))) => {
+                        p.suggestion = Some(Suggestion {
+                            original: src[h.start..h.end].into(),
+                            replacement,
+                        });
+                    }
+                    _ => {}
                 }
                 problems.push(p);
             }

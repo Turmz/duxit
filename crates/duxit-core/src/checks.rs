@@ -28,14 +28,20 @@ pub const NAMES: &[&str] = &[
     "no-zoom-lock",
 ];
 
-/// One finding: a source range, what is wrong, and an optional safe fix
-/// (the text that replaces the range).
+/// A rule can downgrade a safe edit to review-only, but never the reverse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Edit {
+    Safe(String),
+    Review(String),
+}
+
+/// One finding and an optional replacement for its source range.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     pub start: usize,
     pub end: usize,
     pub message: String,
-    pub fix: Option<String>,
+    pub edit: Option<Edit>,
 }
 
 impl Hit {
@@ -44,7 +50,7 @@ impl Hit {
             start,
             end,
             message,
-            fix: None,
+            edit: None,
         }
     }
 }
@@ -110,7 +116,7 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
                 None => format!("`{text}` uses px; use rem"),
             };
             Some(Hit {
-                fix: rem,
+                edit: rem.map(Edit::Safe),
                 ..Hit::new(px.span.start, px.span.end, message)
             })
         })

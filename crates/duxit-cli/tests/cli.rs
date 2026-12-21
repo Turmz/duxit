@@ -2143,3 +2143,124 @@ fn unslop_is_opt_in_and_respects_policy_and_scoped_styles() {
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr(&out).contains("unslop/consistent-spacing.scale"));
 }
+
+#[test]
+fn review_input_size_alongside_safe_fix() {
+    let source = "input { font-size: .875rem; padding: 8px; }\n";
+    let dir = pack_project(
+        &[("form.css", source)],
+        r#"{"plugins":["@duxit/standard-rules","@duxit/angular"]}"#,
+    );
+    let root = dir.path();
+    for format in ["pretty", "text"] {
+        let out = stdout(&duxit(root, &["check", "--format", format]));
+        assert!(out.contains("Preview assumes a 16px root"), "{out}");
+        assert!(out.contains("Review only"), "{out}");
+        assert!(out.contains("- .875rem\n"), "{out}");
+        assert!(out.contains("+ 1rem\n"), "{out}");
+    }
+    let file = root.join("form.css");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+    let result = json(&duxit(root, &["check", "--fix", "--format", "json"]));
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "input { font-size: .875rem; padding: 0.5rem; }\n"
+    );
+    let problems = result["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 1, "{result}");
+    let p = &problems[0];
+    assert_eq!(p["rule"], "duxit/min-input-font-size");
+    assert!(p.get("fix").is_none());
+    assert_eq!(p["path"], "form.css");
+    assert_eq!(
+        (p["line"].as_u64(), p["endLine"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(p["column"], 20);
+    assert_eq!(p["endColumn"], 27);
+    assert_eq!(
+        p["suggestion"],
+        serde_json::json!({"original":".875rem","replacement":"1rem"})
+    );
+    write(
+        root,
+        "form.css",
+        "input { font-size: 1rem; padding: 0.5rem; }\n",
+    );
+    assert_eq!(
+        json(&duxit(root, &["check", "--format", "json"]))["problems"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
+fn patch_rules_keep_plugin_text_out_of_automatic_fixes() {
+    let rule = r#"---
+id: project/review
+severity: warning
+fix: patch
+---
+Review the label.
+
+```check
+js: check
+```
+
+```js rule
+function check(file, report) {
+  const i = file.source.indexOf("old");
+  if (i >= 0) report({start: i, end: i + 3}, "Check label", "new\n\x1b[31m");
+}
+```
+
+```fail
+<p>old</p>
+```
+
+```pass
+<p>new</p>
+```
+"#;
+    let original = "<p>😀 old</p>\r\n";
+    let dir = pack_project(
+        &[("a.html", original), (".duxit/rules/review.md", rule)],
+        "{}",
+    );
+    let result = json(&duxit(dir.path(), &["check", "--fix", "--format", "json"]));
+    let p = &result["problems"][0];
+    assert_eq!(p["column"], 6);
+    assert_eq!(p["suggestion"]["original"], "old");
+    assert_eq!(p["suggestion"]["replacement"], "new\n\x1b[31m");
+    assert!(p.get("fix").is_none());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.html")).unwrap(),
+        original
+    );
+    let text = stdout(&duxit(dir.path(), &["check", "--format", "text"]));
+    assert!(text.contains(r"+ new\n\u{1b}[31m"), "{text}");
+}
+
+#[test]
+fn custom_root_keeps_input_warning_without_a_rem_preview() {
+    for (path, src) in [
+        (
+            "form.css",
+            "html { font-size: 62.5%; } input { font-size: 14px; }",
+        ),
+        (
+            "form.scss",
+            "input { font-size: 14px; } :root { font-size: 10px; }",
+        ),
+        (
+            "form.vue",
+            "<style>html { font-size: 62.5%; }</style><style>input { font-size: 14px; }</style>",
+        ),
+    ] {
+        let dir = pack_project(&[(path, src)], r#"{"plugins":["@duxit/standard-rules"]}"#);
+        let result = json(&duxit(dir.path(), &["check", "--format", "json"]));
+        let p = &result["problems"][0];
+        assert_eq!(p["rule"], "duxit/min-input-font-size", "{result}");
+        assert!(p.get("suggestion").is_none(), "{result}");
+        assert!(p["message"].as_str().unwrap().contains("computed size"));
+    }
+}

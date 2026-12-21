@@ -64,7 +64,18 @@ function check(file, report) {
 count them (`file.source.slice(el.start, el.end)` is the element), also for inline templates,
 so a report points into the `.ts` file. `report(node, message, fix)` takes anything with
 whole-number `start` and `end`. With no `message`, the rule's `message:` is used. `fix` is the
-replacement text; it is applied by `--fix` only when the rule has `fix: safe`. The function
+replacement text. With `fix: safe`, `--fix` can apply it. With `fix: patch`,
+Duxit previews the change for review. Omitting `fix` from the front matter
+discards the replacement.
+
+In `check --format json`, a review-only problem has a `suggestion` object
+with `original` and `replacement` strings. It has no `fix` field. Both strings
+refer to the problem’s project-relative `path` and range from `line`, `column`
+to `endLine`, `endColumn` (exclusive). Positions start at one and columns
+count Unicode scalar values. Check that the source still matches `original`
+before using the suggestion.
+
+The function
 must be synchronous: an `async` function is an error.
 
 A rule that throws, reports outside the file or runs longer than 1 s per file gives one

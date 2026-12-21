@@ -173,6 +173,12 @@ impl<'a> Terminal<'a> {
                 }
             }
         }
+        if let Some(suggestion) = &p.suggestion {
+            let [before, after] = suggestion.preview();
+            writeln!(out, "        {}", self.paint("1;36", "Review only")).unwrap();
+            writeln!(out, "        {}", self.paint("31", &before)).unwrap();
+            writeln!(out, "        {}", self.paint("32", &after)).unwrap();
+        }
     }
 
     pub fn report(&self, o: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -> String {

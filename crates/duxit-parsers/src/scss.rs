@@ -42,6 +42,8 @@ pub struct Stylesheet {
     pub nested_light_dark: Vec<Span>,
     /// Font-size values declared on native form field selectors.
     pub field_font_sizes: Vec<Span>,
+    /// A root font-size declaration makes a 16px rem unsafe to assume.
+    pub sets_root_font_size: bool,
     /// Style rules whose selector has `:hover`.
     pub hover_rules: Vec<HoverRule>,
     /// `transition*` and `animation*` declarations.
@@ -374,6 +376,12 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 let in_query = n
                     .ancestors()
                     .any(|a| format!("{:?}", a.kind()).contains("QUERY"));
+                if !in_query
+                    && text.eq_ignore_ascii_case("font-size")
+                    && n.parent().is_some_and(|d| root_font_size(&d))
+                {
+                    out.sets_root_font_size = true;
+                }
                 if text.eq_ignore_ascii_case("font-size")
                     && !in_query
                     && let Some(block) = declaration_block(&n)
