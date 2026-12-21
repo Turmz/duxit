@@ -64,11 +64,15 @@ release still runs, with the repository secret and no approval step.
    Before publishing `@duxit/cli`, the job downloads each exact version with a fresh npm
    cache and checks that it contains a nonempty `duxit` or `duxit.exe`. This prevents
    early `npx` installs from caching a launcher without its platform package.
-   If a download or check fails, the job retries every 10 seconds for up to 12 attempts
-   per package. If npm requires separate approvals, approve the binaries first. If a
+   If a download or check fails, the job waits 10, 20 and 30 seconds, then retries
+   once a minute for up to ten minutes of waiting per package. If npm requires separate approvals, approve the binaries first. If a
    binary still fails verification, the job stops before submitting the launcher.
-4. A version that is already on npm is skipped, so a failed release can run again ("Re-run
-   failed jobs").
+4. If npm reports `ETARGET` after publication, check the exact package version
+   with e.g. `npm view @duxit/cli-darwin-arm64@0.4.0 version --prefer-online`.
+   Once available, open the original Actions run and choose **Re-run jobs →
+   Re-run failed jobs**. Keep the existing tag. The job skips versions already
+   on npm and verifies all six downloads again before publishing the launcher.
+   A retry runs the workflow from the original tag, including its retry limits.
 
 Check: `npm view @duxit/cli version` shows the new version, and `npm i -D @duxit/cli` works in a
 project.
