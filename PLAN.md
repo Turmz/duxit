@@ -293,8 +293,9 @@ payloads before implementing each adapter.
    Verify denied actions and user-visible advice in a live desktop session.
 7. **Cline** (implemented, see [setup and limits](docs/cline.md)) — `duxit init --agent cline`.
    Verify pre-tool cancellation and post-edit context in a live workspace.
-8. **OpenCode** — assess native hooks and the plugin API. Offer MCP and
-   project instructions where hooks are unavailable.
+8. **OpenCode** (implemented, see [setup and limits](docs/opencode.md)) — `duxit init --agent opencode`.
+   Verified edit advice and protected writes with OpenCode 1.19.6 and a local mock model.
+   Check the idle warning separately in a live TUI.
 
 For each client, preserve existing project settings on repeated setup, leave
 global configuration and trust decisions to the user, and keep checks local.
