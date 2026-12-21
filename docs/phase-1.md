@@ -103,7 +103,9 @@ template.element: input[type=checkbox], input[type=radio]
 
 ### Pattern syntax v1: `template.element`
 
-A comma list of selectors, a small subset of CSS:
+For classes, IDs, attribute operators, combinators and pseudo-classes,
+see the [current selector reference](patterns.md#template-elements).
+These basic selectors can be combined in a comma list.
 
 | Selector | Matches |
 |---|---|

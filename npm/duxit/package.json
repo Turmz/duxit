@@ -1,6 +1,6 @@
 {
   "name": "@duxit/cli",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Fast checks for JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS.",
   "license": "MIT",
   "repository": {
@@ -18,11 +18,11 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@duxit/cli-linux-x64": "0.4.0",
-    "@duxit/cli-linux-arm64": "0.4.0",
-    "@duxit/cli-darwin-x64": "0.4.0",
-    "@duxit/cli-darwin-arm64": "0.4.0",
-    "@duxit/cli-win32-x64": "0.4.0",
-    "@duxit/cli-win32-arm64": "0.4.0"
+    "@duxit/cli-linux-x64": "0.4.1",
+    "@duxit/cli-linux-arm64": "0.4.1",
+    "@duxit/cli-darwin-x64": "0.4.1",
+    "@duxit/cli-darwin-arm64": "0.4.1",
+    "@duxit/cli-win32-x64": "0.4.1",
+    "@duxit/cli-win32-arm64": "0.4.1"
   }
 }

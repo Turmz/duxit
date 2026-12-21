@@ -43,6 +43,11 @@ pub fn run(code: &str, name: &str, input: &str, options: &str) -> Result<Vec<Rep
         "(function(__input, __options){{\n{code}\n;return (function(fn){{\
          const hits = [];\
          const file = JSON.parse(__input); file.options = JSON.parse(__options);\
+         for (const el of file.elements || []) {{\
+           const parent = el.parent == null ? null : file.elements[el.parent];\
+           Object.defineProperties(el, {{parent: {{value: parent, enumerable: false}}, children: {{value: []}}}});\
+           if (parent) parent.children.push(el);\
+         }}\
          const ok = (n) => Number.isInteger(n) && n >= 0;\
          const out = fn(file, function(node, message, fix) {{\
            if (node == null || !ok(node.start) || !ok(node.end))\
