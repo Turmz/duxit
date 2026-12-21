@@ -2127,10 +2127,31 @@ fn push_preserves_non_utf8_git_paths() {
     let dir = demo();
     let root = dir.path();
     git(root, &["checkout", "-qb", "feature"]);
-    let raw = |bytes: &[u8]| root.join(std::ffi::OsStr::from_bytes(bytes));
-    std::fs::write(raw(b"unrelated-\xff.txt"), "other").unwrap();
-    std::fs::write(raw(b"page-\xfe.html"), "<input type=\"checkbox\">").unwrap();
-    git(root, &["add", "-A"]);
+    // APFS rejects invalid UTF-8 filenames. Stage the existing bad HTML blob
+    // under raw Git names without creating those files on the host filesystem.
+    let oid = Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "HEAD:old.html"])
+        .output()
+        .unwrap();
+    assert!(oid.status.success());
+    for name in [b"unrelated-\xff.txt".as_slice(), b"page-\xfe.html"] {
+        let status = Command::new("git")
+            .current_dir(root)
+            .args([
+                "-c",
+                "core.precomposeUnicode=false",
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "100644",
+                text(&oid.stdout).trim(),
+            ])
+            .arg(std::ffi::OsStr::from_bytes(name))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
     git(root, &["commit", "-qm", "native names"]);
     let (_, reply) = hook(root, bash("git push"));
     assert_eq!(
