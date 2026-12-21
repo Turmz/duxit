@@ -1,6 +1,6 @@
 # Cursor project hooks
 
-Use a Duxit build that includes Cursor support and a Cursor version with
+Duxit uses Cursor’s
 [project hooks](https://cursor.com/docs/agent/hooks) including `preToolUse`
 and `postToolUse`. These instructions cover Ubuntu and macOS.
 

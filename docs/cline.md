@@ -1,7 +1,6 @@
 # Cline workspace hooks
 
-Use a Duxit build with Cline support. On Ubuntu and macOS, run setup
-yourself at the root of the workspace you open in Cline.
+On Ubuntu and macOS, run setup yourself at the root of the workspace you open in Cline.
 
 - With a local npm installation, run `npx --offline --no-install duxit init --agent cline`.
 - With the standalone binary on PATH, run `duxit init --agent cline`.
