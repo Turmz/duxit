@@ -21,7 +21,8 @@ response from overwriting the latest selection.
 - Duxit reads Markdown files directly inside the folder in filename order.
   Post-edit hooks show each matching checklist once per project per edit,
   even on a clean file. MCP's `rules_for_file` also works for planned files.
-  Both respect `ignore` in `duxit.json`.
+  Both respect `ignore` in `duxit.json`. If a checklist cannot load,
+  Duxit names the file alongside valid questions and rule summaries.
 - The Markdown body goes to the agent. No severity, check or fixture is
   required. Questions produce no findings, baseline entries or exit status.
   Duxit cannot verify that the agent answered them.
@@ -30,9 +31,10 @@ response from overwriting the latest selection.
 
 ## Share questions in a plugin
 
-An enabled npm plugin can ship `.duxit/review/*.md` or `review/*.md`.
-Duxit prefers the former when both exist. To select a different folder
-inside the package, set `"duxit": {"review": "questions"}` in `package.json`.
+An enabled npm plugin can ship `.duxit/review/*.md` by default.
+To use a different folder inside the package, name it explicitly in
+`package.json`. For example, `"duxit": {"review": "review"}` enables
+`review/*.md`. Otherwise Duxit leaves that folder alone.
 Include the folder in the published package. A review-only plugin can
 omit `rules`. Project questions appear first, followed by enabled plugins.
 [Unslop](unslop-review.md) uses this format for its visual review.
@@ -55,6 +57,8 @@ The wildcard after `packages/` accepts **any** package. If packages reuse
 names, scope both `files` and `options.pattern` to one package per rule,
 for example `packages/shop/src/**/*.ts` and `packages/shop/test/**/{name}Test.ts`.
 
+Local checks include tracked tests even when a later `.gitignore` pattern
+matches them. A deleted test no longer counts locally.
 Push checks search the outgoing commit. A local uncommitted test can satisfy
 a local check only. Duxit checks existence for each source in scope. Run a
 full check to catch deleted tests whose source did not change. Keep the

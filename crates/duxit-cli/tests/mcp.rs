@@ -154,11 +154,20 @@ fn agents_ask_for_rules_explanations_and_checks() {
     write(
         root,
         ".duxit/review/bad.md",
-        "---\nid: team/bad\nfiles: ['[']\n---\nBad glob",
+        "---\nid: team/general\nfiles: ['[']\n---\nBad glob",
     );
-    let error = call("tools/call", ask("apps/shop/cart.vue"));
-    assert_eq!(error["isError"], true);
-    assert!(text(&error).contains("bad.md"));
+    write(root, ".duxit/review/z.md", "No header");
+    let reply = call("tools/call", ask("apps/shop/cart.vue"));
+    assert_ne!(reply["isError"], true);
+    for expected in [
+        "bad.md",
+        "z.md",
+        "What did you verify?",
+        "unslop/no-heavy-type",
+        "Unslop visual review",
+    ] {
+        assert!(text(&reply).contains(expected), "{}", text(&reply));
+    }
     drop(call);
     drop(stdin);
     assert!(child.wait().unwrap().success());

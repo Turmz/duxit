@@ -203,8 +203,17 @@ fn folder(pkg: &Path, json: &serde_json::Value, key: &str) -> Result<PathBuf> {
 }
 
 pub(crate) fn review_folder(pkg: &Path, json: &serde_json::Value) -> Result<PathBuf> {
-    if json["duxit"]["review"].is_null() && pkg.join(".duxit/review").is_dir() {
+    if json["duxit"]["review"].is_null() {
         return Ok(pkg.join(".duxit/review"));
+    }
+    if json["duxit"]["review"]
+        .as_str()
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(Error::new(format!(
+            "{}: `duxit.review` must name a folder",
+            pkg.join("package.json").display()
+        )));
     }
     folder(pkg, json, "review")
 }

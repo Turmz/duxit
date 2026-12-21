@@ -37,14 +37,14 @@ impl Reviews {
         {
             return Err(error("expected a review id like team/view-model"));
         }
-        if !self.ids.insert(id.clone()) {
-            return Err(error(&format!("duplicate review id `{id}`")));
-        }
         let files = files.into_vec();
         if files.is_empty() || files.iter().any(|g| g.trim().is_empty()) || body.trim().is_empty() {
             return Err(error("a review needs files globs and a Markdown body"));
         }
         let matcher = globs(&files, source)?;
+        if !self.ids.insert(id.clone()) {
+            return Err(error(&format!("duplicate review id `{id}`")));
+        }
         if paths.iter().any(|path| matcher.is_match(path)) {
             self.text
                 .push_str(&format!("\nReview questions ({id})\n{}\n", body.trim()));
@@ -52,36 +52,37 @@ impl Reviews {
         Ok(())
     }
 
+    fn file(&mut self, root: &Path, path: &Path, paths: &[&str]) -> Result<()> {
+        let error = |e: std::io::Error| Error::new(format!("{}: {e}", path.display()));
+        let file = path.canonicalize().map_err(error)?;
+        if !file.starts_with(root.canonicalize().map_err(error)?) {
+            return Err(Error::new(format!(
+                "{}: review outside project or plugin",
+                path.display()
+            )));
+        }
+        self.add(
+            &path.display().to_string(),
+            &std::fs::read_to_string(file).map_err(error)?,
+            paths,
+        )
+    }
+
+    fn warn(&mut self, error: Error) {
+        self.text
+            .push_str(&format!("\nCould not load review questions: {error}\n"));
+    }
+
     fn folder(&mut self, root: &Path, dir: &Path, paths: &[&str]) -> Result<()> {
         for path in rule::markdown_paths(dir)? {
-            let error = |e: std::io::Error| Error::new(format!("{}: {e}", path.display()));
-            let file = path.canonicalize().map_err(error)?;
-            if !file.starts_with(root.canonicalize().map_err(error)?) {
-                return Err(Error::new(format!(
-                    "{}: review outside project or plugin",
-                    path.display()
-                )));
+            if let Err(error) = self.file(root, &path, paths) {
+                self.warn(error);
             }
-            self.add(
-                &path.display().to_string(),
-                &std::fs::read_to_string(file).map_err(error)?,
-                paths,
-            )?;
         }
         Ok(())
     }
-}
 
-/// Return each matching checklist once, even for a multi-file edit.
-pub fn guidance(project: &Project, rels: &[String]) -> Result<String> {
-    let paths: Vec<_> = rels
-        .iter()
-        .map(String::as_str)
-        .filter(|p| !project.ignore.is_match(p))
-        .collect();
-    let mut reviews = Reviews::default();
-    reviews.folder(&project.root, &project.root.join(".duxit/review"), &paths)?;
-    for name in &project.config.plugins {
+    fn plugin(&mut self, project: &Project, name: &str, paths: &[&str]) -> Result<()> {
         if name == "@duxit/unslop" {
             let active: Vec<_> = paths
                 .iter()
@@ -93,15 +94,35 @@ pub fn guidance(project: &Project, rels: &[String]) -> Result<String> {
                         .any(|r| r.rule.id.starts_with("unslop/") && r.applies_to(p))
                 })
                 .collect();
-            reviews.add(
+            self.add(
                 "unslop-review.md",
                 include_str!("../../../docs/unslop-review.md"),
                 &active,
             )?;
-        } else if !plugins::NAMES.contains(&name.as_str()) {
+        } else if !plugins::NAMES.contains(&name) {
             let (pkg, json) = plugins::package(&project.root, name)?;
-            reviews.folder(&pkg, &plugins::review_folder(&pkg, &json)?, &paths)?;
+            self.folder(&pkg, &plugins::review_folder(&pkg, &json)?, paths)?;
+        }
+        Ok(())
+    }
+}
+
+/// Return each matching checklist once, even for a multi-file edit.
+/// A broken checklist adds a warning without suppressing other guidance.
+pub fn guidance(project: &Project, rels: &[String]) -> String {
+    let paths: Vec<_> = rels
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !project.ignore.is_match(p))
+        .collect();
+    let mut reviews = Reviews::default();
+    if let Err(error) = reviews.folder(&project.root, &project.root.join(".duxit/review"), &paths) {
+        reviews.warn(error);
+    }
+    for name in &project.config.plugins {
+        if let Err(error) = reviews.plugin(project, name, &paths) {
+            reviews.warn(error);
         }
     }
-    Ok(reviews.text)
+    reviews.text
 }

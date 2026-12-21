@@ -2345,6 +2345,11 @@ fn review_only_plugin_and_project_questions_reach_clean_edits() {
         .as_str()
         .unwrap();
     assert!(text.contains("What can race?") && text.contains("finish out of order"));
+    write(root, ".duxit/review/broken.md", "Missing header");
+    let msg = edit("apps/shop/CartViewModel.ts").to_string();
+    for expected in ["broken.md", "What can race?", "finish out of order"] {
+        assert!(msg.contains(expected), "{msg}");
+    }
     assert!(!edit("other.ts").to_string().contains("finish out of order"));
     assert_eq!(edit("apps/generated/CartViewModel.ts"), Value::Null);
     assert!(duxit(root, &["check"]).status.success());
@@ -2384,4 +2389,61 @@ fn test_file_check_uses_the_outgoing_tree() {
     git(root, &["add", "-A"]);
     git(root, &["commit", "-qm", "test model"]);
     assert!(!push().to_string().contains("team/view-model-test"));
+}
+
+#[test]
+fn generic_plugin_review_directory_requires_opt_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "duxit.json", r#"{"plugins":["team"]}"#);
+    write(root, "node_modules/team/rules/checkbox.md", RULE);
+    write(root, "node_modules/team/package.json", "{}");
+    write(
+        root,
+        "node_modules/team/review/README.md",
+        "Unrelated documentation",
+    );
+    write(root, "page.html", "<p>Ready</p>");
+    let edit = || hook(root, edit_event("PostToolUse", root, "page.html")).1;
+    assert_eq!(edit(), Value::Null);
+    write(
+        root,
+        "node_modules/team/.duxit/review/page.md",
+        "---\nid: team/page\nfiles: '**/*.html'\n---\nCheck the page",
+    );
+    assert!(edit().to_string().contains("Check the page"));
+    write(
+        root,
+        "node_modules/team/package.json",
+        r#"{"duxit":{"review":"review"}}"#,
+    );
+    assert!(edit().to_string().contains("README.md"));
+}
+
+#[test]
+fn tracked_tests_survive_later_ignore_rules() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    write(
+        root,
+        ".duxit/rules/tests.md",
+        &include_str!("../../../docs/examples/test-file-exists.md")
+            .replace("packages/*/test/**/{name}Test.ts", "**/{name}.test.ts"),
+    );
+    let source = "apps/CartViewModel.ts";
+    let test = "tests/CartViewModel.test.ts";
+    write(root, source, "export class CartViewModel {}");
+    write(root, test, "// tracked");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "add source and test"]);
+    write(root, ".gitignore", "*.test.ts\n");
+    git(root, &["add", ".gitignore"]);
+    git(root, &["commit", "-qm", "ignore new tests"]);
+    let local = || duxit(root, &["check", source]).status.code();
+    assert_eq!(hook(root, bash("git push")).1, Value::Null);
+    assert_eq!(local(), Some(0));
+    std::fs::remove_file(root.join(test)).unwrap();
+    write(root, "other/CartViewModel.test.ts", "// ignored, untracked");
+    assert_eq!(local(), Some(1));
 }

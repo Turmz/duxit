@@ -216,7 +216,7 @@ fn rules_for_file(cwd: &Path, path: Result<&str, Error>) -> Result<String, Error
     out.push_str(&duxit_core::review::guidance(
         &project,
         std::slice::from_ref(&rel),
-    )?);
+    ));
     Ok(match out.is_empty() {
         true => format!("No duxit rules apply to {rel}."),
         false => format!("duxit rules for {rel} (explain_rule gives the full text):\n{out}"),

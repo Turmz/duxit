@@ -271,10 +271,7 @@ fn edit_message(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<String>, Error
         }
 
         let rels: Vec<_> = files.iter().map(|file| project.rel(file)).collect();
-        match duxit_core::review::guidance(&project, &rels) {
-            Ok(guidance) => review.push_str(&guidance),
-            Err(e) => review.push_str(&format!("Could not load review questions: {e}\n")),
-        }
+        review.push_str(&duxit_core::review::guidance(&project, &rels));
         let files: Vec<_> = files
             .into_iter()
             .filter(|file| {

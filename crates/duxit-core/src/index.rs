@@ -9,7 +9,7 @@
 
 use duxit_parsers::{scss, typescript};
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
@@ -84,6 +84,7 @@ pub struct Index {
     cache: RefCell<Cache>,
     dirty: RefCell<bool>,
     globbed: RefCell<HashMap<Vec<String>, Vec<PathBuf>>>,
+    tracked: OnceCell<BTreeSet<PathBuf>>,
     test_files: RefCell<HashMap<String, BTreeMap<String, Vec<String>>>>,
 }
 
@@ -184,6 +185,7 @@ impl Index {
             ts_paths: ts_paths(root, |p| std::fs::read_to_string(p).ok()),
             cache: RefCell::new(cache),
             dirty: RefCell::new(false),
+            tracked: OnceCell::new(),
             test_files: RefCell::default(),
             globbed: RefCell::new(HashMap::new()),
         }
@@ -200,6 +202,7 @@ impl Index {
             ts_paths: Vec::new(),
             cache: RefCell::default(),
             dirty: RefCell::default(),
+            tracked: OnceCell::new(),
             test_files: RefCell::default(),
             globbed: RefCell::default(),
         };
@@ -309,13 +312,38 @@ impl Index {
         Some(facts)
     }
 
+    /// A later ignore rule does not untrack an existing test. Supplement the
+    /// disk walk from Git's index once per project, without reading file bodies.
+    /// Outside a Git worktree the disk walk alone determines eligibility.
+    fn tracked_paths(&self) -> &BTreeSet<PathBuf> {
+        self.tracked.get_or_init(|| {
+            let Ok(output) = std::process::Command::new("git")
+                .current_dir(&self.root)
+                .args(["ls-files", "--cached", "-z", "--", "."])
+                .output()
+            else {
+                return BTreeSet::new();
+            };
+            if !output.status.success() {
+                return BTreeSet::new();
+            }
+            output
+                .stdout
+                .split(|b| *b == 0)
+                .filter(|p| !p.is_empty())
+                .filter_map(|p| std::str::from_utf8(p).ok())
+                .map(|rel| self.root.join(rel))
+                .collect()
+        })
+    }
+
     /// Walk once per test pattern. Compare stems literally so characters
     /// like brackets in a source name cannot change the glob.
     pub(crate) fn has_test(&self, pattern: &str, rel: &str) -> bool {
         let mut cache = self.test_files.borrow_mut();
         let by_name = cache.entry(pattern.to_owned()).or_insert_with(|| {
             let mut names = BTreeMap::<String, Vec<String>>::new();
-            for path in self.files(&[pattern.replace("{name}", "*")]) {
+            for path in self.collect_files(&[pattern.replace("{name}", "*")], true) {
                 if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                     names
                         .entry(name.to_owned())
@@ -342,6 +370,14 @@ impl Index {
         if let Some(found) = self.globbed.borrow().get(globs) {
             return found.clone();
         }
+        let found: Vec<PathBuf> = self.collect_files(globs, false).into_iter().collect();
+        self.globbed
+            .borrow_mut()
+            .insert(globs.to_vec(), found.clone());
+        found
+    }
+
+    fn collect_files(&self, globs: &[String], include_tracked: bool) -> BTreeSet<PathBuf> {
         let mut out = BTreeSet::new();
         for g in globs {
             let Ok(glob) = globset::GlobBuilder::new(g).literal_separator(true).build() else {
@@ -357,9 +393,13 @@ impl Index {
                 out.insert(start);
                 continue;
             }
-            if let Some(tree) = &self.snapshot {
-                for path in tree
-                    .paths()
+            let candidates = match &self.snapshot {
+                Some(tree) => Some(tree.paths()),
+                None if include_tracked => Some(self.tracked_paths()),
+                None => None,
+            };
+            if let Some(paths) = candidates {
+                for path in paths
                     .range(start.clone()..)
                     .take_while(|p| p.starts_with(&start))
                 {
@@ -368,11 +408,15 @@ impl Index {
                         .components()
                         .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
                         && matcher.is_match(self.rel(path))
+                        && (self.snapshot.is_some()
+                            || path.symlink_metadata().is_ok_and(|m| m.is_file()))
                     {
                         out.insert(path.clone());
                     }
                 }
-                continue;
+                if self.snapshot.is_some() {
+                    continue;
+                }
             }
             for entry in ignore::WalkBuilder::new(&start)
                 .require_git(false)
@@ -387,11 +431,7 @@ impl Index {
                 }
             }
         }
-        let found: Vec<PathBuf> = out.into_iter().collect();
-        self.globbed
-            .borrow_mut()
-            .insert(globs.to_vec(), found.clone());
-        found
+        out
     }
 
     /// Resolve a Sass URL imported from `from` (a file) the way Sass does:
