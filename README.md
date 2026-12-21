@@ -202,17 +202,20 @@ For 36 opt-in design checks and a visual review checklist for agents, add
 
 ## Where it runs
 
+Cursor, GitHub Copilot, Antigravity CLI, Windsurf Cascade, Cline and OpenCode
+require Duxit 0.4.0 or later. Run `npx duxit --version` to check a local installation.
+
 | Where | How | Docs |
 |---|---|---|
 | Terminal and CI | `duxit check`, `--changed`, `--format json` | `duxit --help` |
 | Existing code | `duxit baseline`: old problems stay warnings, new ones block | [phase 2](docs/phase-2.md) |
 | Codex | `duxit init --agent codex` adds project hooks for patches, completion and pushes. Review them in `/hooks`. | [Codex setup](docs/codex.md) |
-| OpenCode | `duxit init --agent opencode` installs a local plugin for edits, shell checks and idle warnings (unreleased). | [OpenCode setup](docs/opencode.md) |
-| Cline | `duxit init --agent cline` adds workspace scripts for edits, shell commands and completion tools (unreleased). | [Cline setup](docs/cline.md) |
-| Windsurf Cascade | `duxit init --agent windsurf` adds write and shell checks with post-edit reports (unreleased). | [Windsurf setup](docs/windsurf.md) |
-| Antigravity CLI | `duxit init --agent antigravity` adds experimental project hooks for agy (unreleased). | [Antigravity setup](docs/antigravity.md) |
-| GitHub Copilot | `duxit init --agent copilot` adds CLI, VS Code and cloud agent hooks (unreleased). | [Copilot setup](docs/copilot.md) |
-| Cursor | `duxit init --agent cursor` adds project hooks for agent edits, shell commands and completion (unreleased). | [Cursor setup](docs/cursor.md) |
+| OpenCode | `duxit init --agent opencode` installs a local plugin for edits, shell checks and idle warnings. | [OpenCode setup](docs/opencode.md) |
+| Cline | `duxit init --agent cline` adds workspace scripts for edits, shell commands and completion tools. | [Cline setup](docs/cline.md) |
+| Windsurf Cascade | `duxit init --agent windsurf` adds write and shell checks with post-edit reports. | [Windsurf setup](docs/windsurf.md) |
+| Antigravity CLI | `duxit init --agent antigravity` adds experimental project hooks for agy. | [Antigravity setup](docs/antigravity.md) |
+| GitHub Copilot | `duxit init --agent copilot` adds CLI, VS Code and cloud agent hooks. | [Copilot setup](docs/copilot.md) |
+| Cursor | `duxit init --agent cursor` adds project hooks for agent edits, shell commands and completion. | [Cursor setup](docs/cursor.md) |
 | Gemini CLI | `duxit init --agent gemini` adds project hooks for edits, completion and pushes. Review them in `/hooks`. | [Gemini CLI setup](docs/gemini.md) |
 | Claude Code | `duxit init --agent claude` installs hooks. Add `--mcp` to register the read-only server too. | [phase 4](docs/phase-4.md) |
 | Editors | `duxit lsp` and a VS Code extension: problems as you type, quick fixes and fix all | [docs/lsp.md](docs/lsp.md) |
@@ -221,7 +224,7 @@ For 36 opt-in design checks and a visual review checklist for agents, add
 
 ## Status
 
-Version 0.3.0. See the [release notes](CHANGELOG.md) and [PLAN.md](PLAN.md). Windows notes:
+Source version 0.4.0. Check the [published npm version](https://www.npmjs.com/package/@duxit/cli). See the [release notes](CHANGELOG.md) and [PLAN.md](PLAN.md). Windows notes:
 [docs/windows.md](docs/windows.md).
 
 ## Support
