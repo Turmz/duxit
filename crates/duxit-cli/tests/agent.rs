@@ -2046,6 +2046,7 @@ builtin: custom-property-defined
     let config = r#"{"compilerOptions":{"paths":{"theme/*":["styles/*"]}}}"#;
     write(&app, "tsconfig.json", config);
     let tokens = "styles/_tokens.scss";
+    write(root, "shared/_base.scss", ":root { --app-base: blue; }\n");
     let definition = ":root { --app-color: red; }\n";
     write(&app, tokens, definition);
     git(root, &["add", "-A"]);
@@ -2054,12 +2055,15 @@ builtin: custom-property-defined
     write(
         &app,
         "app.scss",
-        "@use 'theme/tokens';\n.a { color: var(--app-color); }\n",
+        "@use 'theme/tokens';\n@use '../shared/base';\n.a { color: var(--app-color); background: var(--app-base); }\n",
     );
     git(root, &["add", "-A"]);
     git(root, &["commit", "-qm", "use token"]);
     let push = || hook(&app, bash("git push")).1;
     assert_eq!(push(), Value::Null);
+    write(root, "shared/_base.scss", "");
+    assert_eq!(push(), Value::Null);
+    write(root, "shared/_base.scss", ":root { --app-base: blue; }\n");
     write(&app, "tsconfig.json", "{}");
     std::fs::remove_file(app.join(tokens)).unwrap();
     assert_eq!(duxit(&app, &["check", "app.scss"]).status.code(), Some(1));
@@ -2114,4 +2118,24 @@ fn push_checks_sibling_components_from_the_same_commit() {
     git(root, &["commit", "-qm", "handle keyboard"]);
     std::fs::remove_file(root.join(component)).unwrap();
     assert_eq!(push(), Value::Null);
+}
+
+#[test]
+#[cfg(unix)]
+fn push_preserves_non_utf8_git_paths() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    let raw = |bytes: &[u8]| root.join(std::ffi::OsStr::from_bytes(bytes));
+    std::fs::write(raw(b"unrelated-\xff.txt"), "other").unwrap();
+    std::fs::write(raw(b"page-\xfe.html"), "<input type=\"checkbox\">").unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "native names"]);
+    let (_, reply) = hook(root, bash("git push"));
+    assert_eq!(
+        reply["hookSpecificOutput"]["permissionDecision"], "deny",
+        "{reply}"
+    );
+    assert!(reply.to_string().contains("no-native-checkbox"));
 }

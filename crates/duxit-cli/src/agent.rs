@@ -415,7 +415,7 @@ fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
     if paths.is_empty() {
         return Ok(None);
     }
-    let tree = Commit::new(&root, top, head)?;
+    let tree = Commit::new(top, head)?;
     let mut files = Vec::new();
     for path in paths {
         if tree.paths.contains(&path) {
@@ -619,12 +619,23 @@ fn top_and_base(root: &Path, head: &str) -> Result<(PathBuf, String), Error> {
     Ok((top, base))
 }
 
+// Git's -z output contains native filename bytes, including tabs and newlines.
+fn git_path(name: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(name))
+    }
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(name).as_ref())
+}
+
 /// `-z` names from git, as paths under `root`.
 fn under(top: &Path, root: &Path, names: &[u8]) -> Vec<PathBuf> {
-    String::from_utf8_lossy(names)
-        .split('\0')
+    names
+        .split(|b| *b == 0)
         .filter(|n| !n.is_empty())
-        .map(|n| top.join(n))
+        .map(|n| top.join(git_path(n)))
         .filter(|p| p.starts_with(root))
         .collect()
 }
@@ -656,7 +667,7 @@ fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(out)
 }
 
-/// List the committed project once. Read only the blobs needed by outgoing
+/// List the whole repository so imports can reach sibling packages. Read only the blobs needed by outgoing
 /// files and their checks. Never follow a symlink into the working tree.
 #[derive(Debug)]
 struct Commit {
@@ -666,16 +677,16 @@ struct Commit {
 }
 
 impl Commit {
-    fn new(root: &Path, top: PathBuf, head: String) -> Result<Self, Error> {
-        let listing = git(root, &["ls-tree", "-rz", "--full-name", &head, "--", "."])
+    fn new(top: PathBuf, head: String) -> Result<Self, Error> {
+        let listing = git(&top, &["ls-tree", "-rz", &head])
             .ok_or_else(|| Error::new("cannot list files in the outgoing commit"))?;
         let mut paths = BTreeSet::new();
         for entry in listing.split(|b| *b == 0).filter(|e| e.starts_with(b"100")) {
-            let (_, name) = std::str::from_utf8(entry)
-                .ok()
-                .and_then(|s| s.split_once('\t'))
+            let name = entry
+                .splitn(2, |b| *b == b'\t')
+                .nth(1)
                 .ok_or_else(|| Error::new("cannot read file name in the outgoing commit"))?;
-            paths.insert(top.join(name));
+            paths.insert(top.join(git_path(name)));
         }
         Ok(Self { top, head, paths })
     }
@@ -690,12 +701,20 @@ impl Snapshot for Commit {
         let name = path
             .strip_prefix(&self.top)
             .map_err(|_| Error::new("file outside repository"))?;
-        let name = name.to_string_lossy();
+        let mut object = std::ffi::OsString::from(format!("{}:", self.head));
         #[cfg(windows)]
-        let name = name.replace('\\', "/");
-        let object = format!("{}:{name}", self.head);
-        git(&self.top, &["cat-file", "blob", &object])
-            .ok_or_else(|| Error::new(format!("cannot read committed file {name}")))
+        object.push(name.to_string_lossy().replace('\\', "/"));
+        #[cfg(not(windows))]
+        object.push(name);
+        Command::new("git")
+            .current_dir(&self.top)
+            .args(["cat-file", "blob"])
+            .arg(object)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| o.stdout)
+            .ok_or_else(|| Error::new(format!("cannot read committed file {}", name.display())))
     }
 }
 
