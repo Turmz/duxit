@@ -1787,6 +1787,39 @@ fn cline_protects_edits_and_batches_and_returns_context() {
         )
     };
     assert_eq!(push()["cancel"], true);
+    assert_eq!(
+        pre(
+            "run_commands",
+            json!({"command":"git","args":r#"["push","origin","HEAD"]"#})
+        )["cancel"],
+        true
+    );
+    let other = tempfile::tempdir().unwrap();
+    let multi = |tool: &str, params: Value| {
+        call(json!({
+            "hookName":"PreToolUse","workspaceRoots":[root,other.path()],
+            "preToolUse":{"toolName":tool,"parameters":params}
+        }))
+    };
+    assert_eq!(multi("submit_and_exit", json!({})), allow);
+    assert_eq!(
+        multi(
+            "run_commands",
+            json!({"command":"git","args":r#"["push"]"#})
+        ),
+        allow
+    );
+    assert_eq!(
+        multi(
+            "run_commands",
+            json!({"command":"duxit","args":r#"["baseline"]"#})
+        )["cancel"],
+        true
+    );
+    assert_eq!(
+        multi("editor", json!({"path":"duxit.json"}))["cancel"],
+        true
+    );
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
     assert_eq!(push(), allow);
     assert_eq!(finish(), allow);
@@ -1808,4 +1841,25 @@ fn cline_rejects_symlinked_hook_directories_before_setup() {
     assert!(!root.join("duxit.json").exists());
     assert!(!root.join(".mcp.json").exists());
     assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn cline_reinstall_restores_executable_scripts() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let init = || duxit(root, &["init", "--agent", "cline"]);
+    assert!(init().status.success());
+    for name in ["PreToolUse", "PostToolUse"] {
+        let path = root.join(".clinerules/hooks").join(name);
+        let original = std::fs::read(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(init().status.success());
+        assert_ne!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o100,
+            0
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
 }

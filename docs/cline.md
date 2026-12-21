@@ -45,3 +45,15 @@ and supports `editor`, `apply_patch`, `run_commands`, `write_to_file`,
 `replace_in_file` and `execute_command`. Clients must pass the file path,
 patch or command parameters to the hook. Check that your client enables
 file hooks and honors cancellation before relying on them.
+
+## Multi-root workspaces
+
+VS Code runs each workspace hook in its own folder. Cline lists all open
+roots without identifying which one owns the command or task. When multiple
+roots are listed, Duxit skips Git-based push and completion checks to avoid
+cancelling work because of changes in another repository. Protected writes
+and human-only commands are still checked. Open one repository per window
+for strict Git checks, or run `duxit check --changed` from the target project.
+
+On Unix, rerun setup if a checkout or copy removed the executable bit from
+either generated script. Setup restores it for matching Duxit scripts.

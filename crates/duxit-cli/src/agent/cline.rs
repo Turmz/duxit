@@ -80,6 +80,18 @@ impl Setup {
         let mut changed = false;
         for (path, original) in &self.files {
             if original.as_deref() == Some(&format!("{}\n", self.script)) {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mode = std::fs::symlink_metadata(path)
+                        .map_err(|e| Error::new(format!("{}: {e}", path.display())))?
+                        .permissions()
+                        .mode();
+                    if mode & 0o100 != 0 {
+                        continue;
+                    }
+                }
+                #[cfg(not(unix))]
                 continue;
             }
             save_file(path, &self.script, original, "--agent cline", true)?;
@@ -110,7 +122,10 @@ fn commands(args: &Value) -> Vec<String> {
                 return Some(s.to_owned());
             }
             let mut cmd = item["command"].as_str()?.to_owned();
-            if let Some(argv) = item["args"].as_array() {
+            let decoded = item["args"]
+                .as_str()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok());
+            if let Some(argv) = decoded.as_ref().unwrap_or(&item["args"]).as_array() {
                 for arg in argv.iter().filter_map(Value::as_str) {
                     cmd.push(' ');
                     cmd.push_str(arg);
@@ -131,6 +146,11 @@ pub(super) fn hook(input: &Value) -> Result<Value, Error> {
         _ => return Ok(allow),
     };
     let cwd = std::env::current_dir().map_err(|e| Error::new(e.to_string()))?;
+    // VS Code runs each workspace hook in its own root. workspaceRoots
+    // lists every folder and does not identify which one owns the task.
+    let ambiguous = input["workspaceRoots"]
+        .as_array()
+        .is_some_and(|roots| roots.len() > 1);
     let args = &event["parameters"];
     let deny = |reason: String| json!({"cancel":true,"errorMessage":reason});
     let paths = match event["toolName"].as_str().unwrap_or_default() {
@@ -149,7 +169,12 @@ pub(super) fn hook(input: &Value) -> Result<Value, Error> {
         ),
         "run_commands" | "execute_command" if before => {
             for cmd in commands(args) {
-                if let Some(reason) = shell_denial(&cwd, &cmd)? {
+                let denial = if ambiguous {
+                    super::blocked_command(&cmd)
+                } else {
+                    shell_denial(&cwd, &cmd)?
+                };
+                if let Some(reason) = denial {
                     return Ok(deny(reason));
                 }
             }
@@ -157,8 +182,9 @@ pub(super) fn hook(input: &Value) -> Result<Value, Error> {
         }
         "submit_and_exit" | "attempt_completion" if before => {
             // Cancellation ends the run. Cline has no automatic stop retry.
-            if super::git_text(&cwd, &["rev-parse", "--is-inside-work-tree"]).as_deref()
-                == Some("true")
+            if !ambiguous
+                && super::git_text(&cwd, &["rev-parse", "--is-inside-work-tree"]).as_deref()
+                    == Some("true")
                 && let Some((report, blocking)) = check_changed(&cwd, Phase::Done)?
                 && blocking > 0
             {
