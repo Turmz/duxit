@@ -8,6 +8,9 @@
 
 - Publish the CLI’s config and rule schemas on duxit.dev so editors can
   validate a freshly generated `duxit.json` without manual setup.
+- Agent push checks read translations, SCSS imports, TypeScript path aliases
+  and sibling components from the same commit as the outgoing files. Local
+  edits to those dependencies can no longer hide or create a push error.
 
 ## 0.4.0
 

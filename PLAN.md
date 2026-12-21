@@ -4,8 +4,8 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — check the commit being pushed.** Start with a regression test
-where an unstaged translation makes a broken commit pass the push hook.
+**Next PR — check policy inputs on push.** Start with a strict project
+where an unstaged switch to advisory mode lets a broken commit through.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -39,12 +39,11 @@ agree or differ. Tackle each source of disagreement in a separate PR.
 - [x] **Confirm the first deployment.** The [Pages run](https://github.com/Turmz/duxit/actions/runs/50823877555)
   verified the live [config](https://duxit.dev/schema/v0.json) and
   [rule](https://duxit.dev/schema/rule.v0.json) schemas against the deployed commit.
-- [ ] **Check the commit being pushed.** The [push hook](crates/duxit-cli/src/agent.rs)
-  reads committed file contents, but the [engine](crates/duxit-core/src/engine.rs)
-  still reads cross-file facts from disk. Start with a failing test where an
-  uncommitted translation hides a missing ID in the commit. Cover the reverse
-  case, SCSS imports and deleted files. Compare results with a clean checkout
-  of the same commit, including warmed caches. Leave the working tree intact.
+- [x] **Check the commit being pushed.** The [push hook](crates/duxit-cli/src/agent.rs)
+  pins outgoing files and their cross-file facts to the same commit.
+  [Agent tests](crates/duxit-cli/tests/agent.rs) compare clean and dirty
+  trees for translations, imported tokens and component keyboard handlers,
+  including deleted files and a warm working-tree cache.
 - [ ] **Cover policy inputs too.** Test an unstaged change to the config,
   baseline, ignores or project rules while pushing. Document how installed
   plugins are resolved. Report unavailable inputs instead of silently

@@ -64,9 +64,19 @@ struct Cache {
     entries: BTreeMap<String, Entry>,
 }
 
+/// A fixed set of absolute paths and their contents. Missing paths never
+/// fall back to the working tree.
+pub trait Snapshot: std::fmt::Debug {
+    fn paths(&self) -> &BTreeSet<PathBuf>;
+    fn read(&self, path: &Path) -> crate::Result<Vec<u8>>;
+}
+
 /// The index of one project. Facts are read on demand.
 #[derive(Debug)]
 pub struct Index {
+    snapshot: Option<Box<dyn Snapshot>>,
+    read_error: RefCell<Option<crate::Error>>,
+    snapshot_facts: RefCell<HashMap<PathBuf, Facts>>,
     root: PathBuf,
     load_paths: Vec<PathBuf>,
     /// tsconfig `paths`: (alias, targets), from `tsconfig.base.json` or `tsconfig.json`.
@@ -165,13 +175,59 @@ impl Index {
                 entries: BTreeMap::new(),
             });
         Self {
+            snapshot: None,
+            read_error: RefCell::default(),
+            snapshot_facts: RefCell::default(),
             root: root.to_path_buf(),
             load_paths: load_paths.iter().map(|p| root.join(p)).collect(),
-            ts_paths: ts_paths(root),
+            ts_paths: ts_paths(root, |p| std::fs::read_to_string(p).ok()),
             cache: RefCell::new(cache),
             dirty: RefCell::new(false),
             globbed: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// Snapshot facts live only for this check, independent of the disk cache.
+    pub fn from_snapshot(root: &Path, load_paths: &[String], snapshot: Box<dyn Snapshot>) -> Self {
+        let mut index = Self {
+            snapshot: Some(snapshot),
+            read_error: RefCell::default(),
+            snapshot_facts: RefCell::default(),
+            root: root.to_path_buf(),
+            load_paths: load_paths.iter().map(|p| root.join(p)).collect(),
+            ts_paths: Vec::new(),
+            cache: RefCell::default(),
+            dirty: RefCell::default(),
+            globbed: RefCell::default(),
+        };
+        index.ts_paths = ts_paths(root, |path| index.read_snapshot(path));
+        index
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        self.snapshot
+            .as_ref()
+            .map_or_else(|| path.is_file(), |tree| tree.paths().contains(path))
+    }
+
+    fn read_snapshot(&self, path: &Path) -> Option<String> {
+        let tree = self.snapshot.as_ref()?;
+        if !tree.paths().contains(path) {
+            return None;
+        }
+        match tree.read(path) {
+            Ok(bytes) => String::from_utf8(bytes).ok(),
+            Err(err) => {
+                self.read_error.borrow_mut().get_or_insert(err);
+                None
+            }
+        }
+    }
+
+    // Rules use optional facts. A missing blob in a known tree is an error,
+    // even if the rule would have treated the missing dependency as optional.
+    pub(crate) fn check_reads(&self) -> crate::Result<()> {
+        self.read_error.borrow_mut().take().map_or(Ok(()), Err)
     }
 
     pub fn root(&self) -> &Path {
@@ -213,6 +269,16 @@ impl Index {
     /// The facts of a file, from the cache when its size and time match.
     /// `None` if it cannot be read.
     pub fn facts(&self, path: &Path) -> Option<Facts> {
+        if self.snapshot.is_some() {
+            if let Some(facts) = self.snapshot_facts.borrow().get(path) {
+                return Some(facts.clone());
+            }
+            let facts = facts_of(path, &self.read_snapshot(path)?);
+            self.snapshot_facts
+                .borrow_mut()
+                .insert(path.to_path_buf(), facts.clone());
+            return Some(facts);
+        }
         let meta = std::fs::metadata(path).ok()?;
         let modified = meta
             .modified()
@@ -241,7 +307,7 @@ impl Index {
     }
 
     /// Files under the root that match `globs` (relative, `/`-separated),
-    /// respecting `.gitignore`. Each glob walks only below its literal
+    /// from the snapshot or a disk walk respecting `.gitignore`. Each glob walks below its literal
     /// prefix (`packages/tokens/**/*.css` walks `packages/tokens`).
     pub fn files(&self, globs: &[String]) -> Vec<PathBuf> {
         if let Some(found) = self.globbed.borrow().get(globs) {
@@ -258,8 +324,25 @@ impl Index {
                 .take_while(|part| !part.contains(['*', '?', '[', '{']))
                 .collect();
             let start = self.root.join(&prefix);
-            if start.is_file() {
+            if self.is_file(&start) {
                 out.insert(start);
+                continue;
+            }
+            if let Some(tree) = &self.snapshot {
+                for path in tree
+                    .paths()
+                    .range(start.clone()..)
+                    .take_while(|p| p.starts_with(&start))
+                {
+                    let suffix = path.strip_prefix(&start).unwrap();
+                    if !suffix
+                        .components()
+                        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+                        && matcher.is_match(self.rel(path))
+                    {
+                        out.insert(path.clone());
+                    }
+                }
                 continue;
             }
             for entry in ignore::WalkBuilder::new(&start)
@@ -322,7 +405,7 @@ impl Index {
                         if rest.is_empty() {
                             bases.push(t.clone());
                         }
-                        let base = if t.is_file() {
+                        let base = if self.is_file(&normalize(t)) {
                             t.parent().unwrap_or(t)
                         } else {
                             t
@@ -334,7 +417,7 @@ impl Index {
         }
         bases
             .iter()
-            .find_map(|b| sass_file(&normalize(b), kind == "import"))
+            .find_map(|b| sass_file(&normalize(b), kind == "import", |p| self.is_file(p)))
     }
 
     /// Custom properties defined in `file` (whose own facts are given)
@@ -370,19 +453,23 @@ impl Index {
         let Some(dir) = template.parent() else {
             return false;
         };
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return false;
-        };
-        entries.flatten().any(|e| {
-            let path = e.path();
+        let handles = |path: &Path| {
             path.extension().is_some_and(|x| x == "ts")
-                && self.facts(&path).is_some_and(|f| {
+                && self.facts(path).is_some_and(|f| {
                     f.handles_keys
                         && f.template_urls
                             .iter()
                             .any(|u| normalize(&dir.join(u)) == normalize(template))
                 })
-        })
+        };
+        if let Some(tree) = &self.snapshot {
+            return tree
+                .paths()
+                .range(dir.to_path_buf()..)
+                .take_while(|p| p.starts_with(dir))
+                .any(|p| p.parent() == Some(dir) && handles(p));
+        }
+        std::fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| handles(&e.path())))
     }
 }
 
@@ -434,7 +521,7 @@ fn facts_of(path: &Path, src: &str) -> Facts {
 
 /// The file Sass loads for `base`: the file itself, its partial, `.scss` /
 /// `.css` added, or an index file in the folder.
-fn sass_file(base: &Path, import: bool) -> Option<PathBuf> {
+fn sass_file(base: &Path, import: bool, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let name = base.file_name()?.to_str()?;
     let dir = base.parent()?;
     let has_ext = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
@@ -467,7 +554,7 @@ fn sass_file(base: &Path, import: bool) -> Option<PathBuf> {
             base.join("index.css"),
         ]);
     }
-    candidates.into_iter().find(|c| c.is_file())
+    candidates.into_iter().find(|c| is_file(c))
 }
 
 /// Remove `.` and `..` without touching the file system.
@@ -489,10 +576,10 @@ fn normalize(path: &Path) -> PathBuf {
 /// `tsconfig.base.json` (Nx) or `tsconfig.json` at the root. Targets are
 /// absolute. A file that is missing or not valid JSON (with comments) gives
 /// no paths.
-fn ts_paths(root: &Path) -> Vec<(String, Vec<PathBuf>)> {
+fn ts_paths(root: &Path, read: impl Fn(&Path) -> Option<String>) -> Vec<(String, Vec<PathBuf>)> {
     let Some(text) = ["tsconfig.base.json", "tsconfig.json"]
         .iter()
-        .find_map(|f| std::fs::read_to_string(root.join(f)).ok())
+        .find_map(|f| read(&root.join(f)))
     else {
         return Vec::new();
     };

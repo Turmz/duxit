@@ -301,12 +301,24 @@ impl Project {
     /// is an error. The baseline is loaded separately ([`Self::load_baseline`]),
     /// so `duxit baseline` can rebuild a broken one.
     pub fn load(root: &Path) -> Result<Self> {
+        Self::load_with_snapshot(root, None)
+    }
+
+    /// Keep project policy local while reading cross-file facts from a fixed tree.
+    pub fn load_with_snapshot(
+        root: &Path,
+        snapshot: Option<Box<dyn crate::index::Snapshot>>,
+    ) -> Result<Self> {
         let config = Config::load(&root.join(CONFIG_FILE))?;
         let mut rules = crate::plugins::load(root, &config.plugins)?;
         for (_, r) in rule::load_dir(&root.join(RULES_DIR))? {
             rules.push(r?);
         }
-        Self::new(root.to_path_buf(), config, rules)
+        let index = match snapshot {
+            Some(tree) => Index::from_snapshot(root, &config.scss.load_paths, tree),
+            None => Index::new(root, &config.scss.load_paths),
+        };
+        Self::with_index(root.to_path_buf(), config, rules, index)
     }
 
     /// Load `.duxit/baseline.json`, if the project has one.
@@ -316,6 +328,11 @@ impl Project {
     }
 
     pub fn new(root: PathBuf, config: Config, rules: Vec<Rule>) -> Result<Self> {
+        let index = Index::new(&root, &config.scss.load_paths);
+        Self::with_index(root, config, rules, index)
+    }
+
+    fn with_index(root: PathBuf, config: Config, rules: Vec<Rule>, index: Index) -> Result<Self> {
         let mut notes = Vec::new();
         for id in config.rules.keys() {
             if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
@@ -346,7 +363,7 @@ impl Project {
                 )));
             }
         }
-        let index = Index::new(&root, &config.scss.load_paths);
+
         let mut known: BTreeSet<String> = rules.iter().map(|r| r.id.clone()).collect();
         known.insert(SYNTAX_ERROR_RULE.into());
         let mut active = Vec::new();
@@ -479,7 +496,7 @@ impl Project {
     }
 
     /// Like `check_files`, with each file's bytes given: for example the
-    /// committed version, for a push. Cross-file facts still come from disk.
+    /// committed version, for a push. Cross-file facts come from this project’s index.
     pub fn check_contents(
         &self,
         files: &[(PathBuf, Vec<u8>)],
@@ -554,6 +571,7 @@ impl Project {
         outcome
             .suppressed
             .sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
+        self.index.check_reads()?;
         self.index.save();
         Ok(outcome)
     }

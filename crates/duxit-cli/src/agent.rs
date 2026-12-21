@@ -11,9 +11,11 @@ use crate::Agent;
 
 use duxit_core::baseline::BASELINE_FILE;
 use duxit_core::engine::{EXTENSIONS, Project, find_root};
+use duxit_core::index::Snapshot;
 use duxit_core::policy::Phase;
 use duxit_core::{CONFIG_FILE, Error, RULES_DIR, report};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -386,16 +388,47 @@ fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
     let Ok(root) = find_root(cwd) else {
         return Ok(None);
     };
-    let files = outgoing(&root)?;
-    if files.is_empty() {
+    let head = git_text(&root, &["rev-parse", "--verify", "HEAD"])
+        .ok_or_else(|| Error::new("cannot resolve the commit to push"))?;
+    let (top, base) = top_and_base(&root, &head)?;
+    let names = git(
+        &root,
+        &[
+            "diff",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=d",
+            &base,
+            &head,
+        ],
+    )
+    .ok_or_else(|| Error::new("cannot list outgoing changes"))?;
+    let paths: Vec<_> = under(&top, &root, &names)
+        .into_iter()
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| EXTENSIONS.contains(&e))
+        })
+        .collect();
+    if paths.is_empty() {
         return Ok(None);
     }
-    let mut project = load(&root)?;
+    let tree = Commit::new(top, head)?;
+    let mut files = Vec::new();
+    for path in paths {
+        if tree.paths.contains(&path) {
+            let bytes = tree.read(&path)?;
+            files.push((path, bytes));
+        }
+    }
+    let mut project = Project::load_with_snapshot(&root, Some(Box::new(tree)))?;
+    for note in &project.notes {
+        eprintln!("duxit: note: {note}");
+    }
     project.load_baseline()?;
-    let files: Vec<_> = files
-        .into_iter()
-        .filter(|(p, _)| !project.ignore.is_match(project.rel(p)))
-        .collect();
+    files.retain(|(p, _)| !project.ignore.is_match(project.rel(p)));
     let outcome = project.check_contents(&files, Some(Phase::Push))?;
     let rules = report::rule_info(&project);
     let text = report::text(&outcome, &rules, project.config.cap as usize);
@@ -538,7 +571,7 @@ fn git_text(dir: &Path, args: &[&str]) -> Option<String> {
 /// the merge-base with the pull request's base branch (`GITHUB_BASE_REF`),
 /// else with the upstream branch; without one (a new branch
 /// before its first push), with the default branch; else `HEAD`.
-fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
+fn top_and_base(root: &Path, head: &str) -> Result<(PathBuf, String), Error> {
     let top = git_text(root, &["rev-parse", "--show-toplevel"])
         .ok_or_else(|| Error::new("--changed needs a git repository"))?;
     let top = PathBuf::from(top);
@@ -551,7 +584,7 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
     let base = match &pr_base {
         Some(b) => git_text(
             root,
-            &["merge-base", "HEAD", &format!("refs/remotes/origin/{b}")],
+            &["merge-base", head, &format!("refs/remotes/origin/{b}")],
         ),
         None => [
             "@{upstream}",
@@ -562,7 +595,7 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
             "master",
         ]
         .iter()
-        .find_map(|b| git_text(root, &["merge-base", "HEAD", b])),
+        .find_map(|b| git_text(root, &["merge-base", head, b])),
     };
     let base = match base {
         Some(b) => b,
@@ -581,17 +614,28 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
             )));
         }
         // A new repository, or one without a main branch: only uncommitted work.
-        None => "HEAD".into(),
+        None => head.into(),
     };
     Ok((top, base))
 }
 
+// Git's -z output contains native filename bytes, including tabs and newlines.
+fn git_path(name: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(name))
+    }
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(name).as_ref())
+}
+
 /// `-z` names from git, as paths under `root`.
 fn under(top: &Path, root: &Path, names: &[u8]) -> Vec<PathBuf> {
-    String::from_utf8_lossy(names)
-        .split('\0')
+    names
+        .split(|b| *b == 0)
         .filter(|n| !n.is_empty())
-        .map(|n| top.join(n))
+        .map(|n| top.join(git_path(n)))
         .filter(|p| p.starts_with(root))
         .collect()
 }
@@ -599,7 +643,7 @@ fn under(top: &Path, root: &Path, names: &[u8]) -> Vec<PathBuf> {
 /// Every changed path under `root`, deleted files included. Renames count
 /// as a delete and an add, so a rule moved away is still listed.
 fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
-    let (top, base) = top_and_base(root)?;
+    let (top, base) = top_and_base(root, "HEAD")?;
     let mut names = Vec::new();
     for args in [
         &["diff", "-z", "--name-only", "--no-renames", base.as_str()][..],
@@ -623,43 +667,55 @@ fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(out)
 }
 
-/// The committed version of each file duxit checks that the commits after
-/// the base change: what `git push` sends, whatever the working copy holds.
-fn outgoing(root: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
-    let (top, base) = top_and_base(root)?;
-    let range = format!("{base}..HEAD");
-    let names = git(
-        root,
-        &[
-            "diff",
-            "-z",
-            "--name-only",
-            "--no-renames",
-            "--diff-filter=d",
-            &range,
-        ],
-    )
-    .unwrap_or_default();
-    let root = dunce::canonicalize(root).map_err(|e| Error::new(e.to_string()))?;
-    let mut out = Vec::new();
-    for path in under(&top, &root, &names) {
-        let checked = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| EXTENSIONS.contains(&e));
-        let name = path
-            .strip_prefix(&top)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if !checked {
-            continue;
+/// List the whole repository so imports can reach sibling packages. Read only the blobs needed by outgoing
+/// files and their checks. Never follow a symlink into the working tree.
+#[derive(Debug)]
+struct Commit {
+    top: PathBuf,
+    head: String,
+    paths: BTreeSet<PathBuf>,
+}
+
+impl Commit {
+    fn new(top: PathBuf, head: String) -> Result<Self, Error> {
+        let listing = git(&top, &["ls-tree", "-rz", &head])
+            .ok_or_else(|| Error::new("cannot list files in the outgoing commit"))?;
+        let mut paths = BTreeSet::new();
+        for entry in listing.split(|b| *b == 0).filter(|e| e.starts_with(b"100")) {
+            let name = entry
+                .splitn(2, |b| *b == b'\t')
+                .nth(1)
+                .ok_or_else(|| Error::new("cannot read file name in the outgoing commit"))?;
+            paths.insert(top.join(git_path(name)));
         }
-        if let Some(bytes) = git(&root, &["show", &format!("HEAD:{name}")]) {
-            out.push((path, bytes));
-        }
+        Ok(Self { top, head, paths })
     }
-    Ok(out)
+}
+
+impl Snapshot for Commit {
+    fn paths(&self) -> &BTreeSet<PathBuf> {
+        &self.paths
+    }
+
+    fn read(&self, path: &Path) -> Result<Vec<u8>, Error> {
+        let name = path
+            .strip_prefix(&self.top)
+            .map_err(|_| Error::new("file outside repository"))?;
+        let mut object = std::ffi::OsString::from(format!("{}:", self.head));
+        #[cfg(windows)]
+        object.push(name.to_string_lossy().replace('\\', "/"));
+        #[cfg(not(windows))]
+        object.push(name);
+        Command::new("git")
+            .current_dir(&self.top)
+            .args(["cat-file", "blob"])
+            .arg(object)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| o.stdout)
+            .ok_or_else(|| Error::new(format!("cannot read committed file {}", name.display())))
+    }
 }
 
 pub struct McpSetup {

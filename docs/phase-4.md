@@ -26,6 +26,23 @@ Status: **built, waiting for review.** Branch `phase-4/agent-integration`. PLAN.
 If duxit itself fails in a hook (bad input, bad `duxit.json`), it exits 1. Claude Code
 shows "hook failed" and does not block the agent.
 
+### Cross-file checks on push
+
+The agent hook resolves `HEAD` once. It checks outgoing files against tracked
+regular files at that revision. Imports can reach sibling packages in the same
+repository. Outgoing files and glob searches stay scoped to the project.
+The snapshot covers translation
+catalogs, SCSS imports, TypeScript path aliases and sibling components. It
+reads Git blobs on demand and keeps facts in memory. It never checks out
+files or updates the working-tree index cache.
+
+A local fix to a missing translation still needs to be committed. A staged
+change to a token file cannot break a clean commit. Generated files outside
+Git, symlinks, submodules and untracked dependencies are absent from this
+view. Glob searches use the tracked file list. Local config, rule files,
+plugins, ignore settings in Duxit and the baseline still supply policy.
+This hook checks the current branch and does not parse arbitrary push refspecs.
+
 ## What the hooks cannot stop, and what does
 
 The agent runs as your user, so it can change any file you can, the hooks included (for
