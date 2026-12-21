@@ -291,8 +291,10 @@ payloads before implementing each adapter.
    Verify advice and continuation behavior in a live agy session.
 6. **Windsurf Cascade** (implemented, see [setup and limits](docs/windsurf.md)) — `duxit init --agent windsurf`.
    Verify denied actions and user-visible advice in a live desktop session.
-7. **Cline and OpenCode** — assess each client's native hooks or
-   plugin API. Offer MCP and project instructions where hooks are unavailable.
+7. **Cline** (implemented, see [setup and limits](docs/cline.md)) — `duxit init --agent cline`.
+   Verify pre-tool cancellation and post-edit context in a live workspace.
+8. **OpenCode** — assess native hooks and the plugin API. Offer MCP and
+   project instructions where hooks are unavailable.
 
 For each client, preserve existing project settings on repeated setup, leave
 global configuration and trust decisions to the user, and keep checks local.

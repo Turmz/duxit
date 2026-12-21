@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Add [Cline workspace hooks](docs/cline.md) for edit advice, protected files and shell checks.
+
 Add [Windsurf Cascade hooks](docs/windsurf.md) for protected writes, edit reports and pushes.
 
 Add experimental [Antigravity CLI hooks](docs/antigravity.md) for agy.

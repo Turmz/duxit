@@ -62,8 +62,24 @@
   table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
   th, td { text-align: left; padding: 0.5rem 0.6rem 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-weight: 600; }
-  td code { white-space: nowrap; }
-  table.compare td code { white-space: normal; }
+  td code { white-space: normal; overflow-wrap: anywhere; }
+  .agents { margin: 0; padding: 0; list-style: none; }
+  .agents li {
+    display: grid; grid-template-columns: 11rem 1fr; gap: 0.2rem 1rem;
+    padding: 0.8rem 0; border-bottom: 1px solid var(--line);
+  }
+  .agents a { font-weight: 600; }
+  .agents span { grid-column: 2; color: var(--muted); font-size: 0.93rem; }
+  .agents code { justify-self: start; }
+  @media (max-width: 38rem) {
+    .agents li { grid-template-columns: 1fr; gap: 0.4rem; }
+    .agents span { grid-column: 1; }
+    .compare tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.6rem; }
+    .compare th:first-child { display: none; }
+    .compare td:first-child { grid-column: 1 / -1; border: 0; padding-bottom: 0; }
+    .compare th, .compare td { padding-right: 0; overflow-wrap: anywhere; }
+    .compare thead, .compare tbody, .compare { display: block; }
+  }
   .coffee {
     display: inline-block; margin-top: 0.25rem; padding: 0.55rem 1rem; border-radius: 8px;
     border: 1px solid var(--line); background: var(--code-bg); color: var(--fg); text-decoration: none; font-weight: 600;
@@ -94,7 +110,7 @@ npx duxit check</code></pre>
       <tr><td><strong>Cross-file checks</strong></td><td>Mostly one file at a time</td><td>Checks across files — e.g. an i18n <code>@@id</code> missing from <code>.xlf</code>, or a CSS <code>--token</code> nobody defines</td></tr>
       <tr><td><strong>Custom rules</strong></td><td>AST boilerplate, plugin packaging and separate test files</td><td>One Markdown file with the <em>why</em>, a simple check selector (or small JS function) and inline <code>fail</code>/<code>pass</code> tests</td></tr>
       <tr><td><strong>Speed</strong></td><td>Runs on Node with a plugin graph</td><td>One native Rust binary (npm only installs it; no Node process runs the checks)</td></tr>
-      <tr><td><strong>Coding agents</strong></td><td>Verbose output without team rationale</td><td>Capped output with the reason for every finding, safe fixes, native hooks for Claude Code, Codex and Gemini CLI, plus an MCP server</td></tr>
+      <tr><td><strong>Coding agents</strong></td><td>Verbose output without team rationale</td><td>Capped output with the reason for every finding, safe fixes, <a href="#agents">native agent hooks</a>, plus an MCP server</td></tr>
     </tbody>
   </table>
   <p class="note">Start alongside your existing setup: run <code>duxit baseline</code> so old findings stay warnings while new code is checked strictly.</p>
@@ -130,14 +146,62 @@ template.element: input[type=checkbox]
     <tbody>
       <tr><td>Terminal and CI</td><td><code>duxit check</code>, <code>--changed</code>, <code>--format json</code>, grouped output with hyperlinks and <code>--fix</code></td></tr>
       <tr><td>Existing code</td><td><code>duxit baseline</code>: old problems stay warnings, new ones block</td></tr>
-      <tr><td>Codex</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/codex.md"><code>duxit init --agent codex</code></a>: project hooks for patches, completion and pushes</td></tr>
-      <tr><td>Gemini CLI</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/gemini.md"><code>duxit init --agent gemini</code></a>: project hooks for edits, completion and pushes</td></tr>
-      <tr><td>Claude Code</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/phase-4.md"><code>duxit init --agent claude</code></a>: hooks after each edit and before pushes; add <code>--mcp</code> for the read-only server</td></tr>
       <tr><td>Editors</td><td><code>duxit lsp</code> and a <a href="https://github.com/Turmz/duxit/blob/master/docs/lsp.md">VS Code extension</a>: problems as you type, quick fixes and fix all</td></tr>
       <tr><td>AI agents</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/mcp.md"><code>duxit mcp</code></a>: the rules for a file, a rule's text, a check of unsaved text, optional rule proposals</td></tr>
       <tr><td>GitHub</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/github-action.md">GitHub Action</a>: problems as notes on the pull request</td></tr>
     </tbody>
   </table>
+
+  <h2 id="agents">Set up your coding agent</h2>
+  <p>Run the setup command yourself from the project root. With a local npm install, prefix it with <code>npx</code>. Open your agent’s guide to review the hooks before enabling them.</p>
+  <h3>Available in 0.3.0</h3>
+  <ul class="agents">
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/phase-4.md">Claude Code</a>
+      <code>duxit init --agent claude</code>
+      <span>Get feedback after edits and check outgoing commits before a push.</span>
+    </li>
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/codex.md">Codex</a>
+      <code>duxit init --agent codex</code>
+      <span>Check patched files, outgoing commits and task completion.</span>
+    </li>
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/gemini.md">Gemini CLI</a>
+      <code>duxit init --agent gemini</code>
+      <span>Review edits, shell commands and task completion.</span>
+    </li>
+  </ul>
+
+  <h3>Unreleased integrations</h3>
+  <p class="note">These commands require a build from <a href="https://github.com/Turmz/duxit/tree/master">master</a>. The npm release does not include them yet.</p>
+  <ul class="agents">
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/cursor.md">Cursor</a>
+      <code>duxit init --agent cursor</code>
+      <span>Check writes and pushes, with one follow-up for blocking errors.</span>
+    </li>
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/copilot.md">GitHub Copilot</a>
+      <code>duxit init --agent copilot</code>
+      <span>Use project hooks in the CLI, VS Code and cloud agent.</span>
+    </li>
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/antigravity.md">Antigravity CLI</a>
+      <code>duxit init --agent antigravity</code>
+      <span>Get experimental feedback on Git changes before the next model call.</span>
+    </li>
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/windsurf.md">Windsurf Cascade</a>
+      <code>duxit init --agent windsurf</code>
+      <span>Protect writes and pushes. Inspect edit reports in the terminal if the editor hides them.</span>
+    </li>
+    <li>
+      <a href="https://github.com/Turmz/duxit/blob/master/docs/cline.md">Cline</a>
+      <code>duxit init --agent cline</code>
+      <span>Send edit advice to Cline and cancel protected writes or blocked pushes.</span>
+    </li>
+  </ul>
 
   <h2>Status</h2>
   <p>Version 0.3.0. See the <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md">release notes</a> and <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">PLAN.md</a>. Questions and bugs: <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a>.</p>

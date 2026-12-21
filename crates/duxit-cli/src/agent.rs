@@ -1,5 +1,6 @@
 //! Shared coding agent project hook policy.
 pub mod antigravity;
+pub mod cline;
 pub mod codex;
 pub mod copilot;
 pub mod cursor;
@@ -46,6 +47,9 @@ pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
         .map_err(|e| Error::new(format!("hook input: {e}")))?;
     let input: Value =
         serde_json::from_str(&input).map_err(|e| Error::new(format!("hook input: {e}")))?;
+    if agent == Agent::Cline {
+        return cline::hook(&input).map(Some);
+    }
     if agent == Agent::Windsurf {
         return windsurf::hook(&input);
     }
@@ -93,7 +97,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             .collect(),
         Agent::Copilot => copilot::paths(&cwd, tool, &input["tool_input"]),
         Agent::Codex if tool == "apply_patch" => codex::paths(&cwd, command),
-        Agent::Codex => Vec::new(),
+        Agent::Codex | Agent::Cline => Vec::new(),
         Agent::Cursor if matches!(tool, "Write" | "Delete" | "StrReplace" | "Edit") => {
             let args = &input["tool_input"];
             ["path", "file_path", "target_file", "filePath"]
@@ -110,6 +114,7 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
             .collect(),
     };
     let is_shell = match agent {
+        Agent::Cline => false,
         Agent::Copilot => matches!(
             tool,
             "bash" | "Bash" | "powershell" | "PowerShell" | "run_in_terminal"
@@ -134,41 +139,12 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
         | (Agent::Cursor, "beforeShellExecution")
             if is_shell =>
         {
-            if let Some(reason) = blocked_command(command) {
-                return Ok(Some(deny_response(&reason)));
-            }
-            if !command.contains("git push") {
-                return Ok(None);
-            }
-            let Some((report, blocking)) = check_outgoing(&cwd)? else {
-                return Ok(None);
-            };
-            Ok((blocking > 0)
-                .then(|| deny_response(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
+            Ok(shell_denial(&cwd, command)?.as_deref().map(deny_response))
         }
         (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
         | (Agent::Gemini | Agent::Antigravity | Agent::Windsurf, "BeforeTool")
         | (Agent::Cursor, "preToolUse") => {
-            // Both forms: a symlinked `.duxit/rules` resolves to a path that
-            // is not protected, and a link to it from elsewhere to one that is.
-            // Outside a project too: `~/.claude/settings.json` can turn the
-            // hooks off.
-            // Windows and macOS ignore case: `DUXIT.JSON` is `duxit.json`.
-            let is = |p: &Path| {
-                let p = p.to_string_lossy().replace('\\', "/");
-                protected(&if cfg!(any(windows, target_os = "macos")) {
-                    p.to_lowercase()
-                } else {
-                    p
-                })
-            };
-            let Some(given) = paths.iter().find(|p| is(p) || is(&canonical(p))) else {
-                return Ok(None);
-            };
-            let rel = given.strip_prefix(&cwd).unwrap_or(given).display();
-            Ok(Some(deny_response(&format!(
-                "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
-            ))))
+            Ok(write_denial(&cwd, &paths).as_deref().map(deny_response))
         }
         (Agent::Claude | Agent::Codex | Agent::Copilot, "PostToolUse")
         | (Agent::Gemini, "AfterTool")
@@ -212,6 +188,40 @@ fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Err
         }
         _ => Ok(None),
     }
+}
+
+fn shell_denial(cwd: &Path, command: &str) -> Result<Option<String>, Error> {
+    if let Some(reason) = blocked_command(command) {
+        return Ok(Some(reason));
+    }
+    if !command.contains("git push") {
+        return Ok(None);
+    }
+    let Some((report, blocking)) = check_outgoing(cwd)? else {
+        return Ok(None);
+    };
+    Ok((blocking > 0).then(|| format!("duxit: do not push yet.\n{report}{FIX_HINT}")))
+}
+
+fn write_denial(cwd: &Path, paths: &[PathBuf]) -> Option<String> {
+    // Both forms: a symlinked `.duxit/rules` resolves to a path that
+    // is not protected, and a link to it from elsewhere to one that is.
+    // Outside a project too: `~/.claude/settings.json` can turn the
+    // hooks off.
+    // Windows and macOS ignore case: `DUXIT.JSON` is `duxit.json`.
+    let is = |p: &Path| {
+        let p = p.to_string_lossy().replace('\\', "/");
+        protected(&if cfg!(any(windows, target_os = "macos")) {
+            p.to_lowercase()
+        } else {
+            p
+        })
+    };
+    let given = paths.iter().find(|p| is(p) || is(&canonical(p)))?;
+    let rel = given.strip_prefix(cwd).unwrap_or(given).display();
+    Some(format!(
+        "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
+    ))
 }
 
 // A single Codex patch can change several files, including files in
@@ -399,6 +409,7 @@ pub fn protected(rel: &str) -> bool {
         || parts.ends_with(&[".codex", "config.toml"])
         || parts.windows(3).any(|p| p[0]==".github" && p[1]=="hooks" && p[2].ends_with(".json"))
         || parts.ends_with(&[".agents", "hooks.json"])
+        || parts.windows(2).any(|p| matches!(p[0], ".clinerules" | ".cline") && p[1]=="hooks")
         || parts.ends_with(&[".windsurf", "hooks.json"])
         || parts.ends_with(&[".devin", "hooks.json"])
         || parts.ends_with(&[".cursor", "hooks.json"])
@@ -436,6 +447,8 @@ pub fn blocked_command(command: &str) -> Option<String> {
         ".gemini/settings.json",
         ".cursor/hooks.json",
         ".windsurf/hooks.json",
+        ".clinerules/hooks",
+        ".cline/hooks",
         ".devin/hooks.json",
         ".agents/hooks.json",
         ".github/hooks/",
@@ -459,7 +472,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
             "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
-             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json, .windsurf/hooks.json, .devin/hooks.json or .github/hooks/, \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json, .windsurf/hooks.json, .devin/hooks.json, .clinerules/hooks/, .cline/hooks/ or .github/hooks/, \
              which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
@@ -751,6 +764,17 @@ fn save_settings(
     original: &Option<String>,
     flag: &str,
 ) -> Result<(), Error> {
+    let text = serde_json::to_string_pretty(settings).expect("serializes");
+    save_file(path, &text, original, flag, false)
+}
+
+fn save_file(
+    path: &Path,
+    text: &str,
+    original: &Option<String>,
+    flag: &str,
+    executable: bool,
+) -> Result<(), Error> {
     use std::io::Write;
     let _lock = SettingsLock::acquire(path, flag)?;
     let root = path
@@ -758,8 +782,16 @@ fn save_settings(
         .expect("project settings have a parent directory");
     let error = |e| Error::new(format!("{}: {e}", path.display()));
     let mut temp = tempfile::NamedTempFile::new_in(root).map_err(error)?;
-    let text = serde_json::to_string_pretty(settings).expect("serializes");
     writeln!(temp, "{text}").map_err(error)?;
+    if executable {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            temp.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o755))
+                .map_err(error)?;
+        }
+    }
     let retry = || {
         Error::new(format!(
             "{} changed during setup. Retry duxit init {flag}.",

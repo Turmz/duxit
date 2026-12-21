@@ -1668,3 +1668,198 @@ fn windsurf_blocks_via_stderr_and_reports_edits_as_text() {
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
     assert!(shell("git push origin HEAD").status.success());
 }
+
+#[test]
+fn cline_setup_validates_both_hooks_and_preserves_custom_scripts() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let init = || duxit(root, &["init", "--agent", "cline"]);
+    let suffix = if cfg!(windows) { ".ps1" } else { "" };
+    let pre = format!(".clinerules/hooks/PreToolUse{suffix}");
+    let post = format!(".clinerules/hooks/PostToolUse{suffix}");
+    write(root, &post, "custom");
+    assert!(!init().status.success());
+    assert!(!root.join(&pre).exists());
+    assert!(!root.join("duxit.json").exists());
+    assert_eq!(std::fs::read_to_string(root.join(&post)).unwrap(), "custom");
+    std::fs::remove_file(root.join(&post)).unwrap();
+    assert!(init().status.success());
+    let first = std::fs::read_to_string(root.join(&pre)).unwrap();
+    assert!(first.contains("duxit hook cline") && !first.contains("npx"));
+    assert!(duxit(root, &["init", "--agent", "cursor"]).status.success());
+    write(root, "node_modules/.bin/duxit", "");
+    assert!(init().status.success());
+    let updated = std::fs::read_to_string(root.join(&pre)).unwrap();
+    assert!(updated.contains("--offline --no-install duxit hook cline"));
+    assert!(init().status.success());
+    for path in [pre, post] {
+        assert_eq!(std::fs::read_to_string(root.join(&path)).unwrap(), updated);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_ne!(
+                std::fs::metadata(root.join(path))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o100,
+                0
+            );
+        }
+    }
+    assert!(root.join(".cursor/hooks.json").exists());
+}
+
+#[test]
+fn cline_protects_edits_and_batches_and_returns_context() {
+    let dir = demo();
+    let root = dir.path();
+    let call = |event: Value| {
+        let (exit, out) = agent_hook(root, "cline", event);
+        assert_eq!(exit, 0);
+        out
+    };
+    let pre = |tool: &str, args: Value| {
+        call(json!({"hookName":"PreToolUse","preToolUse":{"toolName":tool,"parameters":args}}))
+    };
+    let post = |success: bool| {
+        call(
+            json!({"hookName":"PostToolUse","postToolUse":{"toolName":"editor","parameters":{"path":root.join("a.html")},"success":success}}),
+        )
+    };
+    for (tool, args) in [
+        ("editor", json!({"path":"duxit.json"})),
+        (
+            "write_to_file",
+            json!({"path":".clinerules/hooks/PostToolUse"}),
+        ),
+        (
+            "apply_patch",
+            json!({"input":"*** Begin Patch\n*** Update File: a.html\n*** Delete File: .cline/hooks/PreToolUse.sh\n*** End Patch"}),
+        ),
+        (
+            "run_commands",
+            json!({"commands":["git status","duxit baseline"]}),
+        ),
+        (
+            "run_commands",
+            json!({"commands":r#"["echo ok",{"command":"duxit","args":["accept","x"]}]"#}),
+        ),
+        (
+            "execute_command",
+            json!({"command":"echo x > .clinerules/hooks/PreToolUse"}),
+        ),
+    ] {
+        let denial = pre(tool, args);
+        assert_eq!(denial["cancel"], true, "{tool}: {denial}");
+        assert!(denial["errorMessage"].is_string());
+    }
+    let allow = json!({"cancel":false});
+    assert_eq!(pre("editor", json!({"path":"a.html"})), allow);
+    write(root, "a.html", "<p>Ready</p>");
+    assert_eq!(post(true), allow);
+    write(root, "a.html", "<input type='checkbox'>");
+    assert_eq!(post(false), allow);
+    let advice = post(true);
+    assert_eq!(advice["cancel"], false);
+    assert!(
+        advice["contextModification"]
+            .as_str()
+            .unwrap()
+            .contains("a.html")
+    );
+    let patch = call(
+        json!({"hookName":"tool_result","postToolUse":{"toolName":"apply_patch","parameters":{"input":"*** Begin Patch\n*** Update File: a.html\n*** End Patch"}}}),
+    );
+    assert_eq!(patch, advice);
+    let finish = || pre("submit_and_exit", json!({}));
+    assert_eq!(finish()["cancel"], true);
+    write(root, "a.html", "<p>Fixed</p>");
+    assert_eq!(finish(), allow);
+    write(root, "a.html", "<input type='checkbox'>");
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "form"]);
+    let push = || {
+        pre(
+            "run_commands",
+            json!({"commands":r#"["git status",{"command":"git","args":["push","origin","HEAD"]}]"#}),
+        )
+    };
+    assert_eq!(push()["cancel"], true);
+    assert_eq!(
+        pre(
+            "run_commands",
+            json!({"command":"git","args":r#"["push","origin","HEAD"]"#})
+        )["cancel"],
+        true
+    );
+    let other = tempfile::tempdir().unwrap();
+    let multi = |tool: &str, params: Value| {
+        call(json!({
+            "hookName":"PreToolUse","workspaceRoots":[root,other.path()],
+            "preToolUse":{"toolName":tool,"parameters":params}
+        }))
+    };
+    assert_eq!(multi("submit_and_exit", json!({})), allow);
+    assert_eq!(
+        multi(
+            "run_commands",
+            json!({"command":"git","args":r#"["push"]"#})
+        ),
+        allow
+    );
+    assert_eq!(
+        multi(
+            "run_commands",
+            json!({"command":"duxit","args":r#"["baseline"]"#})
+        )["cancel"],
+        true
+    );
+    assert_eq!(
+        multi("editor", json!({"path":"duxit.json"}))["cancel"],
+        true
+    );
+    write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(push(), allow);
+    assert_eq!(finish(), allow);
+}
+
+#[cfg(unix)]
+#[test]
+fn cline_rejects_symlinked_hook_directories_before_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".clinerules")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.join(".clinerules/hooks")).unwrap();
+    assert!(
+        !duxit(root, &["init", "--agent", "cline", "--mcp"])
+            .status
+            .success()
+    );
+    assert!(!root.join("duxit.json").exists());
+    assert!(!root.join(".mcp.json").exists());
+    assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn cline_reinstall_restores_executable_scripts() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let init = || duxit(root, &["init", "--agent", "cline"]);
+    assert!(init().status.success());
+    for name in ["PreToolUse", "PostToolUse"] {
+        let path = root.join(".clinerules/hooks").join(name);
+        let original = std::fs::read(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(init().status.success());
+        assert_ne!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o100,
+            0
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
+}

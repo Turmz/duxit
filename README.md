@@ -207,6 +207,7 @@ For 36 opt-in design checks and a visual review checklist for agents, add
 | Terminal and CI | `duxit check`, `--changed`, `--format json` | `duxit --help` |
 | Existing code | `duxit baseline`: old problems stay warnings, new ones block | [phase 2](docs/phase-2.md) |
 | Codex | `duxit init --agent codex` adds project hooks for patches, completion and pushes. Review them in `/hooks`. | [Codex setup](docs/codex.md) |
+| Cline | `duxit init --agent cline` adds workspace scripts for edits, shell commands and completion tools (unreleased). | [Cline setup](docs/cline.md) |
 | Windsurf Cascade | `duxit init --agent windsurf` adds write and shell checks with post-edit reports (unreleased). | [Windsurf setup](docs/windsurf.md) |
 | Antigravity CLI | `duxit init --agent antigravity` adds experimental project hooks for agy (unreleased). | [Antigravity setup](docs/antigravity.md) |
 | GitHub Copilot | `duxit init --agent copilot` adds CLI, VS Code and cloud agent hooks (unreleased). | [Copilot setup](docs/copilot.md) |
