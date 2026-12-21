@@ -78,6 +78,8 @@ pub struct Element {
     pub span: Span,
     /// Source start of the directly enclosing element's opening tag.
     pub parent_start: Option<usize>,
+    /// Independent JSX roots and fragments have their own sibling lists.
+    pub jsx_group: Option<usize>,
     pub empty: bool,
     pub attrs: Vec<Attr>,
 }
@@ -186,6 +188,7 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode, src: &str) -
         });
     Some(Element {
         empty,
+        jsx_group: None,
         parent_start: node
             .ancestors()
             .find(|a| a.kind() == K::HTML_ELEMENT_LIST)

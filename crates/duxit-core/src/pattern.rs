@@ -145,13 +145,35 @@ fn identifier(s: &str) -> bool {
 
 pub(crate) fn css_matches(pattern: &str, text: &str) -> bool {
     fn normalize(s: &str) -> String {
-        s.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .replace(": ", ":")
-            .replace(" :", ":")
-            .replace("( ", "(")
-            .replace(" )", ")")
+        let mut out = String::with_capacity(s.len());
+        let mut quote = None;
+        let mut space = false;
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            if quote.is_none() {
+                if c.is_ascii_whitespace() {
+                    space = true;
+                    continue;
+                }
+                if space && !out.is_empty() && !out.ends_with([':', '(']) && !matches!(c, ':' | ')')
+                {
+                    out.push(' ');
+                }
+                space = false;
+                if matches!(c, '\'' | '"') {
+                    quote = Some(c);
+                }
+            } else if quote == Some(c) {
+                quote = None;
+            }
+            out.push(c);
+            if c == '\\'
+                && let Some(escaped) = chars.next()
+            {
+                out.push(escaped);
+            }
+        }
+        out
     }
     wildcard(&normalize(pattern), &normalize(text))
 }
@@ -218,7 +240,9 @@ impl ImportPattern {
                     s
                 };
                 if s.is_empty()
-                    || s.contains(['{', '}', '\'', '"', '[', ']', '?'])
+                    || s.contains(['\'', '"'])
+                    || (s.contains('*') && s.contains(['{', '}', '[', ']', '?']))
+                    || s.starts_with('{')
                     || s.contains(char::is_whitespace)
                 {
                     return Err(format!("invalid module specifier `{s}`"));

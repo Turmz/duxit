@@ -140,6 +140,7 @@ impl Component {
         }
         for mut el in m.jsx_elements {
             el.span = el.span.shift(offset);
+            el.jsx_group = el.jsx_group.map(|start| start + offset);
             el.parent_start = el.parent_start.map(|start| start + offset);
             for attr in &mut el.attrs {
                 attr.span = attr.span.shift(offset);
@@ -151,7 +152,10 @@ impl Component {
         self.script.calls.extend(m.calls);
         self.script
             .members
-            .extend(m.members.into_iter().map(|s| s.shift(offset)));
+            .extend(m.members.into_iter().map(|(span, mut member)| {
+                member.object = member.object.map(|s| s.shift(offset));
+                (span.shift(offset), member)
+            }));
         self.script
             .literals
             .extend(m.literals.into_iter().map(|s| s.shift(offset)));

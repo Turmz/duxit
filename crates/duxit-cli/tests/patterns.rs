@@ -318,3 +318,82 @@ template.element: p, div:nth-child(2)
     );
     assert!(!root.join(".duxit/proposals/example--probe.md").exists());
 }
+
+#[test]
+fn jsx_siblings_share_a_parent_or_fragment() {
+    let separate = "const a = <label />; const b = <input />;";
+    let together = "const pair = <><label /><input /></>;";
+    propose("template.element: label + input", "tsx", together, separate);
+    propose(
+        "template.element: input:first-child",
+        "tsx",
+        separate,
+        together,
+    );
+    propose(
+        "template.element: label ~ input",
+        "tsx",
+        "const a = <form><label /><b /><input /></form>;",
+        "const a = <><label /></>; const b = <><input /></>;",
+    );
+}
+
+#[test]
+fn escaped_dots_select_member_tags() {
+    let component = "const a = <ui.Input />;";
+    let class = r#"const a = <ui className="Input" />;"#;
+    propose(r"template.element: ui\.Input", "tsx", component, class);
+    propose("template.element: ui.Input", "tsx", class, component);
+}
+
+#[test]
+fn css_strings_preserve_whitespace_and_punctuation() {
+    propose(
+        r#"css.declaration: content: "a b""#,
+        "css",
+        r#"p { content:"a b"; }"#,
+        r#"p { content:"a  b"; }"#,
+    );
+    propose(
+        r#"css.declaration: content: 'a: ( b )'"#,
+        "css",
+        r#"p { content : 'a: ( b )'; }"#,
+        r#"p { content: 'a:(b)'; }"#,
+    );
+}
+
+#[test]
+fn literal_import_queries() {
+    propose(
+        "ts.import: './logo.svg?raw'",
+        "ts",
+        "import logo from './logo.svg?raw'",
+        "import logo from './logo.svgXraw'",
+    );
+}
+
+#[test]
+fn member_names_ignore_trivia() {
+    propose(
+        "ts.member: sessionStorage",
+        "ts",
+        "window. sessionStorage.clear()",
+        "window.localStorage.clear()",
+    );
+    propose(
+        "ts.member: window.sessionStorage",
+        "vue",
+        "<script>window /* object */ . sessionStorage.clear()</script>",
+        "<script>other.sessionStorage.clear()</script>",
+    );
+}
+
+#[test]
+fn named_call_receivers_ignore_trivia() {
+    propose(
+        "ts.call: services.cache.get(*)",
+        "ts",
+        "services /* comment */ . cache.get(key)",
+        "other.cache.get(key)",
+    );
+}

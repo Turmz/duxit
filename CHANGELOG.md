@@ -16,7 +16,9 @@
 
 **Before upgrading custom rules**, review dots in tag selectors and stars
 in quoted call arguments or module specifiers. Dots introduce class tests
-and stars act as wildcards. Run `npx duxit test-rules` to check your fixtures.
+and stars act as wildcards. To keep matching `<ui.Input />`, change
+`template.element: ui.Input` to `template.element: ui\.Input`.
+Run `npx duxit test-rules` to check your fixtures.
 See the [pattern reference](docs/patterns.md) for examples.
 
 ### Agent push checks

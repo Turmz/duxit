@@ -984,11 +984,8 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
         }
         Pattern::Member(name) => {
             if let Some(module) = file.module {
-                for span in &module.members {
-                    let text = &file.src[span.start..span.end];
-                    if text == name || text.strip_suffix(name).is_some_and(|s| s.ends_with('.')) {
-                        out.push(hit(span.start, span.end, format!("reference to `{name}`")));
-                    }
+                for span in module.matching_members(name) {
+                    out.push(hit(span.start, span.end, format!("reference to `{name}`")));
                 }
             }
         }

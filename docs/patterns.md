@@ -38,6 +38,11 @@ or component output. Class shorthand checks static `class` and JSX
 `className` tokens. Unsupported pseudo-classes, invalid operators and
 incomplete selectors fail when the rule loads. Nesting is limited to 16 levels.
 
+For a dotted JSX tag such as `<ui.Input />`, change existing rules from
+`template.element: ui.Input` to `template.element: ui\.Input`. An unescaped
+dot selects a class. JSX siblings must share an enclosing element or
+fragment. Separate JSX roots each count as a first child.
+
 In [JavaScript checks](phase-5.md), `el.parent` is the enclosing element or
 `null`. `el.children` is an array of direct child elements in source order.
 These references point to the same objects as `file.elements`. They are
@@ -71,14 +76,16 @@ ts.import: { Card } from @team/ui
   `*?days=${*}*` for any expression and any surrounding text. The question
   mark is literal.
 - `ts.member` matches identifier references and dotted accesses, including
-  `window.sessionStorage`. It checks syntax and does not resolve symbols.
+  `window.sessionStorage`. Spaces and comments between path segments are
+  ignored for both member references and named call receivers. It checks syntax and does not resolve symbols.
 - `ts.call` distinguishes constructors, direct functions, named receivers
   and `*.method`. Arguments match in order. Extra arguments are allowed.
   Bare identifiers and booleans match their expressions. An unquoted `*`
   accepts any argument. Quoted `"*"` accepts only static strings and a
   star inside a string matches any substring. Calls also run in supported
   template expressions.
-- Plain import specifiers match the package and its subpaths. In a glob,
+- Plain import specifiers match the package and its subpaths. A query
+  such as `./logo.svg?raw` matches literally. In a glob,
   `*` stays inside one path segment and `**` crosses directories. Named
   patterns require all listed names in one static import, using their
   original names before aliasing. For example, `import { Card as Box }`
@@ -95,7 +102,8 @@ css.declaration: color: *!important
 Use either `css.` or `scss.` for both syntaxes. At-rules match their
 header without the block or trailing semicolon. Declarations match the
 property and value. A star matches any substring. The matcher normalizes
-whitespace around colons and inside parentheses. It does not evaluate
+whitespace around colons and inside parentheses, preserving whitespace
+inside quoted strings. It does not evaluate
 Sass variables or compute the cascade.
 
 Style patterns include CSS, SCSS and supported Vue and Svelte style

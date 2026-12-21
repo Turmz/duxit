@@ -57,7 +57,7 @@ impl<'a> Tree<'a> {
         for (i, el) in nodes.iter().enumerate() {
             let parent = el.parent_start.and_then(|s| positions.get(&s).copied());
             parents.push(parent);
-            previous.push(last.insert(parent, i));
+            previous.push(last.insert((parent, el.jsx_group), i));
             positions.insert(el.span.start, i);
         }
         Self {
@@ -270,7 +270,15 @@ impl Parser {
                 {
                     None
                 } else {
-                    Some(self.ident()?)
+                    let mut tag = self.ident()?;
+                    while self.take('\\') {
+                        if !self.take('.') {
+                            return Err("only a dot can be escaped in a tag name".into());
+                        }
+                        tag.push('.');
+                        tag.push_str(&self.ident()?);
+                    }
+                    Some(tag)
                 };
                 let mut tests = Vec::new();
                 loop {
