@@ -23,7 +23,9 @@ set -eu
 echo "$1 $2" >> "$LOG"
 case "$1" in
   config) echo "https://registry.invalid/" ;;
-  view) exit 1 ;;
+  view)
+    # A previous run already submitted every binary.
+    [[ "$SCENARIO" == resume && "$2" == @duxit/cli-*@* ]] ;;
   publish) ;;
   pack)
     exe=duxit
@@ -31,11 +33,14 @@ case "$1" in
     case "$2" in
       @duxit/cli-win32-*) exe=duxit.exe ;;
       @duxit/cli-darwin-arm64@*)
-        if [[ "$SCENARIO" == broken ]]; then
+        if [[ "$SCENARIO" == slow && $(grep -c "^pack $2$" "$LOG") -le 12 ]]; then
+          echo "npm error code ETARGET" >&2
+          exit 1
+        elif [[ "$SCENARIO" == broken ]]; then
           exe=package.json
         elif [[ "$SCENARIO" == empty ]]; then
           size=0
-        elif [[ "$(grep -c "^pack $2$" "$LOG")" == 1 ]]; then
+        elif [[ "$SCENARIO" == delayed && "$(grep -c "^pack $2$" "$LOG")" == 1 ]]; then
           exit 1
         fi ;;
     esac
@@ -47,7 +52,7 @@ case "$1" in
   *) exit 1 ;;
 esac
 MOCK
-printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/sleep"
+printf '#!/usr/bin/env bash\necho "sleep $1" >> "$LOG"\n' > "$work/bin/sleep"
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH"
 
@@ -60,6 +65,19 @@ test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
 PACK_FORMAT=object SCENARIO=delayed "$work/scripts/npm-publish.sh" "$work/artifacts"
 test "$(grep -c '^pack @duxit/cli-darwin-arm64@' "$LOG")" = 2
 test "$(grep '^pack ' "$LOG" | sort -u | wc -l)" -eq 6
+test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
+
+# Still missing at the old 12-attempt cutoff, then available.
+: > "$LOG"
+SCENARIO=slow "$work/scripts/npm-publish.sh" "$work/artifacts" >"$work/output" 2>&1
+test "$(awk '/^sleep / { total += $2 } END { print total }' "$LOG")" = 600
+test "$(grep -c '^pack @duxit/cli-darwin-arm64@' "$LOG")" = 13
+test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
+
+: > "$LOG"
+SCENARIO=resume "$work/scripts/npm-publish.sh" "$work/artifacts"
+test "$(grep -c '^publish ' "$LOG")" = 1
+test "$(grep -c '^pack ' "$LOG")" = 6
 test "$(tail -1 "$LOG")" = 'publish ./npm/duxit'
 
 for scenario in broken empty; do

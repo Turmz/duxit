@@ -53,21 +53,26 @@ verify_binary() (
     ' "$1" "$2" <<< "$metadata"
 )
 
+# Registry metadata can lag publication by several minutes. Check quickly
+# at first, then once a minute. Ten minutes of waits per package at most.
+delays=(10 20 30 60 60 60 60 60 60 60 60 60)
+attempts=$((${#delays[@]} + 1))
 for dir in npm/cli-*; do
   id="$(package_id "$dir")"
   exe=duxit
   case "$dir" in npm/cli-win32-*) exe=duxit.exe ;; esac
-  for attempt in {1..12}; do
+  for ((attempt=1; attempt<=attempts; attempt++)); do
     if verify_binary "$id" "$exe"; then
       echo "Verified $id"
       break
     fi
-    if [[ "$attempt" == 12 ]]; then
+    if (( attempt == attempts )); then
       echo "Cannot download and verify $id. Refusing to publish @duxit/cli." >&2
       exit 1
     fi
-    echo "Waiting for $id ($attempt/12)" >&2
-    sleep 10
+    delay=${delays[attempt-1]}
+    echo "Waiting for $id (attempt $attempt/$attempts). Retrying in ${delay}s." >&2
+    sleep "$delay"
   done
 done
 publish npm/duxit
