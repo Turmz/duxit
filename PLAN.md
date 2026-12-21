@@ -4,10 +4,8 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — publish the two JSON schemas.** A new `duxit.json` points editors
-to a URL that returns 404. The CLI already validates files using the embedded
-schemas. Serving those same files fixes editor discovery without changing
-validation.
+**Next PR — check the commit being pushed.** Start with a regression test
+where an unstaged translation makes a broken commit pass the push hook.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -35,12 +33,12 @@ following capabilities. See the [changelog](CHANGELOG.md) for release history.
 A developer should be able to explain why an editor, a push hook and CI
 agree or differ. Tackle each source of disagreement in a separate PR.
 
-- [ ] **Serve the schemas.** In the [Pages workflow](.github/workflows/pages.yml),
-  copy the [config schema](crates/duxit-core/schema/config.v0.json) to
-  `/schema/v0.json` and the [rule schema](crates/duxit-core/schema/rule.v0.json)
-  to `/schema/rule.v0.json` in the site artifact. Check each published path
-  against its `$id`. Verify both live URLs return the corresponding JSON and
-  an editor can resolve the schema in a freshly initialized project.
+- [x] **Package the schemas.** The [Pages build](scripts/pages.mjs) checks
+  both public paths against the CLI schemas’ `$id` values. [CI](editors/vscode/test/schemas.js)
+  tests a fresh `duxit.json` and rule front matter with VS Code’s JSON service.
+- [ ] **Confirm the first deployment.** Check the [Pages workflow](.github/workflows/pages.yml)
+  verifies the live [config](https://duxit.dev/schema/v0.json) and
+  [rule](https://duxit.dev/schema/rule.v0.json) schemas against the deployed commit.
 - [ ] **Check the commit being pushed.** The [push hook](crates/duxit-cli/src/agent.rs)
   reads committed file contents, but the [engine](crates/duxit-core/src/engine.rs)
   still reads cross-file facts from disk. Start with a failing test where an

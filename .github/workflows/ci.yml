@@ -107,6 +107,11 @@ jobs:
           else
             node test/run.js "../../target/release/duxit$EXE"
           fi
+      - name: Check Pages schemas with a fresh project
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          node scripts/pages.mjs "$RUNNER_TEMP/duxit-site"
+          node editors/vscode/test/schemas.js "$RUNNER_TEMP/duxit-site" target/release/duxit
       - uses: actions/upload-artifact@v7
         if: matrix.os == 'ubuntu-latest'
         with:

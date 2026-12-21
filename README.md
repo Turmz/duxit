@@ -28,6 +28,10 @@ npx duxit check
 Runs on Linux, macOS and Windows (x64 and arm64). No Node process runs the checks: npm only
 installs the binary.
 
+The generated `duxit.json` links to the [config schema](https://duxit.dev/schema/v0.json)
+for editor suggestions and validation. The [rule schema](https://duxit.dev/schema/rule.v0.json)
+describes the YAML front matter in Markdown rules.
+
 ## Terminal report
 
 ![Duxit groups a blocking error and two fixable warnings by file](docs/terminal.svg)
