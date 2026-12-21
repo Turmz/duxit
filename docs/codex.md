@@ -7,7 +7,7 @@ versions may expose different events.
 
 ## Setup on Ubuntu and macOS
 
-From the repository root, with a Duxit build that includes Codex support, run
+Run these commands from the repository root.
 
 ```sh
 npm install -D @duxit/cli

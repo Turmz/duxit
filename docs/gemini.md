@@ -6,7 +6,7 @@ Use a Gemini CLI version that supports project hooks in `.gemini/settings.json`
 
 ## Setup on Ubuntu and macOS
 
-From the repository root, with a Duxit build that includes Gemini CLI support, run
+Run these commands from the repository root.
 
 ```sh
 npm install -D @duxit/cli

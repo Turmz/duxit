@@ -2,18 +2,26 @@
 
 ## Unreleased
 
-Add the [OpenCode project plugin](docs/opencode.md) for guarded writes, edit feedback and push checks.
+## 0.4.0
 
-Add [Cline workspace hooks](docs/cline.md) for edit advice, protected files and shell checks.
+Duxit adds six opt-in coding agent integrations. Run `duxit init --agent <name>`
+yourself in the project root and review the generated files before enabling them.
+Use `npx duxit` for a local npm installation. Existing projects can upgrade
+without changing `duxit.json`.
 
-Add [Windsurf Cascade hooks](docs/windsurf.md) for protected writes, edit reports and pushes.
+| Agent | Setup name | What to expect |
+| --- | --- | --- |
+| [Cursor](docs/cursor.md) | `cursor` | Edit advice and one follow-up for blocking errors in strict mode. |
+| [GitHub Copilot](docs/copilot.md) | `copilot` | Project hooks for Copilot CLI, VS Code and the cloud agent. |
+| [Antigravity CLI](docs/antigravity.md) | `antigravity` | Experimental feedback on Git changes before the next model call. |
+| [Windsurf Cascade](docs/windsurf.md) | `windsurf` | Protected writes and shell checks, with post-edit reports for the user. |
+| [Cline](docs/cline.md) | `cline` | Workspace scripts for edit feedback, command batches and completion tools. |
+| [OpenCode](docs/opencode.md) | `opencode` | A local plugin that appends findings to edit results and warns when the parent session goes idle. |
 
-Add experimental [Antigravity CLI hooks](docs/antigravity.md) for agy.
-
-Add [GitHub Copilot hooks](docs/copilot.md) for CLI, VS Code and cloud agent sessions.
-
-`duxit init --agent cursor` adds project hooks for protected files, edit
-feedback, pushes and one strict-mode follow-up. See [Cursor setup](docs/cursor.md).
+Duxit protects the new hook and plugin files across agents. In strict mode,
+recognized pushes can be blocked when outgoing commits contain new errors.
+Cline skips Git checks when multiple workspace roots make the target ambiguous.
+Keep `duxit check` in CI for tools and clients that can bypass hooks.
 
 ## 0.3.0
 

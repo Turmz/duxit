@@ -1,7 +1,6 @@
 # Antigravity CLI project hooks
 
-Use a Duxit build with Antigravity support and a version of Google's
-`agy` CLI that reads project hooks from `.agents/hooks.json`. This adapter
+Google’s `agy` CLI reads project hooks from `.agents/hooks.json`. This adapter
 is experimental. It has been tested with synthetic events. Verify it in
 a disposable workspace before relying on your client version.
 

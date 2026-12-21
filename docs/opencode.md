@@ -6,8 +6,7 @@ notification when a session goes idle with blocking errors.
 
 ## Setup on Ubuntu and macOS
 
-Use a Duxit build that includes OpenCode support. Run setup yourself from
-the workspace root.
+Run setup yourself from the workspace root.
 
 - For a local npm installation, run `npx --offline --no-install duxit init --agent opencode`.
 - For a standalone binary on PATH, run `duxit init --agent opencode`.

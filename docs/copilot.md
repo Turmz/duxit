@@ -1,6 +1,6 @@
 # GitHub Copilot project hooks
 
-On Ubuntu or macOS, use a build with Copilot support. Run
+On Ubuntu or macOS, run
 `npx --offline --no-install duxit init --agent copilot` with a local npm
 installation or `duxit init --agent copilot` with a standalone binary on PATH.
 Run setup yourself at the repository root. Inspect `.github/hooks/duxit.json`

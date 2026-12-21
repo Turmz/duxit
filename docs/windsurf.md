@@ -1,7 +1,6 @@
 # Windsurf Cascade workspace hooks
 
-On Ubuntu and macOS, use a Duxit build with Windsurf support. From the
-workspace root, run setup yourself.
+On Ubuntu and macOS, run setup yourself from the workspace root.
 
 - For a local npm install, run `npx --offline --no-install duxit init --agent windsurf`.
 - For a standalone binary on PATH, run `duxit init --agent windsurf`.

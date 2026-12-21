@@ -21,6 +21,13 @@ npx duxit init
 npx duxit check
 ```
 
-Docs: https://github.com/Turmz/duxit
+## Coding agents
+
+Run `npx duxit init --agent <name>` in the workspace root. Choose `claude`,
+`codex`, `gemini`, `cursor`, `copilot`, `antigravity` (experimental),
+`windsurf`, `cline` or `opencode`. Review the generated files before
+enabling the integration. See the [agent setup guides](https://duxit.dev/#agents).
+
+[Documentation](https://github.com/Turmz/duxit)
 
 Support: https://buymeacoffee.com/turmz
