@@ -1928,6 +1928,16 @@ fn opencode_checks_patches_shell_workdirs_edits_and_idle() {
     ] {
         assert!(call("before", tool, args)["deny"].is_string());
     }
+    let example = json!({"patchText":"*** Begin Patch\n*** Update File: README.md\n@@\n *** Delete File: duxit.json\n-old\n+new\n*** End Patch"});
+    assert_eq!(call("before", "apply_patch", example), json!({}));
+    for header in [
+        "*** Delete File:duxit.json",
+        "*** Add File:  duxit.json",
+        "*** Update File:duxit.json",
+    ] {
+        let patch = json!({"patchText":format!("*** Begin Patch\n{header}\n*** End Patch")});
+        assert!(call("before", "apply_patch", patch)["deny"].is_string());
+    }
     let idle = || call("idle", "", json!({}));
     let args = json!({"filePath":"a.html"});
     assert_eq!(call("before", "write", args.clone()), json!({}));

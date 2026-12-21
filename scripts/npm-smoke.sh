@@ -129,4 +129,36 @@ writeFileSync(filePath, '<input type="checkbox">')
 const result = { output: "written" }
 await hooks["tool.execute.after"]({ tool: "write", args: { filePath } }, result)
 assert.match(result.output, /^written[\s\S]*opencode-smoke\.html/)
+
+// Count scans without depending on the test workspace's Git status.
+import childProcess from "node:child_process"
+import { syncBuiltinESMExports } from "node:module"
+const scans = []
+childProcess.execFile = (_cmd, _args, _options, done) => ({
+  stdin: {
+    on() {},
+    end(input) {
+      scans.push(JSON.parse(input))
+      done(null, JSON.stringify({ warning: "remaining errors" }))
+    },
+  },
+})
+syncBuiltinESMExports()
+const notices = []
+const client = {
+  session: { get: async ({ path: { id } }) => {
+    if (id === "missing") throw new Error("session ended")
+    return { data: { id, parentID: id === "child" ? "root" : undefined } }
+  } },
+  tui: { showToast: async ({ body }) => notices.push(body.message) },
+}
+const bridge = await Duxit({ directory: process.cwd(), client })
+const idle = sessionID => bridge.event({ event: { type: "session.idle", properties: { sessionID } } })
+await idle("child")
+await idle("missing")
+await idle(undefined)
+assert.deepEqual(scans, [])
+await idle("root")
+assert.deepEqual(scans, [{ event: "idle" }])
+assert.deepEqual(notices, ["remaining errors"])
 JS

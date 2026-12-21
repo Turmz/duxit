@@ -46,6 +46,15 @@ export const Duxit = async ({ directory, client }) => {
     },
     event: async ({ event }) => {
       if (event.type !== "session.idle") return
+      const id = event.properties?.sessionID
+      if (!id) return
+      // Only a known top-level session should trigger a workspace scan.
+      try {
+        const { data } = await client.session.get({ path: { id } })
+        if (!data || data.parentID) return
+      } catch {
+        return
+      }
       const result = await check({ event: "idle" })
       if (result.warning) await notify(result.warning)
     },

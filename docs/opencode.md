@@ -39,7 +39,7 @@ Both cases were checked with OpenCode 1.19.6 using a local mock model.
 | --- | --- |
 | `tool.execute.before` | Protects policy and plugin files on recognized writes and patches. Checks Bash commands for policy writes, human-only operations and pushes. Strict mode blocks recognized pushes with new errors in outgoing commits. |
 | `tool.execute.after` | Appends edit advice and applicable Unslop questions to the existing tool result. |
-| `session.idle` | Checks Git changes in the workspace. Requests a warning in the TUI for blocking errors. No automatic retry. |
+| `session.idle` | Checks Git changes only when a top-level session goes idle. Child sessions and failed session lookups skip the scan. Requests a warning in the TUI for blocking errors. No automatic retry. |
 
 The plugin recognizes `write`, `edit`, `multiedit`, `apply_patch` and
 `bash`. Shell matching is heuristic. Shell writes and third-party tools

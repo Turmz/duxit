@@ -5,7 +5,7 @@ use super::{
 };
 use duxit_core::{Error, policy::Phase};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const FILE: &str = ".opencode/plugins/duxit.js";
 const PLUGIN: &str = include_str!("opencode.js");
@@ -101,7 +101,7 @@ pub(super) fn hook(input: &Value) -> Result<Value, Error> {
             .map(|p| lexical(&cwd.join(p)))
             .into_iter()
             .collect(),
-        "apply_patch" => super::codex::paths(&cwd, args["patchText"].as_str().unwrap_or_default()),
+        "apply_patch" => patch_paths(&cwd, args["patchText"].as_str().unwrap_or_default()),
         _ => return Ok(json!({})),
     };
     if event == "before"
@@ -115,4 +115,39 @@ pub(super) fn hook(input: &Value) -> Result<Value, Error> {
         return Ok(json!({"advice":advice}));
     }
     Ok(json!({}))
+}
+
+// OpenCode treats the first space as a context marker. Only trim the
+// filename, and only accept a move immediately after an update header.
+fn patch_paths(cwd: &Path, patch: &str) -> Vec<PathBuf> {
+    let mut lines = patch
+        .lines()
+        .skip_while(|line| line.trim() != "*** Begin Patch")
+        .skip(1)
+        .take_while(|line| line.trim() != "*** End Patch")
+        .peekable();
+    let mut paths = Vec::new();
+    while let Some(line) = lines.next() {
+        let update = line.strip_prefix("*** Update File:");
+        let Some(file) = update
+            .or_else(|| line.strip_prefix("*** Add File:"))
+            .or_else(|| line.strip_prefix("*** Delete File:"))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        paths.push(lexical(&cwd.join(file)));
+        if update.is_some()
+            && let Some(dest) = lines
+                .peek()
+                .and_then(|line| line.strip_prefix("*** Move to:"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            paths.push(lexical(&cwd.join(dest)));
+            lines.next();
+        }
+    }
+    paths
 }
