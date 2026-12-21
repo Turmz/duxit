@@ -162,4 +162,3 @@ See `docs/release.md`: repository protection, the `npm` environment and the rele
 - `release.yml` has not run yet; the first tag is its first test. linux-arm64 and darwin-x64
   are cross-built and not run in the release job. The linux-arm64 zig build was checked
   locally (a static aarch64 binary), but not run.
-- Cross-file facts (`index`) for the push check still come from disk, not from the commit.

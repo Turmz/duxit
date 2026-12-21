@@ -39,9 +39,23 @@ files or updates the working-tree index cache.
 A local fix to a missing translation still needs to be committed. A staged
 change to a token file cannot break a clean commit. Generated files outside
 Git, symlinks, submodules and untracked dependencies are absent from this
-view. Glob searches use the tracked file list. Local config, rule files,
-plugins, ignore settings in Duxit and the baseline still supply policy.
-This hook checks the current branch and does not parse arbitrary push refspecs.
+view. Glob searches use the tracked file list. This hook checks the current
+branch and does not parse arbitrary push refspecs.
+
+Starting at the command’s working directory, the hook uses the nearest
+`duxit.json` in the commit. That file supplies the mode, global and per-rule
+ignores, plugin list and options. The hook reads `.duxit/rules/*.md` and
+`.duxit/baseline.json` from the same commit. A local switch to advisory mode
+affects editing and completion immediately. It affects pushes once committed.
+
+Built-in plugins come from the running binary. For an external plugin,
+Duxit looks for `node_modules/<name>/package.json` in the project directory
+and then its parents, using the first installation it finds. It loads the
+package’s `duxit.rules` folder (default `rules`). Install dependencies from
+the matching lockfile. The hook does not verify installed versions or
+download missing packages. Missing plugins, unreadable policy files and
+linked policy paths produce hook errors. Clients may allow a push after
+a hook error, so keep CI enabled.
 
 ## What the hooks cannot stop, and what does
 

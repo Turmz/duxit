@@ -163,7 +163,7 @@ template.element: input[type=checkbox]
 
   <h2 id="agents">Set up your coding agent</h2>
   <p>Run the setup command yourself from the project root. With a local npm install, prefix it with <code>npx</code>. Open your agent’s guide to review the hooks before enabling them.</p>
-  <p>When an agent checks a push, Duxit reads outgoing files and their translations, style tokens and component handlers from the same commit. Commit a local translation fix before pushing. Project rules and configuration still come from your workspace.</p>
+  <p>When an agent checks a push, Duxit reads outgoing files and their translations, style tokens and component handlers from the same commit. The hook also uses committed settings, rules and baselines. Commit a local translation fix before pushing. External plugins come from your local installation.</p>
   <ul class="agents">
     <li>
       <a href="https://github.com/Turmz/duxit/blob/master/docs/antigravity.md">Antigravity CLI</a>
