@@ -119,6 +119,10 @@ pub fn text_with(
                 "  fix: replace with `{fix}` (rerun the same check with --fix)\n"
             ));
         }
+        if let Some(suggestion) = &p.suggestion {
+            let [before, after] = suggestion.preview();
+            out.push_str(&format!("  Review only\n    {before}\n    {after}\n"));
+        }
         if explained.insert(p.rule.as_str())
             && let Some(info) = rules.get(&p.rule)
         {

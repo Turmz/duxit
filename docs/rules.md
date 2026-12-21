@@ -23,6 +23,12 @@ as warnings. They leave the choice of replacement to the developer.
 | `duxit/i18n-attribute-exists` | An Angular translation marker such as `i18n-title` has no corresponding attribute or binding. |
 | `duxit/no-legacy-animations` | An import of `@angular/animations` or one of its subpaths. |
 
+For a small literal font size in a stylesheet, `duxit/min-input-font-size`
+suggests `1rem`. Inline attributes and utility classes still get advice
+without a replacement. If `duxit/no-px` also applies, `--fix` can convert
+`14px` to `0.875rem` while preserving the size. Increasing it to `1rem`
+remains a separate decision.
+
 The accessibility checks use static attributes on the element itself. They cannot
 determine runtime focus order, ancestor visibility or the full CSS cascade.
 For example, keep this project's legacy animation code out of the migration

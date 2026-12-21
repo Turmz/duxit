@@ -25,7 +25,9 @@ pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
         for span in &sheet.field_font_sizes {
             let size = &file.src[span.start..span.end];
             if small_size(size) {
-                hits.push(Hit::new(span.start, span.end, field_message(size)));
+                let mut hit = Hit::new(span.start, span.end, field_message(size));
+                hit.edit = Some(super::Edit::Review("1rem".into()));
+                hits.push(hit);
             }
         }
     }

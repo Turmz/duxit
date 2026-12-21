@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preview review-only changes in terminal and JSON reports. The small input
+  font rule suggests `1rem` for literal stylesheet sizes. JavaScript rules can
+  opt in with `fix: patch`. These suggestions never run under `--fix`.
+
 - Publish the CLI’s config and rule schemas on duxit.dev so editors can
   validate a freshly generated `duxit.json` without manual setup.
 

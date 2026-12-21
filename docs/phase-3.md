@@ -216,5 +216,5 @@ Phase 3 acceptance is met.
 - An import that does not resolve is skipped, so `known-op-token` may report a token that is
   defined in it. Add the folder to `scss.loadPaths`.
 - XLF ids are read by a small scanner, not an XML parser (entities stay as written).
-- Only safe fixes exist; `fix: patch` output comes later.
+- For review-only suggestions, see [the rule API](phase-5.md).
 - The SCSS indented syntax (`.sass`) is not supported.

@@ -142,6 +142,13 @@ template.element: input[type=checkbox]
 ```</code></pre>
   <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable 17 rules across two built-in plugins: <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a> adds nine warnings for issues such as small input text, hidden keyboard controls and disabled zoom, and <code>@duxit/angular</code> adds eight rules including <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>. For 36 opt-in design checks and a visual review checklist for agents, add <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
 
+  <h2>Review a suggested change</h2>
+  <p>Small input text can make iPhone Safari zoom in on focus. For <code>input { font-size: .875rem; }</code>, Duxit shows a preview so you can check how the larger text fits.</p>
+<pre><code>Review only
+  - .875rem
+  + 1rem</code></pre>
+  <p><code>duxit check --fix</code> applies safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size.</p>
+
   <h2>Where it runs</h2>
   <table>
     <thead><tr><th scope="col">Where</th><th scope="col">How</th></tr></thead>
