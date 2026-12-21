@@ -1973,3 +1973,145 @@ fn opencode_checks_patches_shell_workdirs_edits_and_idle() {
     assert_eq!(push(root), json!({}));
     assert_eq!(idle(), json!({}));
 }
+
+#[test]
+fn push_uses_committed_translation_ids_even_with_a_warm_cache() {
+    let dir = demo();
+    let root = dir.path();
+    let missing = r#"<unit id="other"/>"#;
+    let present = r#"<unit id="title"/>"#;
+    let xlf = "locale/en.xlf";
+    write(
+        root,
+        "duxit.json",
+        r#"{"mode":"strict","plugins":["@duxit/angular"]}"#,
+    );
+    write(root, xlf, missing);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "messages"]);
+    git(root, &["checkout", "-qb", "feature"]);
+    write(root, "app.html", r#"<p i18n="@@title">Title</p>"#);
+    git(root, &["add", "app.html"]);
+    git(root, &["commit", "-qm", "title"]);
+    let push = || hook(root, bash("git push")).1;
+    let clean = push();
+    assert!(
+        clean.to_string().contains("duxit/i18n-id-exists"),
+        "{clean}"
+    );
+    write(root, xlf, present);
+    assert!(duxit(root, &["check", "app.html"]).status.success());
+    let cache = root.join(".duxit/cache/index.json");
+    let warm = std::fs::read(&cache).unwrap();
+    assert_eq!(push(), clean);
+    assert_eq!(std::fs::read(&cache).unwrap(), warm);
+    assert_eq!(std::fs::read_to_string(root.join(xlf)).unwrap(), present);
+
+    git(root, &["commit", "-qam", "translated"]);
+    assert_eq!(push(), Value::Null);
+    write(root, xlf, missing);
+    git(root, &["add", xlf]);
+    assert_eq!(duxit(root, &["check", "app.html"]).status.code(), Some(1));
+    assert_eq!(push(), Value::Null);
+    // Deleting a tracked file locally or adding a new catalog cannot change HEAD.
+    std::fs::remove_file(root.join(xlf)).unwrap();
+    write(root, "locale/new.xlf", missing);
+    assert_eq!(push(), Value::Null);
+}
+
+#[test]
+fn push_resolves_committed_scss_imports_and_deletions_in_a_subproject() {
+    let dir = demo();
+    let root = dir.path();
+    let app = root.join("my app");
+    write(&app, "duxit.json", r#"{"mode":"strict"}"#);
+    write(
+        &app,
+        ".duxit/rules/tokens.md",
+        r#"---
+id: project/tokens
+severity: error
+files: "**/*.scss"
+options:
+  prefix: "--app-"
+  sources: []
+---
+Use defined tokens.
+
+```check
+builtin: custom-property-defined
+```
+"#,
+    );
+    let config = r#"{"compilerOptions":{"paths":{"theme/*":["styles/*"]}}}"#;
+    write(&app, "tsconfig.json", config);
+    let tokens = "styles/_tokens.scss";
+    let definition = ":root { --app-color: red; }\n";
+    write(&app, tokens, definition);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "tokens"]);
+    git(root, &["checkout", "-qb", "feature"]);
+    write(
+        &app,
+        "app.scss",
+        "@use 'theme/tokens';\n.a { color: var(--app-color); }\n",
+    );
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "use token"]);
+    let push = || hook(&app, bash("git push")).1;
+    assert_eq!(push(), Value::Null);
+    write(&app, "tsconfig.json", "{}");
+    std::fs::remove_file(app.join(tokens)).unwrap();
+    assert_eq!(duxit(&app, &["check", "app.scss"]).status.code(), Some(1));
+    assert_eq!(push(), Value::Null);
+    assert!(!app.join(tokens).exists());
+
+    write(&app, "tsconfig.json", config);
+    git(&app, &["add", "-u", "styles"]);
+    git(root, &["commit", "-qm", "remove tokens"]);
+    let clean = push();
+    assert!(clean.to_string().contains("project/tokens"), "{clean}");
+    write(&app, tokens, definition);
+    assert!(duxit(&app, &["check", "app.scss"]).status.success());
+    assert_eq!(push(), clean);
+    assert_eq!(
+        std::fs::read_to_string(app.join(tokens)).unwrap(),
+        definition
+    );
+}
+
+#[test]
+fn push_checks_sibling_components_from_the_same_commit() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    write(
+        root,
+        "duxit.json",
+        r#"{"mode":"strict","plugins":["@duxit/angular"],
+        "rules":{"duxit/no-menu-role-without-keys":{"severity":"error"}}}"#,
+    );
+    write(root, "menu.html", r#"<div role="menu"></div>"#);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "menu"]);
+    let push = || hook(root, bash("git push")).1;
+    let clean = push();
+    assert!(
+        clean
+            .to_string()
+            .contains("duxit/no-menu-role-without-keys"),
+        "{clean}"
+    );
+    let component = "menu.ts";
+    write(
+        root,
+        component,
+        "@Component({ templateUrl: './menu.html' })\nclass M { @HostListener('keydown') k() {} }\n",
+    );
+    assert!(duxit(root, &["check", "menu.html"]).status.success());
+    assert_eq!(push(), clean);
+    git(root, &["add", component]);
+    git(root, &["commit", "-qm", "handle keyboard"]);
+    std::fs::remove_file(root.join(component)).unwrap();
+    assert_eq!(push(), Value::Null);
+}
