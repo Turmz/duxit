@@ -301,24 +301,43 @@ impl Project {
     /// is an error. The baseline is loaded separately ([`Self::load_baseline`]),
     /// so `duxit baseline` can rebuild a broken one.
     pub fn load(root: &Path) -> Result<Self> {
-        Self::load_with_snapshot(root, None)
-    }
-
-    /// Keep project policy local while reading cross-file facts from a fixed tree.
-    pub fn load_with_snapshot(
-        root: &Path,
-        snapshot: Option<Box<dyn crate::index::Snapshot>>,
-    ) -> Result<Self> {
         let config = Config::load(&root.join(CONFIG_FILE))?;
         let mut rules = crate::plugins::load(root, &config.plugins)?;
         for (_, r) in rule::load_dir(&root.join(RULES_DIR))? {
             rules.push(r?);
         }
-        let index = match snapshot {
-            Some(tree) => Index::from_snapshot(root, &config.scss.load_paths, tree),
-            None => Index::new(root, &config.scss.load_paths),
+        Self::new(root.to_path_buf(), config, rules)
+    }
+
+    /// Read policy and cross-file facts from the same commit. Only external
+    /// plugin packages depend on the local installation.
+    pub fn load_snapshot(root: &Path, tree: Box<dyn crate::index::Snapshot>) -> Result<Self> {
+        let read = |path: &Path| {
+            String::from_utf8(tree.read(path)?)
+                .map_err(|e| Error::new(format!("{}: {e}", path.display())))
         };
-        Self::with_index(root.to_path_buf(), config, rules, index)
+        let config = Config::parse(&read(&root.join(CONFIG_FILE))?, CONFIG_FILE)?;
+        let mut rules = crate::plugins::load(root, &config.plugins)?;
+        let dir = root.join(RULES_DIR);
+        for path in tree
+            .paths()
+            .iter()
+            .filter(|p| p.parent() == Some(&dir) && p.extension().is_some_and(|ext| ext == "md"))
+        {
+            let mut rule = Rule::parse(&read(path)?, &path.display().to_string())?;
+            rule.path = Some(path.clone());
+            rules.push(rule);
+        }
+        let path = root.join(crate::baseline::BASELINE_FILE);
+        let baseline = if tree.paths().contains(&path) {
+            Some(Baseline::parse(&read(&path)?)?)
+        } else {
+            None
+        };
+        let index = Index::from_snapshot(root, &config.scss.load_paths, tree);
+        let mut project = Self::with_index(root.to_path_buf(), config, rules, index)?;
+        project.baseline = baseline;
+        Ok(project)
     }
 
     /// Load `.duxit/baseline.json`, if the project has one.

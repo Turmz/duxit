@@ -70,7 +70,11 @@ impl Baseline {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(Error::new(format!("{BASELINE_FILE}: {e}"))),
         };
-        let b: Baseline = serde_json::from_str(&text).map_err(|e| {
+        Self::parse(&text).map(Some)
+    }
+
+    pub(crate) fn parse(text: &str) -> Result<Self> {
+        let b: Baseline = serde_json::from_str(text).map_err(|e| {
             Error::new(format!(
                 "{BASELINE_FILE}: {e} (run `duxit baseline` to rebuild it)"
             ))
@@ -81,7 +85,7 @@ impl Baseline {
                 b.version
             )));
         }
-        Ok(Some(b))
+        Ok(b)
     }
 
     pub fn write(&self, root: &Path) -> Result<()> {

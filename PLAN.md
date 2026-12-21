@@ -4,8 +4,9 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — check policy inputs on push.** Start with a strict project
-where an unstaged switch to advisory mode lets a broken commit through.
+**Next PR — exercise the upgrade path.** Start with a project that has
+existing violations and verify what changes when it adopts a baseline
+and introduces one new error.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -44,10 +45,9 @@ agree or differ. Tackle each source of disagreement in a separate PR.
   [Agent tests](crates/duxit-cli/tests/agent.rs) compare clean and dirty
   trees for translations, imported tokens and component keyboard handlers,
   including deleted files and a warm working-tree cache.
-- [ ] **Cover policy inputs too.** Test an unstaged change to the config,
-  baseline, ignores or project rules while pushing. Document how installed
-  plugins are resolved. Report unavailable inputs instead of silently
-  combining two revisions.
+- [x] **Cover policy inputs too.** [Hook tests](crates/duxit-cli/tests/agent.rs)
+  cover committed config, ignores, baselines, project rules and missing
+  plugins. See [plugin resolution on push](docs/phase-4.md#cross-file-checks-on-push).
 - [ ] **Exercise the upgrade path.** On a synthetic project with existing
   violations, record a baseline, introduce one new error and run the CLI,
   an agent hook and CI. The old finding stays a warning, the edit gets

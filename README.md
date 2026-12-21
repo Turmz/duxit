@@ -228,6 +228,10 @@ For 36 opt-in design checks and a visual review checklist for agents, add
 | AI agents | `duxit mcp`: the rules for a file, a rule's text, a check of unsaved text, optional rule proposals | [docs/mcp.md](docs/mcp.md) |
 | GitHub | `uses: Turmz/duxit@master`: problems as notes on the pull request | [docs/github-action.md](docs/github-action.md) |
 
+Agent push checks use committed files, config, ignores, project rules and
+baselines. Edit and completion checks use your workspace. External plugins
+come from the [local installation](docs/phase-4.md#cross-file-checks-on-push).
+
 ## Status
 
 [npm package](https://www.npmjs.com/package/@duxit/cli) · [Release notes](CHANGELOG.md) · [Roadmap](PLAN.md) · [Windows guide](docs/windows.md)

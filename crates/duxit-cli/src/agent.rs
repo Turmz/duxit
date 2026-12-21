@@ -385,14 +385,19 @@ fn check_changed(cwd: &Path, phase: Phase) -> Result<Option<(String, usize)>, Er
 /// Check the committed version of each file that `git push` sends. `None`
 /// when `cwd` is not in a duxit project or nothing is outgoing.
 fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
-    let Ok(root) = find_root(cwd) else {
+    let Some(top) = git_top(cwd) else {
         return Ok(None);
     };
-    let head = git_text(&root, &["rev-parse", "--verify", "HEAD"])
+    let head = git_text(&top, &["rev-parse", "--verify", "HEAD"])
         .ok_or_else(|| Error::new("cannot resolve the commit to push"))?;
-    let (top, base) = top_and_base(&root, &head)?;
+    let tree = Commit::new(top, head)?;
+    let cwd = dunce::canonicalize(cwd).map_err(|e| Error::new(e.to_string()))?;
+    let Some(root) = tree.project_root(&cwd)? else {
+        return Ok(None);
+    };
+    let base = comparison_base(root, &tree.head)?;
     let names = git(
-        &root,
+        root,
         &[
             "diff",
             "-z",
@@ -400,11 +405,11 @@ fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
             "--no-renames",
             "--diff-filter=d",
             &base,
-            &head,
+            &tree.head,
         ],
     )
     .ok_or_else(|| Error::new("cannot list outgoing changes"))?;
-    let paths: Vec<_> = under(&top, &root, &names)
+    let paths: Vec<_> = under(&tree.top, root, &names)
         .into_iter()
         .filter(|p| {
             p.extension()
@@ -415,7 +420,6 @@ fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
     if paths.is_empty() {
         return Ok(None);
     }
-    let tree = Commit::new(top, head)?;
     let mut files = Vec::new();
     for path in paths {
         if tree.paths.contains(&path) {
@@ -423,11 +427,10 @@ fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
             files.push((path, bytes));
         }
     }
-    let mut project = Project::load_with_snapshot(&root, Some(Box::new(tree)))?;
+    let project = Project::load_snapshot(root, Box::new(tree))?;
     for note in &project.notes {
         eprintln!("duxit: note: {note}");
     }
-    project.load_baseline()?;
     files.retain(|(p, _)| !project.ignore.is_match(project.rel(p)));
     let outcome = project.check_contents(&files, Some(Phase::Push))?;
     let rules = report::rule_info(&project);
@@ -567,15 +570,13 @@ fn git_text(dir: &Path, args: &[&str]) -> Option<String> {
     git(dir, args).map(|b| String::from_utf8_lossy(&b).trim_end().to_string())
 }
 
-/// The repository's top folder (resolved) and the commit to compare with:
-/// the merge-base with the pull request's base branch (`GITHUB_BASE_REF`),
-/// else with the upstream branch; without one (a new branch
-/// before its first push), with the default branch; else `HEAD`.
-fn top_and_base(root: &Path, head: &str) -> Result<(PathBuf, String), Error> {
-    let top = git_text(root, &["rev-parse", "--show-toplevel"])
-        .ok_or_else(|| Error::new("--changed needs a git repository"))?;
-    let top = PathBuf::from(top);
-    let top = dunce::canonicalize(&top).unwrap_or(top);
+fn git_top(root: &Path) -> Option<PathBuf> {
+    let top = PathBuf::from(git_text(root, &["rev-parse", "--show-toplevel"])?);
+    Some(dunce::canonicalize(&top).unwrap_or(top))
+}
+
+/// Compare against the PR base, upstream or default branch.
+fn comparison_base(root: &Path, head: &str) -> Result<String, Error> {
     // In a GitHub pull request, compare with the branch it targets, not a
     // guess: a PR into `release` must not count `main`'s files as changed.
     let pr_base = std::env::var("GITHUB_BASE_REF")
@@ -616,7 +617,7 @@ fn top_and_base(root: &Path, head: &str) -> Result<(PathBuf, String), Error> {
         // A new repository, or one without a main branch: only uncommitted work.
         None => head.into(),
     };
-    Ok((top, base))
+    Ok(base)
 }
 
 // Git's -z output contains native filename bytes, including tabs and newlines.
@@ -643,7 +644,8 @@ fn under(top: &Path, root: &Path, names: &[u8]) -> Vec<PathBuf> {
 /// Every changed path under `root`, deleted files included. Renames count
 /// as a delete and an add, so a rule moved away is still listed.
 fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
-    let (top, base) = top_and_base(root, "HEAD")?;
+    let top = git_top(root).ok_or_else(|| Error::new("--changed needs a git repository"))?;
+    let base = comparison_base(root, "HEAD")?;
     let mut names = Vec::new();
     for args in [
         &["diff", "-z", "--name-only", "--no-renames", base.as_str()][..],
@@ -674,6 +676,7 @@ struct Commit {
     top: PathBuf,
     head: String,
     paths: BTreeSet<PathBuf>,
+    links: BTreeSet<PathBuf>,
 }
 
 impl Commit {
@@ -681,14 +684,57 @@ impl Commit {
         let listing = git(&top, &["ls-tree", "-rz", &head])
             .ok_or_else(|| Error::new("cannot list files in the outgoing commit"))?;
         let mut paths = BTreeSet::new();
-        for entry in listing.split(|b| *b == 0).filter(|e| e.starts_with(b"100")) {
+        let mut links = BTreeSet::new();
+        for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
             let name = entry
                 .splitn(2, |b| *b == b'\t')
                 .nth(1)
                 .ok_or_else(|| Error::new("cannot read file name in the outgoing commit"))?;
-            paths.insert(top.join(git_path(name)));
+            let path = top.join(git_path(name));
+            if entry.starts_with(b"100") {
+                paths.insert(path);
+            } else {
+                links.insert(path);
+            }
         }
-        Ok(Self { top, head, paths })
+        Ok(Self {
+            top,
+            head,
+            paths,
+            links,
+        })
+    }
+
+    // Local deletions and untracked nested configs must not redirect a push.
+    fn project_root<'a>(&self, cwd: &'a Path) -> Result<Option<&'a Path>, Error> {
+        for root in cwd.ancestors().take_while(|d| d.starts_with(&self.top)) {
+            let config = root.join(CONFIG_FILE);
+            if self.links.contains(&config) {
+                return Err(Error::new(format!(
+                    "{} must be a regular committed file",
+                    config.display()
+                )));
+            }
+            if self.paths.contains(&config) {
+                let rules = root.join(RULES_DIR);
+                if let Some(path) = self.links.iter().find(|p| {
+                    **p == root.join(".duxit")
+                        || **p == rules
+                        || **p == root.join(BASELINE_FILE)
+                        || (p.parent() == Some(&rules) && p.extension().is_some_and(|e| e == "md"))
+                }) {
+                    return Err(Error::new(format!(
+                        "cannot load committed policy through a link or submodule: {}",
+                        path.display()
+                    )));
+                }
+                return Ok(Some(root));
+            }
+        }
+        if find_root(cwd).is_ok() {
+            return Err(Error::new("no committed duxit.json for this push"));
+        }
+        Ok(None)
     }
 }
 

@@ -965,8 +965,13 @@ fn codex_handles_multi_file_patches_moves_and_policy() {
         "deny"
     );
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
-    assert_eq!(call(push), Value::Null);
     assert_eq!(call(json!({"hook_event_name":"Stop"})), Value::Null);
+    assert_eq!(
+        call(push.clone())["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
+    assert_eq!(call(push), Value::Null);
     write(root, "a.html", "<p>Ready</p>");
     write(root, "src/field name.html", "<p>Ready</p>");
     assert_eq!(patch("PostToolUse", body), Value::Null);
@@ -1146,8 +1151,10 @@ fn gemini_handles_file_edits_shell_policy_push_and_stop() {
     git(root, &["commit", "-qm", "form"]);
     assert_eq!(shell_event("git push origin HEAD")["decision"], "deny");
 
-    // Advisory mode allows push and stop; clean file clears advice.
+    // Push uses committed policy. Stop uses local settings.
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(shell_event("git push origin HEAD")["decision"], "deny");
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
     assert_eq!(shell_event("git push origin HEAD"), Value::Null);
     assert_eq!(call(json!({"hook_event_name":"AfterAgent"})), Value::Null);
     write(root, "a.html", "<p>Ready</p>");
@@ -1298,6 +1305,8 @@ fn cursor_checks_edits_shell_and_one_completed_stop() {
     git(root, &["commit", "-qm", "form"]);
     assert_eq!(shell("git push origin HEAD")["permission"], "deny");
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(shell("git push origin HEAD")["permission"], "deny");
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
     assert_eq!(shell("git push origin HEAD")["permission"], "allow");
     assert_eq!(stop("completed", 0), json!({}));
     write(root, "a.html", "<p>Ready</p>");
@@ -1428,6 +1437,8 @@ fn copilot_cli_cloud_and_vscode_share_policy() {
     };
     assert_eq!(push()["permissionDecision"], "deny");
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(push()["permissionDecision"], "deny");
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
     assert_eq!(push(), Value::Null);
     write(root, "a.html", "<p>Ready</p>");
     assert_eq!(
@@ -1539,6 +1550,8 @@ fn antigravity_protects_writes_advises_before_invocation_and_retries_once() {
     git(root, &["commit", "-qm", "form"]);
     assert_eq!(shell("git push origin HEAD")["decision"], "deny");
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(shell("git push origin HEAD")["decision"], "deny");
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
     assert_eq!(shell("git push origin HEAD")["decision"], "allow");
     assert_eq!(stop(0, false), Value::Null);
 }
@@ -1666,6 +1679,8 @@ fn windsurf_blocks_via_stderr_and_reports_edits_as_text() {
     assert_eq!(denied.status.code(), Some(2));
     assert!(text(&denied.stderr).contains("do not push"));
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(shell("git push origin HEAD").status.code(), Some(2));
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
     assert!(shell("git push origin HEAD").status.success());
 }
 
@@ -1821,6 +1836,8 @@ fn cline_protects_edits_and_batches_and_returns_context() {
         true
     );
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert_eq!(push()["cancel"], true);
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
     assert_eq!(push(), allow);
     assert_eq!(finish(), allow);
 }
@@ -1970,6 +1987,8 @@ fn opencode_checks_patches_shell_workdirs_edits_and_idle() {
     let clean = demo();
     assert_eq!(push(clean.path()), json!({}));
     write(root, "duxit.json", r#"{"mode":"advisory"}"#);
+    assert!(push(root)["deny"].is_string());
+    git(root, &["commit", "-qm", "advisory", "--", "duxit.json"]);
     assert_eq!(push(root), json!({}));
     assert_eq!(idle(), json!({}));
 }
@@ -2159,4 +2178,119 @@ fn push_preserves_non_utf8_git_paths() {
         "{reply}"
     );
     assert!(reply.to_string().contains("no-native-checkbox"));
+}
+
+#[test]
+fn push_reads_policy_from_the_commit_even_when_local_policy_is_missing() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    write(root, "web/app.html", "<input type=\"checkbox\">");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "bad form"]);
+    let push = || hook(&root.join("web"), bash("git push")).1;
+    let clean = push();
+    assert_eq!(clean["hookSpecificOutput"]["permissionDecision"], "deny");
+    for config in [
+        r#"{"mode":"advisory"}"#,
+        r#"{"mode":"strict","ignore":["web/**"]}"#,
+        r#"{"mode":"strict","rules":{"opticaal/no-native-checkbox":{"ignore":["web/**"]}}}"#,
+    ] {
+        write(root, "duxit.json", config);
+        assert_eq!(push(), clean, "{config}");
+    }
+    write(root, "duxit.json", r#"{"mode":"strict"}"#);
+    write(root, "web/duxit.json", "{}");
+    assert_eq!(push(), clean);
+    std::fs::remove_file(root.join("web/duxit.json")).unwrap();
+    let rule = ".duxit/rules/no-native-checkbox.md";
+    std::fs::remove_file(root.join(rule)).unwrap();
+    assert_eq!(push(), clean);
+    write(root, rule, RULE);
+    std::fs::remove_file(root.join("duxit.json")).unwrap();
+    assert_eq!(push(), clean);
+    write(root, "duxit.json", r#"{"mode":"strict"}"#);
+    assert!(duxit(root, &["baseline"]).status.success());
+    assert_eq!(push(), clean);
+    git(root, &["add", ".duxit/baseline.json"]);
+    git(root, &["commit", "-qm", "accept current findings"]);
+    std::fs::remove_file(root.join(".duxit/baseline.json")).unwrap();
+    assert_eq!(push(), Value::Null);
+}
+
+#[test]
+fn push_reports_missing_committed_plugin_and_finds_a_hoisted_install() {
+    let dir = demo();
+    let root = dir.path();
+    let app = root.join("web");
+    git(root, &["checkout", "-qb", "feature"]);
+    write(
+        &app,
+        "duxit.json",
+        r#"{"mode":"strict","plugins":["team-rules"]}"#,
+    );
+    write(&app, "app.html", "<input type=\"checkbox\">");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "use plugin"]);
+    write(&app, "duxit.json", "{}");
+    let push = || {
+        let mut input = bash("git push");
+        input["cwd"] = json!(app);
+        raw_hook(&app, "claude", input)
+    };
+    let missing = push();
+    assert!(!missing.status.success());
+    assert!(
+        text(&missing.stderr).contains("plugin `team-rules` is not installed"),
+        "{}",
+        text(&missing.stderr)
+    );
+    write(root, "node_modules/team-rules/package.json", "{}");
+    write(root, "node_modules/team-rules/rules/checkbox.md", RULE);
+    let response: Value = serde_json::from_slice(&push().stdout).unwrap();
+    assert_eq!(response["hookSpecificOutput"]["permissionDecision"], "deny");
+}
+
+#[cfg(unix)]
+#[test]
+fn push_reports_an_unavailable_committed_rule_instead_of_following_a_link() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    write(root, "form.html", "<p>Form</p>");
+    std::os::unix::fs::symlink("missing", root.join(".duxit/rules/link.md")).unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "linked policy"]);
+    let mut input = bash("git push");
+    input["cwd"] = json!(root);
+    let response = raw_hook(root, "claude", input);
+    assert!(!response.status.success());
+    assert!(text(&response.stderr).contains("link.md"));
+}
+
+#[test]
+fn push_keeps_committed_ignores_and_excludes_local_rules() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    write(
+        root,
+        "duxit.json",
+        r#"{"mode":"strict","ignore":["legacy/**"],
+        "rules":{"opticaal/no-native-checkbox":{"ignore":["app.html"]}}}"#,
+    );
+    for file in ["app.html", "legacy/app.html"] {
+        write(root, file, "<input type=\"checkbox\">");
+    }
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "ignore legacy files"]);
+    write(root, "duxit.json", r#"{"mode":"strict"}"#);
+    write(
+        root,
+        ".duxit/rules/local.md",
+        &RULE.replace("opticaal/no-native-checkbox", "local/checkbox"),
+    );
+    git(root, &["add", "-A"]);
+    assert_eq!(duxit(root, &["check", "app.html"]).status.code(), Some(1));
+    assert_eq!(hook(root, bash("git push")), (0, Value::Null));
 }

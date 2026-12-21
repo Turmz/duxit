@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Agent push checks use the committed configuration, ignore patterns,
+  Markdown rules and baseline. Local changes still guide editing and
+  completion. External plugins use the installed packages.
+
 - Preview review-only changes in terminal and JSON reports. The small input
   font rule suggests `1rem` for literal stylesheet sizes. JavaScript rules can
   opt in with `fix: patch`. These suggestions never run under `--fix`.
