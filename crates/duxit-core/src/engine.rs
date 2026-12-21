@@ -181,7 +181,7 @@ impl ActiveRule {
     }
 }
 
-fn globs(patterns: &[String], what: &str) -> Result<GlobSet> {
+pub(crate) fn globs(patterns: &[String], what: &str) -> Result<GlobSet> {
     let mut b = GlobSetBuilder::new();
     for p in patterns {
         let glob = GlobBuilder::new(p)
@@ -394,6 +394,13 @@ impl Project {
                 Some(s) => merged_options(&r, &s.options)?,
                 None => r.options.clone(),
             };
+            if r.check
+                .patterns
+                .iter()
+                .any(|p| matches!(p,Pattern::Builtin(name) if name=="test-file-exists"))
+            {
+                checks::validate_test_pattern(&options, &r.id)?;
+            }
             let severity = match settings.and_then(|s| s.severity) {
                 Some(SeverityOverride::Off) => continue,
                 Some(SeverityOverride::Warning) => Severity::Warning,

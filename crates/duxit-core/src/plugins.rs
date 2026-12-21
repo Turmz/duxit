@@ -109,38 +109,16 @@ pub fn load_each(root: &Path, plugins: &[String]) -> Result<Vec<(PathBuf, Result
         .map(|r| (r.path.clone().unwrap_or_default(), Ok(r)))
         .collect();
     for name in plugins.iter().filter(|p| !NAMES.contains(&p.as_str())) {
-        let valid = !name.is_empty()
-            && name.split('/').count() <= 2
-            && name
-                .split('/')
-                .all(|c| !c.is_empty() && c != "." && c != "..");
-        let pkg = root
-            .ancestors()
-            .map(|d| d.join("node_modules").join(name))
-            .find(|d| valid && d.join("package.json").is_file())
-            .ok_or_else(|| {
-                Error::new(format!(
-                    "{CONFIG_FILE}: plugin `{name}` is not installed (no node_modules/{name}/package.json); run npm install, or remove it from `plugins` (built in: {})",
-                    NAMES.join(", ")
-                ))
-            })?;
-        let manifest = pkg.join("package.json");
-        let json: serde_json::Value = std::fs::read_to_string(&manifest)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .ok_or_else(|| Error::new(format!("{}: not valid JSON", manifest.display())))?;
-        let dir = json["duxit"]["rules"].as_str().unwrap_or("rules");
-        if dir.split(['/', '\\']).any(|c| c == "..") || Path::new(dir).is_absolute() {
-            return Err(Error::new(format!(
-                "{}: `duxit.rules` must be a folder inside the package",
-                manifest.display()
-            )));
-        }
-        let found = rule::load_dir(&pkg.join(dir))?;
-        if found.is_empty() {
+        let (pkg, json) = package(root, name)?;
+        let dir = folder(&pkg, &json, "rules")?;
+        let found = rule::load_dir(&dir)?;
+        if found.is_empty()
+            && (!json["duxit"]["rules"].is_null()
+                || rule::markdown_paths(&review_folder(&pkg, &json)?)?.is_empty())
+        {
             return Err(Error::new(format!(
                 "plugin `{name}` has no rule files in {}",
-                pkg.join(dir).display()
+                dir.display()
             )));
         }
         for (path, r) in found {
@@ -179,6 +157,56 @@ pub fn parse(plugin: &str, file: &str, text: &str) -> Result<Rule> {
     let mut rule = Rule::parse(text, &path)?;
     rule.path = Some(PathBuf::from(path));
     Ok(rule)
+}
+
+pub(crate) fn package(root: &Path, name: &str) -> Result<(PathBuf, serde_json::Value)> {
+    let valid = !name.is_empty()
+        && !name.contains(['\\', ':'])
+        && name.split('/').count() <= 2
+        && name
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..");
+    let pkg = root
+            .ancestors()
+            .map(|d| d.join("node_modules").join(name))
+            .find(|d| valid && d.join("package.json").is_file())
+            .ok_or_else(|| {
+                Error::new(format!(
+                    "{CONFIG_FILE}: plugin `{name}` is not installed (no node_modules/{name}/package.json); run npm install, or remove it from `plugins` (built in: {})",
+                    NAMES.join(", ")
+                ))
+            })?;
+    let manifest = pkg.join("package.json");
+    let json: serde_json::Value = std::fs::read_to_string(&manifest)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| Error::new(format!("{}: not valid JSON", manifest.display())))?;
+
+    Ok((pkg, json))
+}
+
+fn folder(pkg: &Path, json: &serde_json::Value, key: &str) -> Result<PathBuf> {
+    let manifest = pkg.join("package.json");
+    let dir = json["duxit"][key].as_str().unwrap_or(key);
+    if dir.contains(':')
+        || dir.starts_with('\\')
+        || dir.split(['/', '\\']).any(|c| c == "..")
+        || Path::new(dir).is_absolute()
+    {
+        return Err(Error::new(format!(
+            "{}: `duxit.{key}` must be a folder inside the package",
+            manifest.display()
+        )));
+    }
+
+    Ok(pkg.join(dir))
+}
+
+pub(crate) fn review_folder(pkg: &Path, json: &serde_json::Value) -> Result<PathBuf> {
+    if json["duxit"]["review"].is_null() && pkg.join(".duxit/review").is_dir() {
+        return Ok(pkg.join(".duxit/review"));
+    }
+    folder(pkg, json, "review")
 }
 
 #[cfg(test)]

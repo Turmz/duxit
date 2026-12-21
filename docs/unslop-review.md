@@ -1,3 +1,7 @@
+---
+id: unslop/visual-review
+files: ["**/*.{html,jsx,tsx,vue,svelte,css,scss}"]
+---
 ## Unslop visual review
 
 Before finishing a UI change, inspect the rendered screen at desktop and mobile widths.

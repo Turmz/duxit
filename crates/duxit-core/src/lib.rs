@@ -15,6 +15,7 @@ pub mod plugins;
 pub mod policy;
 pub mod proposal;
 pub mod report;
+pub mod review;
 pub mod rule;
 pub mod schema;
 pub mod testing;

@@ -927,6 +927,7 @@ fn codex_handles_multi_file_patches_moves_and_policy() {
     for header in [
         "*** Delete File: duxit.json",
         "*** Add File: .duxit/rules/new.md",
+        "*** Add File: .duxit/review/new.md",
         "*** Update File: .codex/hooks.json",
         "*** Update File: .codex/config.toml",
         "  *** Add File: .codex/config.toml",
@@ -975,6 +976,22 @@ fn codex_handles_multi_file_patches_moves_and_policy() {
     write(root, "a.html", "<p>Ready</p>");
     write(root, "src/field name.html", "<p>Ready</p>");
     assert_eq!(patch("PostToolUse", body), Value::Null);
+    write(
+        root,
+        ".duxit/review/all.md",
+        "---\nid: team/all\nfiles: '**/*.html'\n---\nCheck both controls",
+    );
+    write(
+        root,
+        ".duxit/review/src.md",
+        "---\nid: team/src\nfiles: ['src/**']\n---\nCheck src controls",
+    );
+    let reply = patch("PostToolUse", body);
+    let advice = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert_eq!(advice.matches("Check both controls").count(), 1);
+    assert!(advice.contains("Check src controls"));
 }
 
 #[test]
@@ -2293,4 +2310,78 @@ fn push_keeps_committed_ignores_and_excludes_local_rules() {
     git(root, &["add", "-A"]);
     assert_eq!(duxit(root, &["check", "app.html"]).status.code(), Some(1));
     assert_eq!(hook(root, bash("git push")), (0, Value::Null));
+}
+
+#[test]
+fn review_only_plugin_and_project_questions_reach_clean_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "duxit.json",
+        r#"{"mode":"strict","plugins":["team-guides"],"ignore":["apps/generated/**"]}"#,
+    );
+    write(
+        root,
+        "node_modules/team-guides/package.json",
+        r#"{"duxit":{"review":"questions"}}"#,
+    );
+    write(
+        root,
+        "node_modules/team-guides/questions/async.md",
+        "---\nid: team/async\nfiles: ['**/*.ts']\n---\nWhat can race?",
+    );
+    write(
+        root,
+        ".duxit/review/model.md",
+        include_str!("../../../docs/examples/view-model.md"),
+    );
+    let edit = |path: &str| {
+        write(root, path, "export class CartViewModel {}");
+        hook(root, edit_event("PostToolUse", root, path)).1
+    };
+    let msg = edit("apps/shop/CartViewModel.ts");
+    let text = msg["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(text.contains("What can race?") && text.contains("finish out of order"));
+    assert!(!edit("other.ts").to_string().contains("finish out of order"));
+    assert_eq!(edit("apps/generated/CartViewModel.ts"), Value::Null);
+    assert!(duxit(root, &["check"]).status.success());
+}
+
+#[test]
+fn test_file_check_uses_the_outgoing_tree() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    write(root, "duxit.json", r#"{"mode":"strict"}"#);
+    write(
+        root,
+        ".duxit/rules/tests.md",
+        include_str!("../../../docs/examples/test-file-exists.md"),
+    );
+    write(
+        root,
+        "apps/shop/CartViewModel.ts",
+        "export class CartViewModel {}",
+    );
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "add model"]);
+    write(
+        root,
+        "packages/shop/test/cart/CartViewModelTest.ts",
+        "// test",
+    );
+    assert!(
+        duxit(root, &["check", "apps/shop/CartViewModel.ts"])
+            .status
+            .success()
+    );
+    let push = || hook(root, bash("git push")).1;
+    let msg = push();
+    assert!(msg.to_string().contains("team/view-model-test"), "{msg}");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "test model"]);
+    assert!(!push().to_string().contains("team/view-model-test"));
 }

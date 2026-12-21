@@ -84,6 +84,7 @@ pub struct Index {
     cache: RefCell<Cache>,
     dirty: RefCell<bool>,
     globbed: RefCell<HashMap<Vec<String>, Vec<PathBuf>>>,
+    test_files: RefCell<HashMap<String, BTreeMap<String, Vec<String>>>>,
 }
 
 /// TS source that reads key events: `keydown`/`keyup` listeners or arrow keys.
@@ -183,6 +184,7 @@ impl Index {
             ts_paths: ts_paths(root, |p| std::fs::read_to_string(p).ok()),
             cache: RefCell::new(cache),
             dirty: RefCell::new(false),
+            test_files: RefCell::default(),
             globbed: RefCell::new(HashMap::new()),
         }
     }
@@ -198,6 +200,7 @@ impl Index {
             ts_paths: Vec::new(),
             cache: RefCell::default(),
             dirty: RefCell::default(),
+            test_files: RefCell::default(),
             globbed: RefCell::default(),
         };
         index.ts_paths = ts_paths(root, |path| index.read_snapshot(path));
@@ -304,6 +307,32 @@ impl Index {
         );
         *self.dirty.borrow_mut() = true;
         Some(facts)
+    }
+
+    /// Walk once per test pattern. Compare stems literally so characters
+    /// like brackets in a source name cannot change the glob.
+    pub(crate) fn has_test(&self, pattern: &str, rel: &str) -> bool {
+        let mut cache = self.test_files.borrow_mut();
+        let by_name = cache.entry(pattern.to_owned()).or_insert_with(|| {
+            let mut names = BTreeMap::<String, Vec<String>>::new();
+            for path in self.files(&[pattern.replace("{name}", "*")]) {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    names
+                        .entry(name.to_owned())
+                        .or_default()
+                        .push(self.rel(&path));
+                }
+            }
+            names
+        });
+        let stem = Path::new(rel)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let name = pattern.rsplit('/').next().unwrap().replace("{name}", &stem);
+        by_name
+            .get(&name)
+            .is_some_and(|paths| paths.iter().any(|p| p != rel))
     }
 
     /// Files under the root that match `globs` (relative, `/`-separated),

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Projects and plugins can supply file-specific review questions to agent
+  hooks and MCP. See [review questions](docs/review.md).
+- Add an opt-in `builtin: test-file-exists` rule to require a matching test file.
+
 ## 0.4.1
 
 ### Rule patterns

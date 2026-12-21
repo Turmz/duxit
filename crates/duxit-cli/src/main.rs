@@ -8,7 +8,6 @@ mod agent;
 mod lsp;
 mod mcp;
 mod paths;
-mod review;
 mod terminal;
 
 use clap::{Parser, Subcommand, ValueEnum};

@@ -255,17 +255,13 @@ fn edit_message(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<String>, Error
     for path in paths {
         let file = canonical(&path);
         if file.is_file()
-            && file
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| EXTENSIONS.contains(&e))
             && let Some(root) = project_root(&file)
         {
             groups.entry(root).or_default().push(file);
         }
     }
     let mut text = String::new();
-    let mut review = "";
+    let mut review = String::new();
     for (root, paths) in groups {
         let mut project = load(&root)?;
         project.load_baseline()?;
@@ -273,14 +269,24 @@ fn edit_message(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<String>, Error
         if files.is_empty() {
             continue;
         }
-        let outcome = project.check_files(&files, Some(Phase::Edit))?;
-        if let Some(guidance) = files
-            .iter()
-            .map(|file| crate::review::guidance(&project, &project.rel(file)))
-            .find(|s| !s.is_empty())
-        {
-            review = guidance;
+
+        let rels: Vec<_> = files.iter().map(|file| project.rel(file)).collect();
+        match duxit_core::review::guidance(&project, &rels) {
+            Ok(guidance) => review.push_str(&guidance),
+            Err(e) => review.push_str(&format!("Could not load review questions: {e}\n")),
         }
+        let files: Vec<_> = files
+            .into_iter()
+            .filter(|file| {
+                file.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| EXTENSIONS.contains(&e))
+            })
+            .collect();
+        if files.is_empty() {
+            continue;
+        }
+        let outcome = project.check_files(&files, Some(Phase::Edit))?;
         if !outcome.problems.is_empty() {
             let show = crate::paths::shower(&project.root, cwd, true);
             text.push_str(&report::text_with(
@@ -462,7 +468,7 @@ pub fn protected(rel: &str) -> bool {
         // person reviewed is what `duxit accept` installs.
         || parts
             .windows(3)
-            .any(|w| w[0] == ".duxit" && (w[1] == "rules" || w[1] == "proposals"))
+            .any(|w| w[0] == ".duxit" && matches!(w[1],"rules"|"proposals"|"review"))
 }
 
 /// Why a shell command is refused, if it is.
@@ -482,6 +488,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
         BASELINE_FILE,
         RULES_DIR,
         ".duxit/proposals",
+        ".duxit/review",
         ".claude/settings",
         ".codex/hooks.json",
         ".codex/config.toml",
@@ -513,7 +520,7 @@ pub fn blocked_command(command: &str) -> Option<String> {
     ];
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
-            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE}, \
+            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, .duxit/review/, {BASELINE_FILE}, \
              .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json, .windsurf/hooks.json, .devin/hooks.json, .clinerules/hooks/, .cline/hooks/, .opencode/plugins/ or .github/hooks/, \
              which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
@@ -1031,6 +1038,7 @@ mod tests {
     fn protected_paths_and_commands() {
         assert!(protected("duxit.json"));
         assert!(protected(".duxit/rules/a.md"));
+        assert!(protected(".duxit/review/model.md"));
         assert!(protected(".duxit/baseline.json"));
         assert!(protected(".duxit/proposals/a.md"));
         assert!(!protected("src/duxit.json.ts"));
