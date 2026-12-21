@@ -2,30 +2,43 @@
 
 ## Unreleased
 
-- Template rules now match classes, IDs, attribute operators, combinators,
-  `:empty`, `:first-child`, `:not()` and `:has()`. Unsupported pseudo-classes
-  report an error. JavaScript rules can follow element parents and children.
-- Add [patterns](docs/patterns.md) for CSS and SCSS at-rules and declarations,
-  script template literals and member references. Calls support constructors,
-  named receivers, identifiers, booleans and wildcards in static strings.
-  Import rules support module globs and named imports.
-- Review existing patterns that contain stars in quoted call arguments or
-  module specifiers. Stars now act as wildcards. A dot in a tag selector
-  introduces a class test.
+## 0.4.1
 
-- Agent push checks use the committed configuration, ignore patterns,
-  Markdown rules and baseline. Local changes still guide editing and
-  completion. External plugins use the installed packages.
+### Rule patterns
 
-- Preview review-only changes in terminal and JSON reports. The small input
-  font rule suggests `1rem` for literal stylesheet sizes. JavaScript rules can
-  opt in with `fix: patch`. These suggestions never run under `--fix`.
+- Match classes, IDs, attribute operators, combinators, `:empty`,
+  `:first-child`, `:not()` and `:has()` in templates. Unsupported
+  pseudo-classes now report an error when the rule loads.
+- Navigate from an element to its parent and children in JavaScript rules.
+- Check CSS and SCSS at-rules and declarations, script template literals
+  and member references. Match constructors, named receivers, identifiers,
+  booleans and string wildcards in calls. Match module globs and named imports.
 
-- Publish the CLI’s config and rule schemas on duxit.dev so editors can
-  validate a freshly generated `duxit.json` without manual setup.
-- Agent push checks read translations, SCSS imports, TypeScript path aliases
-  and sibling components from the same commit as the outgoing files. Local
-  edits to those dependencies can no longer hide or create a push error.
+**Before upgrading custom rules**, review dots in tag selectors and stars
+in quoted call arguments or module specifiers. Dots introduce class tests
+and stars act as wildcards. Run `npx duxit test-rules` to check your fixtures.
+See the [pattern reference](docs/patterns.md) for examples.
+
+### Agent push checks
+
+Push checks now read outgoing files, translations, SCSS imports, TypeScript
+path aliases, sibling components and project policy from the same commit.
+This includes configuration, ignores, Markdown rules and the baseline.
+Edit and completion checks still use local changes. External plugins come
+from the local installation.
+
+### Suggestions and editor support
+
+- Preview review-only suggestions in terminal and JSON reports. The small
+  input font rule suggests `1rem` when it can assume a 16px root. JavaScript
+  rules can opt in with `fix: patch`. Running `--fix` skips these suggestions.
+- Editors can resolve the config and rule schemas on duxit.dev. A fresh
+  `duxit.json` links to the config schema automatically.
+
+### Publishing
+
+The npm release workflow waits longer for newly published platform binaries
+to become downloadable before publishing the CLI launcher.
 
 ## 0.4.0
 

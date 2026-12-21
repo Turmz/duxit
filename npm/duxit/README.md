@@ -21,6 +21,12 @@ npx duxit init
 npx duxit check
 ```
 
+## Custom rules
+
+Run `npx duxit test-rules` to check your Markdown rule fixtures. See the
+[pattern reference](https://github.com/Turmz/duxit/blob/master/docs/patterns.md)
+for template selectors, script checks and stylesheet examples.
+
 ## Coding agents
 
 Run `npx duxit init --agent <name>` in the workspace root. Choose `claude`,
