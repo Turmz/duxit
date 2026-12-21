@@ -94,7 +94,7 @@
     <h1>dux<span>it</span></h1>
     <p class="lead">One fast linter for scripts, templates and styles — built for teams and coding agents.</p>
     <p class="intro">ESLint checks your JS and TS. Stylelint checks your CSS and SCSS. Your HTML templates, inline Angular templates, cross-file rules and AI coding agents end up caught in between. <strong>duxit</strong> reads JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS in a single Rust binary, with every rule written as a readable Markdown file.</p>
-    <p class="meta">One Rust binary · No Node runtime · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a></p>
+    <p class="meta">One Rust binary · No Node runtime · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a> · <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md#042">0.4.2 release notes</a></p>
   </header>
 
 <pre><code>npm i -D @duxit/cli
@@ -143,6 +143,17 @@ template.element: input[type=checkbox]
   <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable 17 rules across two built-in plugins: <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a> adds nine warnings for issues such as small input text, hidden keyboard controls and disabled zoom, and <code>@duxit/angular</code> adds eight rules including <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>. For 36 opt-in design checks and a visual review checklist for agents, add <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
 
   <p>To find forms without a submit handler, use <code>template.element: form:not([(ngSubmit)])</code>. To flag narrow-screen media queries, try <code>scss.atrule: @media (max-width: *)</code>. See the <a href="https://github.com/Turmz/duxit/blob/master/docs/patterns.md">pattern reference</a> for selectors, script checks and stylesheet examples.</p>
+
+  <h2 id="review-questions">Give your agent review questions</h2>
+  <p>What happens if a customer switches accounts while a request is in flight? Put the question in <code>.duxit/review/view-model.md</code> so the agent sees it when it edits a matching file.</p>
+<pre><code>---
+id: team/view-model
+files: ["apps/**/*ViewModel.ts"]
+---
+Can a late response show the previous account’s data?
+Point to the guard or test that prevents it.</code></pre>
+  <p>Post-edit hooks and MCP’s <code>rules_for_file</code> show these questions even when all checks pass. They never block a push. <a href="https://github.com/Turmz/duxit/blob/master/docs/review.md">Share a checklist across projects</a> with a plugin.</p>
+  <p>To require a test file, use the <a href="https://github.com/Turmz/duxit/blob/master/docs/examples/test-file-exists.md"><code>test-file-exists</code> example rule</a>. It checks that <code>CartViewModelTest.ts</code> exists for <code>CartViewModel.ts</code>. The review question asks the agent to verify what the test covers.</p>
 
   <h2>Review a suggested change</h2>
   <p>Small input text can make iPhone Safari zoom in on focus. For <code>input { font-size: .875rem; }</code>, Duxit previews <code>1rem</code> assuming a 16px root. Check the rendered size and layout before accepting.</p>

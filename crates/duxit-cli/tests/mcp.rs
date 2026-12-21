@@ -131,6 +131,43 @@ fn agents_ask_for_rules_explanations_and_checks() {
         json!({"name":"rules_for_file","arguments":{"path":"server.ts"}}),
     );
     assert!(!text(&r).contains("Unslop visual review"));
+    write(
+        root,
+        ".duxit/review/view-model.md",
+        include_str!("../../../docs/examples/view-model.md"),
+    );
+    write(
+        root,
+        ".duxit/review/team.md",
+        "---\nid: team/general\nfiles: ['apps/**']\n---\nWhat did you verify?",
+    );
+    let ask = |path: &str| json!({"name":"rules_for_file","arguments":{"path":path}});
+    let result = text(&call("tools/call", ask("apps/shop/CartViewModel.ts")));
+    assert!(
+        result.contains("finish out of order") && result.contains("What did you verify?"),
+        "{result}"
+    );
+    assert!(!result.contains("files:"));
+    let result = text(&call("tools/call", ask("apps/shop/cart.vue")));
+    assert!(result.contains("Unslop visual review") && result.contains("What did you verify?"));
+    assert!(!result.contains("finish out of order"));
+    write(
+        root,
+        ".duxit/review/bad.md",
+        "---\nid: team/general\nfiles: ['[']\n---\nBad glob",
+    );
+    write(root, ".duxit/review/z.md", "No header");
+    let reply = call("tools/call", ask("apps/shop/cart.vue"));
+    assert_ne!(reply["isError"], true);
+    for expected in [
+        "bad.md",
+        "z.md",
+        "What did you verify?",
+        "unslop/no-heavy-type",
+        "Unslop visual review",
+    ] {
+        assert!(text(&reply).contains(expected), "{}", text(&reply));
+    }
     drop(call);
     drop(stdin);
     assert!(child.wait().unwrap().success());

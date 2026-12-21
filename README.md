@@ -214,6 +214,12 @@ but hidden from screen readers. Remove `aria-hidden` to expose the control.
 For 36 opt-in design checks and a visual review checklist for agents, add
 [`@duxit/unslop`](docs/unslop.md) to your plugins.
 
+## Review questions
+
+Put Markdown questions in `.duxit/review/*.md` to ask agents about specific
+files after edits and through MCP. See [review questions](docs/review.md)
+for a view model checklist and an optional rule that checks for a test file.
+
 ## Where it runs
 
 | Where | How | Docs |

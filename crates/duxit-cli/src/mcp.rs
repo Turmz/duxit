@@ -124,7 +124,7 @@ fn tools(allow_proposals: bool) -> Vec<Value> {
         json!({
             "name": "rules_for_file",
             "title": "Rules for a file",
-            "description": "The duxit rules that apply to a file (it need not exist yet): id, severity and what each wants. Call it before you write the file.",
+            "description": "The rules and review questions for a file, even before it exists. Review questions are advisory. Call it before you write the file.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
             "annotations": read_only,
         }),
@@ -213,7 +213,10 @@ fn rules_for_file(cwd: &Path, path: Result<&str, Error>) -> Result<String, Error
             summary.replace('\n', " ")
         ));
     }
-    out.push_str(crate::review::guidance(&project, &rel));
+    out.push_str(&duxit_core::review::guidance(
+        &project,
+        std::slice::from_ref(&rel),
+    ));
     Ok(match out.is_empty() {
         true => format!("No duxit rules apply to {rel}."),
         false => format!("duxit rules for {rel} (explain_rule gives the full text):\n{out}"),

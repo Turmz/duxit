@@ -2264,3 +2264,28 @@ fn custom_root_keeps_input_warning_without_a_rem_preview() {
         assert!(p["message"].as_str().unwrap().contains("computed size"));
     }
 }
+
+#[test]
+fn test_file_exists_matches_literal_stems_and_rejects_unsafe_patterns() {
+    let rule = include_str!("../../../docs/examples/test-file-exists.md");
+    let dir = project(&[
+        (".duxit/rules/test.md", rule),
+        ("packages/shop/view-model/src/A[1].ts", ""),
+        ("packages/shop/test/A1Test.ts", ""),
+    ]);
+    let root = dir.path();
+    let test = duxit(root, &["test-rules"]);
+    assert!(test.status.success(), "{} {}", stdout(&test), stderr(&test));
+    let check = || duxit(root, &["check", "--format", "json"]);
+    assert_eq!(problems(&json(&check())).len(), 1);
+    write(root, "packages/shop/test/A[1]Test.ts", "");
+    assert!(problems(&json(&check())).is_empty());
+    for bad in ["../{name}.ts", "tests/*.ts", "tests/[/{name}.ts"] {
+        write(
+            root,
+            ".duxit/rules/test.md",
+            &rule.replace("packages/*/test/**/{name}Test.ts", bad),
+        );
+        assert_eq!(check().status.code(), Some(2));
+    }
+}

@@ -16,6 +16,7 @@ pub const NAMES: &[&str] = &[
     "hover-needs-fallback",
     "reduced-motion",
     "menu-keys",
+    "test-file-exists",
     "i18n-id-exists",
     "restricted-import",
     "custom-property-defined",
@@ -67,8 +68,44 @@ fn strings(options: &Options, key: &str) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn validate_test_pattern(options: &Options, id: &str) -> crate::Result<()> {
+    let pattern = options
+        .get("pattern")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let filename = pattern.rsplit('/').next().unwrap();
+    if pattern.contains(['\\', ':'])
+        || pattern
+            .split('/')
+            .any(|part| matches!(part, "" | "." | ".."))
+        || pattern.matches("{name}").count() != 1
+        || !filename.contains("{name}")
+        || filename
+            .replace("{name}", "")
+            .contains(['*', '?', '[', ']', '{', '}'])
+    {
+        return Err(crate::Error::new(format!(
+            "{id}: options.pattern needs a project-relative glob with `{{name}}` in a literal filename, e.g. tests/**/{{name}}Test.ts"
+        )));
+    }
+    crate::engine::globs(&[pattern.replace("{name}", "*")], id)?;
+    Ok(())
+}
+
 pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<Hit> {
     match name {
+        "test-file-exists" => {
+            let pattern = options["pattern"].as_str().expect("validated test pattern");
+            if index.has_test(pattern, file.rel) {
+                vec![]
+            } else {
+                vec![Hit::new(
+                    0,
+                    0,
+                    format!("Missing test for {} matching `{pattern}`", file.rel),
+                )]
+            }
+        }
         "no-px" => no_px(file, options),
         "hover-needs-fallback" => hover_needs_fallback(file, options),
         "reduced-motion" => reduced_motion(file),

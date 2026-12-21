@@ -34,6 +34,10 @@ Run `npx duxit init --agent <name>` in the workspace root. Choose `claude`,
 `windsurf`, `cline` or `opencode`. Review the generated files before
 enabling the integration. See the [agent setup guides](https://duxit.dev/#agents).
 
+Put file-specific [review questions](https://github.com/Turmz/duxit/blob/master/docs/review.md)
+in `.duxit/review/*.md` for post-edit hooks and MCP. To require a matching
+test file, use the [test-file-exists rule](https://github.com/Turmz/duxit/blob/master/docs/examples/test-file-exists.md).
+
 [Documentation](https://github.com/Turmz/duxit)
 
 Support: https://buymeacoffee.com/turmz

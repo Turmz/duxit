@@ -136,7 +136,7 @@ struct FrontMatter {
 
 #[derive(Deserialize, Default)]
 #[serde(untagged)]
-enum Globs {
+pub(crate) enum Globs {
     #[default]
     None,
     One(String),
@@ -144,7 +144,7 @@ enum Globs {
 }
 
 impl Globs {
-    fn into_vec(self) -> Vec<String> {
+    pub(crate) fn into_vec(self) -> Vec<String> {
         match self {
             Globs::None => vec![],
             Globs::One(g) => vec![g],
@@ -331,6 +331,16 @@ impl Rule {
 /// own result, so `test-rules` can report every broken rule. A missing
 /// directory gives no rules.
 pub fn load_dir(dir: &Path) -> Result<Vec<(PathBuf, Result<Rule>)>> {
+    Ok(markdown_paths(dir)?
+        .into_iter()
+        .map(|p| {
+            let r = Rule::load(&p);
+            (p, r)
+        })
+        .collect())
+}
+
+pub(crate) fn markdown_paths(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
@@ -345,18 +355,12 @@ pub fn load_dir(dir: &Path) -> Result<Vec<(PathBuf, Result<Rule>)>> {
         }
     }
     paths.sort();
-    Ok(paths
-        .into_iter()
-        .map(|p| {
-            let r = Rule::load(&p);
-            (p, r)
-        })
-        .collect())
+    Ok(paths)
 }
 
 /// Split `---\n<yaml>\n---\n<body>`. Returns the YAML, the body and the
 /// 1-based line where the body starts.
-fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
+pub(crate) fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split_inclusive('\n');
     if lines.next()?.trim_end() != "---" {

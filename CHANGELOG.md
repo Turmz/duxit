@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.2
+
+- Add [review questions](docs/review.md) in `.duxit/review/*.md` to ask
+  agents about specific files. Post-edit hooks and MCP show matching
+  questions even on clean files. Questions never block a check.
+- Share checklists through npm plugins. Plugins can ship `.duxit/review/`
+  or select another folder with `duxit.review` in `package.json`.
+- Require a matching test file with the opt-in `builtin: test-file-exists`
+  check. Push checks use the outgoing commit. See the
+  [example rule](docs/examples/test-file-exists.md).
+
 ## 0.4.1
 
 ### Rule patterns
