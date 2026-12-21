@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Publish the CLI’s config and rule schemas on duxit.dev so editors can
+  validate a freshly generated `duxit.json` without manual setup.
+
 ## 0.4.0
 
 Duxit adds six opt-in coding agent integrations. Run `duxit init --agent <name>`
