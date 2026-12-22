@@ -11,6 +11,10 @@ chat) use duxit at all.
 | `explain_rule` | `rule` | The full rule text, its options and its source file, as `duxit explain`. |
 | `check` | `path`, optional `content` | duxit's problems in the file, as in `duxit check` (all of them, `edit` phase). With `content`, a draft is checked without writing it. |
 
+The `check` tool leaves the file untouched. **Review only (not applied)**
+shows the original and proposed text. A safe fix can be applied separately
+with `duxit check --fix`. Review-only suggestions require a manual edit.
+
 By default, the server only reads. A tool error (no `duxit.json`, unknown rule) comes back as a result
 with `isError: true`, so the agent can read it.
 

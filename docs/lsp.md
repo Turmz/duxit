@@ -6,6 +6,11 @@ editor and:
 - shows duxit's problems while you type in `.js`, `.mjs`, `.cjs`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.ts`, `.html`, `.scss` and `.css` files,
   from the unsaved text, with the rule id as the code and a link to the rule;
 - offers each safe fix (rules with `fix: safe`, such as px → rem) as a quick fix;
+- shows **Review only (not applied)** with the original and proposed text
+  in the diagnostic. Each side shows up to 120 escaped characters, followed
+  by `… [truncated]` if there is more. These previews stay out of quick fixes and Fix All.
+  For example, converting `14px` to `0.875rem` preserves the size at the
+  default root. Increasing it to `1rem` still needs a layout check.
 - respects `duxit.json` (`ignore`, rule settings, mode) and the baseline;
 - loads the project again when `duxit.json`, a file in `.duxit/rules/`, the baseline or an
   `.xlf` file changes (it asks the editor to watch them), and checks every open file again
@@ -106,7 +111,7 @@ language-servers = ["vscode-css-language-server", "duxit"]
 - CI (`npm install` jobs, Ubuntu and macOS) packages the extension and runs it in a real
   VS Code 1.91.0, the oldest version it supports (`editors/vscode/test/`): it waits for a
   diagnostic, applies the quick fix, checks that the problem is gone, restarts the server and
-  applies a file-wide fix to two new problems.
+  applies two safe fixes while leaving the input font preview in place.
 
 ## Known gaps
 

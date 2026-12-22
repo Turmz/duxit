@@ -40,10 +40,11 @@ Run `duxit check` in a terminal to group findings by file. The report shows
 the most severe findings first within the cap. The totals and most frequent
 rules cover the full check. Use `--cap 0` to see every finding.
 
-**Review only** marks a suggestion that needs a decision. For example, an
+**Review only (not applied)** marks a suggestion that needs a decision. For example, an
 input with `font-size: .875rem` gets a preview of `1rem`. Check the layout
 before making that change. `--fix` applies only safe edits and reports any
-remaining suggestions against the updated file.
+remaining suggestions against the updated file. Editor diagnostics, MCP
+and post-edit hooks show the same preview. Editor Fix All skips it.
 
 In terminals with OSC 8 support, Ctrl-click (Cmd-click on macOS) a file name or
 line and column to open the source. Click a rule ID to open its definition.

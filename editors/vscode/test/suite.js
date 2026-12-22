@@ -54,8 +54,9 @@ exports.run = async () => {
   await step("restart", () => vscode.commands.executeCommand("duxit.restart"));
   const edit = new vscode.WorkspaceEdit();
   edit.replace(uri, new vscode.Range(0, 14, 0, 20), "24px 16px");
+  edit.insert(uri, new vscode.Position(1, 0), "input { font-size: .875rem; }\n");
   assert.ok(await step("type a new problem", () => vscode.workspace.applyEdit(edit)));
-  await until("both diagnostics after a restart", () => ours(uri).length === 2);
+  await until("two fixes and a preview after restart", () => ours(uri).length === 3);
   const kind = "source.fixAll.duxit";
   const actions = await step("ask for Duxit fixes across the file", () =>
     vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, ours(uri)[0].range, kind),
@@ -63,7 +64,13 @@ exports.run = async () => {
   const all = actions.find((a) => a.kind?.value === kind);
   assert.ok(all, "missing Duxit fix-all action");
   assert.ok(await step("apply all fixes", () => vscode.workspace.applyEdit(all.edit)));
-  await until("both diagnostics to go away", () => ours(uri).length === 0);
-  assert.strictEqual((await vscode.workspace.openTextDocument(uri)).getText(), ".a { padding: 1.5rem 1rem; }\n");
+  const [preview] = await until("only the review suggestion to remain", () =>
+    ours(uri).length === 1 && ours(uri),
+  );
+  assert.match(preview.message, /Review only \(not applied\)\n- \.875rem\n\+ 1rem/);
+  assert.strictEqual(
+    (await vscode.workspace.openTextDocument(uri)).getText(),
+    ".a { padding: 1.5rem 1rem; }\ninput { font-size: .875rem; }\n",
+  );
   console.log("VS Code extension: diagnostics, quick fix, restart and fix all work");
 };

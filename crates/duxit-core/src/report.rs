@@ -121,7 +121,10 @@ pub fn text_with(
         }
         if let Some(suggestion) = &p.suggestion {
             let [before, after] = suggestion.preview();
-            out.push_str(&format!("  Review only\n    {before}\n    {after}\n"));
+            out.push_str(&format!(
+                "  {}\n    {before}\n    {after}\n",
+                crate::engine::Suggestion::LABEL
+            ));
         }
         if explained.insert(p.rule.as_str())
             && let Some(info) = rules.get(&p.rule)

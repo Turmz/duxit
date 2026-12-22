@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Editor diagnostics now show the original and proposed text for review-only
+  suggestions. Quick fixes and Fix All still apply only safe changes.
+  The CLI, MCP and post-edit hooks explicitly label unapplied previews.
+
 ## 0.4.2
 
 - Add [review questions](docs/review.md) in `.duxit/review/*.md` to ask

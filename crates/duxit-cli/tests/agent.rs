@@ -2447,3 +2447,37 @@ fn tracked_tests_survive_later_ignore_rules() {
     write(root, "other/CartViewModel.test.ts", "// ignored, untracked");
     assert_eq!(local(), Some(1));
 }
+
+#[test]
+fn codex_post_edit_shows_the_preview_without_applying_either_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/standard-rules","@duxit/angular"]}"#,
+    );
+    let source = "input { font-size: .875rem; padding: 8px; }\r\n";
+    write(root, "form.scss", source);
+    let (status, reply) = agent_hook(
+        root,
+        "codex",
+        json!({
+            "hook_event_name":"PostToolUse","tool_name":"apply_patch",
+            "tool_input":{"command":"*** Begin Patch\n*** Update File: form.scss\n*** End Patch"}
+        }),
+    );
+    assert_eq!(status, 0);
+    let output = &reply["hookSpecificOutput"];
+    assert!(output["permissionDecision"].is_null());
+    let report = output["additionalContext"].as_str().unwrap();
+    assert!(
+        report.contains("Review only (not applied)\n    - .875rem\n    + 1rem"),
+        "{report}"
+    );
+    assert!(report.contains("fix: replace with `0.5rem`"));
+    assert_eq!(
+        std::fs::read_to_string(root.join("form.scss")).unwrap(),
+        source
+    );
+}
