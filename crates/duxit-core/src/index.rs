@@ -77,6 +77,7 @@ pub struct Index {
     snapshot: Option<Box<dyn Snapshot>>,
     read_error: RefCell<Option<crate::Error>>,
     snapshot_facts: RefCell<HashMap<PathBuf, Facts>>,
+    snapshot_scripts: OnceCell<HashMap<PathBuf, Vec<PathBuf>>>,
     root: PathBuf,
     load_paths: Vec<PathBuf>,
     /// tsconfig `paths`: (alias, targets), from `tsconfig.base.json` or `tsconfig.json`.
@@ -180,6 +181,7 @@ impl Index {
             snapshot: None,
             read_error: RefCell::default(),
             snapshot_facts: RefCell::default(),
+            snapshot_scripts: OnceCell::new(),
             root: root.to_path_buf(),
             load_paths: load_paths.iter().map(|p| root.join(p)).collect(),
             ts_paths: ts_paths(root, |p| std::fs::read_to_string(p).ok()),
@@ -197,6 +199,7 @@ impl Index {
             snapshot: Some(snapshot),
             read_error: RefCell::default(),
             snapshot_facts: RefCell::default(),
+            snapshot_scripts: OnceCell::new(),
             root: root.to_path_buf(),
             load_paths: load_paths.iter().map(|p| root.join(p)).collect(),
             ts_paths: Vec::new(),
@@ -515,30 +518,55 @@ impl Index {
         out
     }
 
-    /// Does the component that uses `template` (an `.html` file) handle
-    /// key events? It is found among the `.ts` files in the same folder, by
-    /// their `templateUrl`.
+    /// Resolve templateUrl relative to each candidate component, searching
+    /// the template folder and its ancestors up to the Duxit project root.
     pub fn component_handles_keys(&self, template: &Path) -> bool {
-        let Some(dir) = template.parent() else {
+        let template = normalize(template);
+        let Some(parent) = template.parent() else {
             return false;
         };
         let handles = |path: &Path| {
-            path.extension().is_some_and(|x| x == "ts")
-                && self.facts(path).is_some_and(|f| {
-                    f.handles_keys
-                        && f.template_urls
-                            .iter()
-                            .any(|u| normalize(&dir.join(u)) == normalize(template))
-                })
+            let Some(dir) = path.parent() else {
+                return false;
+            };
+            self.facts(path).is_some_and(|f| {
+                f.handles_keys
+                    && f.template_urls
+                        .iter()
+                        .any(|u| normalize(&dir.join(u)) == template)
+            })
         };
+        let dirs = parent.ancestors().take_while(|d| d.starts_with(&self.root));
         if let Some(tree) = &self.snapshot {
-            return tree
-                .paths()
-                .range(dir.to_path_buf()..)
-                .take_while(|p| p.starts_with(dir))
-                .any(|p| p.parent() == Some(dir) && handles(p));
+            // Group the immutable paths once. Walking the entire committed
+            // tree for each template would make root-level lookups expensive.
+            let scripts = self.snapshot_scripts.get_or_init(|| {
+                let mut by_dir = HashMap::<PathBuf, Vec<PathBuf>>::new();
+                for path in tree.paths() {
+                    if path.extension().is_some_and(|x| x == "ts")
+                        && let Some(dir) = path.parent()
+                        && dir.starts_with(&self.root)
+                    {
+                        by_dir.entry(dir.to_owned()).or_default().push(path.clone());
+                    }
+                }
+                by_dir
+            });
+            return dirs
+                .filter_map(|dir| scripts.get(dir))
+                .flatten()
+                .any(|p| handles(p));
         }
-        std::fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| handles(&e.path())))
+        // Re-read directory entries on disk so editors see added or deleted components.
+        dirs.filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                let path = entry.path();
+                path.extension().is_some_and(|x| x == "ts")
+                    && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    && handles(&path)
+            })
     }
 }
 
@@ -595,15 +623,16 @@ fn sass_file(base: &Path, import: bool, is_file: impl Fn(&Path) -> bool) -> Opti
     let dir = base.parent()?;
     let has_ext = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
     let mut candidates: Vec<PathBuf> = Vec::new();
+    if import && (!has_ext || name.ends_with(".scss")) {
+        let stem = name.strip_suffix(".scss").unwrap_or(name);
+        candidates.extend([
+            dir.join(format!("{stem}.import.scss")),
+            dir.join(format!("_{stem}.import.scss")),
+        ]);
+    }
     if has_ext {
         candidates.extend([base.to_path_buf(), dir.join(format!("_{name}"))]);
     } else {
-        if import {
-            candidates.extend([
-                dir.join(format!("{name}.import.scss")),
-                dir.join(format!("_{name}.import.scss")),
-            ]);
-        }
         candidates.extend([
             dir.join(format!("{name}.scss")),
             dir.join(format!("_{name}.scss")),
@@ -828,6 +857,29 @@ mod tests {
             !*cached.dirty.borrow(),
             "a cache hit does not rewrite the cache"
         );
+    }
+
+    #[test]
+    fn component_lookup_stops_at_the_project_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        let template = root.join("views/menu.html");
+        write(&root, "views/menu.html", "<ul role='menu'></ul>");
+        write(
+            dir.path(),
+            "outside.ts",
+            "@Component({ templateUrl: './app/views/menu.html' })\nclass M { @HostListener('keydown') k() {} }",
+        );
+        let index = Index::new(&root, &[]);
+        assert!(!index.component_handles_keys(&template));
+        write(
+            &root,
+            "inside.ts",
+            "@Component({ templateUrl: './views/menu.html' })\nclass M { @HostListener('keydown') k() {} }",
+        );
+        assert!(index.component_handles_keys(&template));
+        std::fs::remove_file(root.join("inside.ts")).unwrap();
+        assert!(!index.component_handles_keys(&template));
     }
 
     #[test]

@@ -4,9 +4,9 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — investigate rule quality.** Reproduce false positives around
-unresolved SCSS imports and keyboard handling across component files.
-Pair each failing case with a valid counterexample.
+**Next PR — define the JavaScript rule API.** Verify the documented facts,
+locations and fix behavior against existing plugin fixtures before adding
+new facts.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -67,11 +67,13 @@ change when applying it automatically could alter behavior.
   cover inline templates, Unicode, CRLF, overlapping edits and stale source.
   [VS Code Fix All](editors/vscode/test/suite.js) skips previews. MCP and
   Codex tests verify that previews are labeled and source stays unchanged.
-- [ ] **Improve rule quality from real findings.** Triage false positives
-  in standard and Angular rules before adding more defaults. Start with
-  unresolved SCSS imports and keyboard handling across component files.
-  Each change needs a failing example and a nearby valid counterexample.
-  Record any change to default severity or scope in the changelog.
+- [x] **Check cross-file rule quality.** [Token tests](crates/duxit-cli/tests/cli.rs)
+  distinguish import-only SCSS from ordinary modules. [Push tests](crates/duxit-cli/tests/agent.rs)
+  distinguish a nested template’s component from an unrelated handler.
+- [ ] **Improve rule quality from real findings.** Triage standard and
+  Angular rule reports before adding more defaults. Pair each failing
+  example with a nearby valid counterexample and record any change to
+  default severity or scope in the changelog.
 - [ ] **Set the JavaScript rule API boundary.** Document supported facts,
   locations, reporting, fixes and execution limits. Use a real rule to
   evaluate missing SCSS or template-expression facts. Run existing plugin

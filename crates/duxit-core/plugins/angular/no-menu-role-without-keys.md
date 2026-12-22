@@ -11,6 +11,8 @@ template or the component, or use a plain list of buttons or links without menu 
 
 duxit looks for a `(keydown...)` or `(keyup...)` binding in the template, or key handling
 (`keydown`, `keyup`, `ArrowDown`, `ArrowUp`) in the component that uses the template.
+For an external template, Duxit searches its folder and parent folders up to the
+project root for TypeScript files whose `templateUrl` resolves to that template.
 
 ```check
 builtin: menu-keys

@@ -2081,7 +2081,8 @@ builtin: custom-property-defined
     );
     let config = r#"{"compilerOptions":{"paths":{"theme/*":["styles/*"]}}}"#;
     write(&app, "tsconfig.json", config);
-    let tokens = "styles/_tokens.scss";
+    let tokens = "styles/_tokens.import.scss";
+    write(&app, "styles/_tokens.scss", ":root { --app-other: blue; }");
     write(root, "shared/_base.scss", ":root { --app-base: blue; }\n");
     let definition = ":root { --app-color: red; }\n";
     write(&app, tokens, definition);
@@ -2091,7 +2092,7 @@ builtin: custom-property-defined
     write(
         &app,
         "app.scss",
-        "@use 'theme/tokens';\n@use '../shared/base';\n.a { color: var(--app-color); background: var(--app-base); }\n",
+        "@use '../shared/base';\n@import 'theme/tokens.scss';\n.a { color: var(--app-color); background: var(--app-base); }\n",
     );
     git(root, &["add", "-A"]);
     git(root, &["commit", "-qm", "use token"]);
@@ -2122,6 +2123,15 @@ builtin: custom-property-defined
 
 #[test]
 fn push_checks_sibling_components_from_the_same_commit() {
+    check_menu_component("menu.html");
+}
+
+#[test]
+fn push_checks_a_parent_component_for_a_nested_template() {
+    check_menu_component("views/menus/menu.html");
+}
+
+fn check_menu_component(template: &str) {
     let dir = demo();
     let root = dir.path();
     git(root, &["checkout", "-qb", "feature"]);
@@ -2131,7 +2141,13 @@ fn push_checks_sibling_components_from_the_same_commit() {
         r#"{"mode":"strict","plugins":["@duxit/angular"],
         "rules":{"duxit/no-menu-role-without-keys":{"severity":"error"}}}"#,
     );
-    write(root, "menu.html", r#"<div role="menu"></div>"#);
+    write(root, template, r#"<div role="menu"></div>"#);
+    // A nearby component with the same template basename must not count.
+    write(
+        root,
+        "different.ts",
+        "@Component({ templateUrl: './other/menu.html' })\nclass Other { @HostListener('keydown') k() {} }",
+    );
     git(root, &["add", "-A"]);
     git(root, &["commit", "-qm", "menu"]);
     let push = || hook(root, bash("git push")).1;
@@ -2146,9 +2162,11 @@ fn push_checks_sibling_components_from_the_same_commit() {
     write(
         root,
         component,
-        "@Component({ templateUrl: './menu.html' })\nclass M { @HostListener('keydown') k() {} }\n",
+        &format!(
+            "@Component({{ templateUrl: './{template}' }})\nclass M {{ @HostListener('keydown') k() {{}} }}\n"
+        ),
     );
-    assert!(duxit(root, &["check", "menu.html"]).status.success());
+    assert!(duxit(root, &["check", template]).status.success());
     assert_eq!(push(), clean);
     git(root, &["add", component]);
     git(root, &["commit", "-qm", "handle keyboard"]);
