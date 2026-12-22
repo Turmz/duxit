@@ -2563,3 +2563,42 @@ fn push_reads_only_ignored_generated_inputs_when_commit_has_no_match() {
         "{unknown}"
     );
 }
+
+#[test]
+fn push_scopes_ignored_imports_to_the_declaring_rule_in_both_file_orders() {
+    for (owner, other) in [("a.scss", "z.scss"), ("z.scss", "a.scss")] {
+        let dir = demo();
+        let root = dir.path();
+        git(root, &["checkout", "-qb", "feature"]);
+        write(root, ".gitignore", "dist/\n");
+        write(root, "dist/tokens.scss", ":root { --app-ink: black; }");
+        for (name, path, requires) in [
+            ("owner", owner, "requires:\n  - files: dist/tokens.scss\n"),
+            ("other", other, ""),
+        ] {
+            write(
+                root,
+                path,
+                "@use 'dist/tokens'; .a { color:var(--app-ink); }",
+            );
+            write(
+                root,
+                &format!(".duxit/rules/{name}.md"),
+                &format!(
+                    "---\nid: team/{name}\nseverity: error\nfiles: {path}\n{requires}---\nUse known tokens.\n\n```check\nbuiltin: custom-property-defined\n```\n"
+                ),
+            );
+        }
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "import generated tokens"]);
+        let report = hook(root, bash("git push")).1.to_string();
+        assert!(
+            report.contains("team/other") && report.contains("--app-ink"),
+            "{report}"
+        );
+        assert!(
+            !report.contains("team/owner") && !report.contains("missing-input"),
+            "{report}"
+        );
+    }
+}

@@ -2508,3 +2508,58 @@ fn translation_defaults_are_optional_but_overrides_require_a_match() {
     );
     assert!(problems(&check()).is_empty());
 }
+
+#[test]
+fn missing_warning_inputs_do_not_disable_strict_syntax_errors() {
+    let rule = TOKENS.replace("severity: error", "severity: warning");
+    let dir = pack_project(
+        &[(TOKEN_RULE, &rule), ("broken.scss", ".a { color: red;")],
+        r#"{"mode":"strict","rules":{"duxit/syntax-error":{"severity":"error"}}}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let report = json(&out);
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    let ids = problems(&report)
+        .into_iter()
+        .map(|p| p.0)
+        .collect::<Vec<_>>();
+    for id in ["duxit/missing-input", "duxit/syntax-error"] {
+        assert!(ids.iter().any(|s| s == id), "{report}");
+    }
+}
+
+#[test]
+fn javascript_option_names_do_not_imply_file_requirements() {
+    let rule = r#"---
+id: team/categories
+severity: error
+files: "**/*.html"
+options:
+  sources: [internal, external]
+  files: [draft, final]
+---
+Check categories.
+
+```check
+js: check
+```
+
+```js rule
+function check(file, report) {
+  for (const el of file.elements) report(el, 'check category');
+}
+```
+"#;
+    let dir = pack_project(
+        &[
+            (".duxit/rules/categories.md", rule),
+            ("a.html", "<p>Text</p>"),
+        ],
+        "{}",
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(
+        problems(&json(&out)),
+        [("team/categories".into(), "a.html".into(), 1, 1)]
+    );
+}

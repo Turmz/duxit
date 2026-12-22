@@ -430,8 +430,10 @@ fn custom_property_defined(file: &FileCtx, options: &Options, index: &Index) -> 
         imports: sheet.imports.iter().map(index::SassImport::from).collect(),
         ..Default::default()
     };
+    // Resolve declared generated sources before following any Sass imports.
+    let sources = index.files(&strings(options, "sources"));
     let mut defined = index.defined_with_imports(&file.path, &own);
-    for source in index.files(&strings(options, "sources")) {
+    for source in sources {
         if let Some(f) = index.facts(&source) {
             defined.extend(index.defined_with_imports(&source, &f));
         }

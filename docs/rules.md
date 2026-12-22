@@ -102,9 +102,12 @@ Only enabled rules that apply to a checked path can report this problem.
 The report points to line 1 of the rule, or `duxit.json` for packaged
 rules. Editors show it on the first line of the open file.
 
-Even without `requires`, a configured `options.sources` or `options.files`
-needs at least one match across the whole option. Built-in defaults
-remain optional. Duxit lists a glob shared with `requires` only once.
+Two checks have implicit inputs. For `custom-property-defined`, a configured
+`options.sources` needs at least one match across the whole option.
+The same applies to `options.files` for `i18n-id-exists`. Built-in defaults
+remain optional. Other checks, including JavaScript rules, can use these
+option names freely and declare file dependencies with `requires`.
+Duxit lists a glob shared with `requires` only once.
 
 The rule's configured severity applies. Advisory mode warns. Strict
 errors block at `done`, `push` and `ci` and allow editing. Neither

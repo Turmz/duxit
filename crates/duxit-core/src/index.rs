@@ -83,7 +83,7 @@ pub struct Index {
     cache: RefCell<Cache>,
     dirty: RefCell<bool>,
     globbed: RefCell<HashMap<String, Vec<PathBuf>>>,
-    generated: RefCell<BTreeSet<PathBuf>>,
+    generated: RefCell<Option<BTreeSet<PathBuf>>>,
     tracked: OnceCell<BTreeSet<PathBuf>>,
     test_files: RefCell<HashMap<String, BTreeMap<String, Vec<String>>>>,
 }
@@ -214,17 +214,24 @@ impl Index {
         index
     }
 
+    fn is_generated(&self, path: &Path) -> bool {
+        self.generated
+            .borrow()
+            .as_ref()
+            .is_some_and(|paths| paths.contains(path))
+    }
+
     fn is_file(&self, path: &Path) -> bool {
         self.snapshot.as_ref().map_or_else(
             || path.is_file(),
-            |tree| tree.paths().contains(path) || self.generated.borrow().contains(path),
+            |tree| tree.paths().contains(path) || self.is_generated(path),
         )
     }
 
     fn read_snapshot(&self, path: &Path) -> Option<String> {
         let tree = self.snapshot.as_ref()?;
         if !tree.paths().contains(path) {
-            if !self.generated.borrow().contains(path) {
+            if !self.is_generated(path) {
                 return None;
             }
             return std::fs::read_to_string(path)
@@ -290,6 +297,9 @@ impl Index {
     /// `None` if it cannot be read.
     pub fn facts(&self, path: &Path) -> Option<Facts> {
         if self.snapshot.is_some() {
+            if !self.is_file(path) {
+                return None;
+            }
             if let Some(facts) = self.snapshot_facts.borrow().get(path) {
                 return Some(facts.clone());
             }
@@ -383,8 +393,27 @@ impl Index {
         }
     }
 
-    /// Input globs prefer the outgoing tree independently. Only a glob
-    /// without committed matches can register ignored local files for reads.
+    /// Scope ignored inputs to one check. Preflight glob lookups only warm
+    /// the cache. During the check, explicit requirements and the check's
+    /// own option lookups make matching paths readable, even on cache hits.
+    pub(crate) fn with_inputs<'a, T>(
+        &self,
+        requirements: impl Iterator<Item = &'a [String]>,
+        check: impl FnOnce() -> T,
+    ) -> T {
+        if self.snapshot.is_none() {
+            return check();
+        }
+        let previous = self.generated.replace(Some(BTreeSet::new()));
+        for globs in requirements {
+            self.files(globs);
+        }
+        let result = check();
+        self.generated.replace(previous);
+        result
+    }
+
+    /// Input globs prefer the outgoing tree independently.
     pub fn files(&self, globs: &[String]) -> Vec<PathBuf> {
         let mut cache = self.globbed.borrow_mut();
         let mut all = BTreeSet::new();
@@ -392,13 +421,21 @@ impl Index {
             let paths = cache.entry(glob.clone()).or_insert_with(|| {
                 let found = self.collect_files(std::slice::from_ref(glob), false);
                 if found.is_empty() && self.snapshot.is_some() {
-                    let ignored = self.ignored_inputs(glob);
-                    self.generated.borrow_mut().extend(ignored.iter().cloned());
-                    ignored
+                    self.ignored_inputs(glob)
                 } else {
                     found.into_iter().collect()
                 }
             });
+            // A cached glob contains either committed matches or ignored
+            // matches, never a mixture.
+            if let Some(tree) = &self.snapshot
+                && paths
+                    .first()
+                    .is_some_and(|path| !tree.paths().contains(path))
+                && let Some(inputs) = self.generated.borrow_mut().as_mut()
+            {
+                inputs.extend(paths.iter().cloned());
+            }
             all.extend(paths.iter().cloned());
         }
         all.into_iter().collect()

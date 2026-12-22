@@ -7,7 +7,8 @@
 - **Upgrade Duxit before adding `requires`.** Rule files with this field
   do not load in Duxit 0.4.2 or older. See the [generated token example](docs/examples/generated-tokens.md).
 - Rules can declare required files and show a build command. Duxit never
-  runs it. When a configured `sources` or `files` option matches nothing,
+  runs it. When configured `sources` for `custom-property-defined`
+  or `files` for `i18n-id-exists` match nothing,
   Duxit now skips the rule and reports one [`duxit/missing-input`](docs/rules.md#duxitmissing-input)
   in place of the old note. This can block strict checks. Build inputs
   before checking in CI. An incomplete check leaves the baseline intact.

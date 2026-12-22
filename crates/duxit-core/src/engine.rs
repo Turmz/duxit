@@ -161,6 +161,15 @@ pub struct ActiveRule {
     ignore: GlobSet,
 }
 
+// Only these built-ins interpret options as project-relative input globs.
+fn input_key(pattern: &Pattern) -> Option<&'static str> {
+    match pattern {
+        Pattern::Builtin(name) if name == "i18n-id-exists" => Some("files"),
+        Pattern::Builtin(name) if name == "custom-property-defined" => Some("sources"),
+        _ => None,
+    }
+}
+
 impl ActiveRule {
     /// `extra_ignore` comes from `duxit.json`.
     pub fn new(rule: Rule, severity: Severity, extra_ignore: &[String]) -> Result<Self> {
@@ -485,7 +494,7 @@ impl Project {
             let mut input_options = Vec::new();
             // Glob options (`files` of i18n-id-exists, `sources` of
             // custom-property-defined): a typo must fail, not match nothing.
-            for key in ["files", "sources"] {
+            for key in r.check.patterns.iter().filter_map(input_key) {
                 if let Some(list) = options.get(key).and_then(|v| v.as_array()) {
                     let list: Vec<String> = list
                         .iter()
@@ -610,10 +619,12 @@ impl Project {
         for (path, bytes) in files {
             let rel = self.rel(path);
             let mut rules = Vec::new();
+            let mut applicable = false;
             for (rule, ready) in self.rules.iter().zip(&mut available) {
                 if !rule.applies_to(&rel) {
                     continue;
                 }
+                applicable = true;
                 if *ready.get_or_insert_with(|| {
                     if let Some(problem) = rule.input_problem(self) {
                         outcome.problems.push(problem);
@@ -627,7 +638,7 @@ impl Project {
             outcome.files += 1;
             // Read even with no rule to run: `duxit-ignore` comments are
             // validated in every checked file.
-            let syntax = if rules.is_empty() {
+            let syntax = if !applicable {
                 None
             } else {
                 self.syntax.for_file(&rel)
@@ -1135,7 +1146,14 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
                 rule.rule.message.as_deref().unwrap_or(name),
             );
         }
-        Pattern::Builtin(name) => out = checks::run(name, file, &rule.options, index),
+        Pattern::Builtin(name) => {
+            let inputs = rule
+                .rule
+                .requires
+                .iter()
+                .map(|entry| entry.files.as_slice());
+            out = index.with_inputs(inputs, || checks::run(name, file, &rule.options, index));
+        }
         // Run by `run_rules`, which reports a failing rule apart.
         Pattern::Js(_) => {}
     }
@@ -1286,7 +1304,7 @@ fn run_rules(
     syntax: Option<Severity>,
 ) -> Vec<Problem> {
     let mut problems = Vec::new();
-    if rules.is_empty() {
+    if rules.is_empty() && syntax.is_none() {
         return problems;
     }
     let mut errors = Vec::new();
