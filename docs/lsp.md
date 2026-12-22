@@ -7,7 +7,8 @@ editor and:
   from the unsaved text, with the rule id as the code and a link to the rule;
 - offers each safe fix (rules with `fix: safe`, such as px → rem) as a quick fix;
 - shows **Review only (not applied)** with the original and proposed text
-  in the diagnostic. These previews stay out of quick fixes and Fix All.
+  in the diagnostic. Each side shows up to 120 escaped characters, followed
+  by `… [truncated]` if there is more. These previews stay out of quick fixes and Fix All.
   For example, converting `14px` to `0.875rem` preserves the size at the
   default root. Increasing it to `1rem` still needs a layout check.
 - respects `duxit.json` (`ignore`, rule settings, mode) and the baseline;

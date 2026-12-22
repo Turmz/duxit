@@ -268,9 +268,10 @@ impl Server {
             // Suggestions are diagnostic text only. Never add them to the
             // cache that supplies quick fixes and source.fixAll.
             let preview = p.suggestion.as_ref().map(|suggestion| {
-                let [before, after] = suggestion.preview();
+                let before = preview_side(&suggestion.original);
+                let after = preview_side(&suggestion.replacement);
                 format!(
-                    "{}\n{}\n{before}\n{after}",
+                    "{}\n{}\n- {before}\n+ {after}",
                     p.message,
                     duxit_core::engine::Suggestion::LABEL
                 )
@@ -301,6 +302,23 @@ impl Server {
         self.fixes.insert(uri.to_string(), fixes);
         Some(publish(uri, diagnostics))
     }
+}
+
+// Bound the work as well as the payload for whole-file suggestions.
+// Stop before an escape that would straddle the limit.
+fn preview_side(text: &str) -> String {
+    let mut remaining = 120;
+    let mut out = String::new();
+    for c in text.chars() {
+        let escaped = c.escape_debug();
+        if escaped.len() > remaining {
+            out.push_str("… [truncated]");
+            break;
+        }
+        remaining -= escaped.len();
+        out.extend(escaped);
+    }
+    out
 }
 
 fn publish(uri: &str, diagnostics: Vec<Value>) -> Notification {
@@ -385,6 +403,21 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_limits_escaped_text_without_splitting_characters() {
+        let full = "😃".repeat(120);
+        assert_eq!(preview_side(&full), full);
+        assert_eq!(
+            preview_side(&format!("{full}x")),
+            format!("{full}… [truncated]")
+        );
+        let prefix = "a".repeat(119);
+        assert_eq!(
+            preview_side(&format!("{prefix}\n")),
+            format!("{prefix}… [truncated]")
+        );
+    }
 
     #[test]
     fn fix_all_skips_conflicts_but_keeps_adjacent_edits() {

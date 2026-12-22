@@ -456,6 +456,21 @@ fn fix_all_keeps_only_safe_edits_when_a_preview_overlaps() {
     let diags = c.diagnostics(&uri);
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(diags[0]["range"], diags[1]["range"]);
+    let quick = c.request(
+        "textDocument/codeAction",
+        json!({
+            "textDocument": {"uri": uri}, "range": diags[0]["range"],
+            "context": {"diagnostics": diags, "only": ["quickfix"]}
+        }),
+    );
+    let safe = diags.iter().find(|d| d["code"] == "duxit/no-px").unwrap();
+    assert_eq!(quick.as_array().unwrap().len(), 1);
+    assert_eq!(quick[0]["kind"], "quickfix");
+    assert_eq!(quick[0]["diagnostics"], json!([safe]));
+    assert_eq!(
+        quick[0]["edit"]["documentChanges"][0]["edits"],
+        json!([{"range": safe["range"], "newText": "0.875rem"}])
+    );
     let request = json!({
         "textDocument": {"uri": uri}, "range": diags[0]["range"],
         "context": {"diagnostics": [], "only": ["source.fixAll.duxit"]}
