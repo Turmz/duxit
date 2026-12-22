@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The cache file, relative to the project root.
 pub const CACHE_FILE: &str = ".duxit/cache/index.json";
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 
 /// One `@use`, `@forward` or `@import`: the kind decides which file Sass
 /// loads (`@import` prefers `x.import.scss`).
@@ -45,10 +45,8 @@ pub struct Facts {
     pub imports: Vec<SassImport>,
     /// XLF: message ids.
     pub ids: Vec<String>,
-    /// TS: `templateUrl` values.
-    pub template_urls: Vec<String>,
-    /// TS: the file handles key events (see [`handles_keys`]).
-    pub handles_keys: bool,
+    /// External templates whose owning component handles keyboard events.
+    pub keyboard_templates: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -449,14 +447,15 @@ impl Index {
         }
         let dir = from.parent()?;
         let bare = url.strip_prefix('~').unwrap_or(url);
-        let mut bases: Vec<PathBuf> = Vec::new();
+        let mut bases = Vec::new();
+        let import = kind == "import";
         if !url.starts_with('~') {
-            bases.push(dir.join(url));
-            bases.extend(self.load_paths.iter().map(|p| p.join(url)));
+            bases.push((dir.join(url), import));
+            bases.extend(self.load_paths.iter().map(|p| (p.join(url), import)));
         }
         // `node_modules` in this folder and every parent up to the root.
         for d in dir.ancestors() {
-            bases.push(d.join("node_modules").join(bare));
+            bases.push((d.join("node_modules").join(bare), import));
             if d == self.root {
                 break;
             }
@@ -466,7 +465,7 @@ impl Index {
                 if let Some(rest) = bare.strip_prefix(star) {
                     for t in targets {
                         let t = t.to_string_lossy().replace('*', rest);
-                        bases.push(PathBuf::from(t));
+                        bases.push((PathBuf::from(t), import));
                     }
                 }
             } else if let Some(rest) = bare.strip_prefix(alias.as_str()) {
@@ -475,21 +474,25 @@ impl Index {
                 if rest.is_empty() || rest.starts_with('/') {
                     for t in targets {
                         if rest.is_empty() {
-                            bases.push(t.clone());
+                            // An explicit stylesheet mapping names the file directly.
+                            bases.push((
+                                t.clone(),
+                                import && t.extension().is_none_or(|ext| ext != "scss"),
+                            ));
                         }
                         let base = if self.is_file(&normalize(t)) {
                             t.parent().unwrap_or(t)
                         } else {
                             t
                         };
-                        bases.push(base.join(rest.trim_start_matches('/')));
+                        bases.push((base.join(rest.trim_start_matches('/')), import));
                     }
                 }
             }
         }
-        bases
-            .iter()
-            .find_map(|b| sass_file(&normalize(b), kind == "import", |p| self.is_file(p)))
+        bases.iter().find_map(|(b, prefer_import)| {
+            sass_file(&normalize(b), *prefer_import, |p| self.is_file(p))
+        })
     }
 
     /// Custom properties defined in `file` (whose own facts are given)
@@ -530,10 +533,9 @@ impl Index {
                 return false;
             };
             self.facts(path).is_some_and(|f| {
-                f.handles_keys
-                    && f.template_urls
-                        .iter()
-                        .any(|u| normalize(&dir.join(u)) == template)
+                f.keyboard_templates
+                    .iter()
+                    .any(|u| normalize(&dir.join(u)) == template)
             })
         };
         let dirs = parent.ancestors().take_while(|d| d.starts_with(&self.root));
@@ -563,9 +565,7 @@ impl Index {
             .flatten()
             .any(|entry| {
                 let path = entry.path();
-                path.extension().is_some_and(|x| x == "ts")
-                    && entry.file_type().is_ok_and(|kind| kind.is_file())
-                    && handles(&path)
+                path.extension().is_some_and(|x| x == "ts") && path.is_file() && handles(&path)
             })
     }
 }
@@ -608,8 +608,13 @@ fn facts_of(path: &Path, src: &str) -> Facts {
             ..Facts::default()
         },
         "ts" => Facts {
-            template_urls: typescript::module(src).template_urls,
-            handles_keys: handles_keys(src),
+            keyboard_templates: typescript::module(src)
+                .template_urls
+                .into_iter()
+                .filter_map(|(url, owner)| {
+                    handles_keys(&src[owner.start..owner.end]).then_some(url)
+                })
+                .collect(),
             ..Facts::default()
         },
         _ => Facts::default(),
@@ -773,6 +778,7 @@ mod tests {
         write(root, "libs/ui/src/styles/_ui.scss", "");
         write(root, "libs/kit/styles/x.css", "");
         write(root, "styles/tokens.scss", "");
+        write(root, "styles/_tokens.import.scss", "");
         write(root, "app/_skin.scss", "");
         write(root, "app/_skin.import.scss", "");
         write(
@@ -803,6 +809,10 @@ mod tests {
             Some("libs/kit/styles/x.css")
         );
         assert_eq!(r("@theme").as_deref(), Some("styles/tokens.scss"));
+        assert_eq!(
+            index.resolve_scss(&from, "@theme", "import"),
+            Some(root.join("styles/tokens.scss"))
+        );
         // `@import` prefers the import-only file; `@use` never loads it.
         assert_eq!(r("skin").as_deref(), Some("app/_skin.scss"));
         let imported = index
@@ -857,6 +867,39 @@ mod tests {
             !*cached.dirty.borrow(),
             "a cache hit does not rewrite the cache"
         );
+    }
+
+    #[test]
+    fn only_the_owning_component_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "components.ts",
+            r#"
+          @Component({templateUrl: './views/menu.html'}) class Menu {}
+          @Component({templateUrl: './views/other.html'}) class Other {
+            @HostListener('keydown') onKey() {}
+          }
+        "#,
+        );
+        let index = Index::new(root, &[]);
+        assert!(!index.component_handles_keys(&root.join("views/menu.html")));
+        assert!(index.component_handles_keys(&root.join("views/other.html")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_components_can_be_symlinked() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "lib/real.ts",
+            "@Component({templateUrl: './menu.html'}) class Menu { @HostListener('keyup') key() {} }",
+        );
+        std::os::unix::fs::symlink("lib/real.ts", root.join("menu.ts")).unwrap();
+        assert!(Index::new(root, &[]).component_handles_keys(&root.join("menu.html")));
     }
 
     #[test]

@@ -216,7 +216,7 @@ Phase 3 acceptance is met.
   expression (`*ngFor="let x of xs; trackBy: f"` → `xs`). `$localize` ids in TS are not checked
   by `i18n-id-exists`.
 - `no-menu-role-without-keys` finds key handling by text (`keydown`, `keyup`, `ArrowDown`,
-  `ArrowUp`) in the component file. Components in sibling folders are outside
+  `ArrowUp`) in the owning component class. Components in sibling folders are outside
   the search, and a comment containing a key name can still count as a handler.
 - An import that does not resolve is skipped, so `known-op-token` may report a token that is
   defined in it. Add the folder to `scss.loadPaths`.

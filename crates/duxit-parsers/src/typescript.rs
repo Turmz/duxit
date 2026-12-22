@@ -155,8 +155,8 @@ pub struct Module {
     /// `@Component({...})` decorators. A template literal with `${...}` is
     /// skipped: Angular needs a static string.
     pub templates: Vec<InlineTemplate>,
-    /// `templateUrl` values of `@Component` decorators.
-    pub template_urls: Vec<String>,
+    /// `templateUrl` values paired with their owning class spans.
+    pub template_urls: Vec<(String, Span)>,
     /// Module specifiers of `import`, `export ... from`, `import()` and JavaScript `require()`.
     pub imports: Vec<Import>,
     /// Every call expression.
@@ -604,8 +604,16 @@ impl<'a> Visit<'a> for Finder<'_> {
         );
     }
 
-    fn visit_decorator(&mut self, it: &ast::Decorator<'a>) {
-        oxc_ast_visit::walk::walk_decorator(self, it);
+    fn visit_class(&mut self, it: &ast::Class<'a>) {
+        for decorator in &it.decorators {
+            self.component(decorator, span_of(it.span));
+        }
+        oxc_ast_visit::walk::walk_class(self, it);
+    }
+}
+
+impl Finder<'_> {
+    fn component(&mut self, it: &ast::Decorator<'_>, owner: Span) {
         let ast::Expression::CallExpression(call) = &it.expression else {
             return;
         };
@@ -626,7 +634,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             let key = key.as_ref().and_then(|k| k.as_js_str().as_str());
             if key == Some("templateUrl") {
                 if let Some(url) = static_string(&p.value) {
-                    self.out.template_urls.push(url);
+                    self.out.template_urls.push((url, owner));
                 }
                 continue;
             }
@@ -735,7 +743,7 @@ mod tests {
             &src[m.imports[0].span.start..m.imports[0].span.end],
             "'@angular/router'"
         );
-        assert_eq!(m.template_urls, ["./x.html"]);
+        assert_eq!(m.template_urls[0].0, "./x.html");
         let calls: Vec<_> = m
             .calls
             .iter()
