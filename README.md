@@ -191,6 +191,13 @@ See the [pattern reference](docs/patterns.md) for selectors such as
 imports, calls, members and template literals, and CSS and SCSS checks.
 JavaScript rules can navigate from an element to its parent and children.
 
+### Generated files
+
+If a rule needs generated tokens or translations, [declare its inputs](docs/rules.md#generated-inputs)
+with `requires`. A missing file produces one problem with an optional build
+command. Duxit never runs the command. Build the inputs before checking or
+recording a baseline in CI. See the [tested token rule](docs/examples/generated-tokens.md).
+
 ## Built in
 
 New projects start in advisory mode with 17 rules across two built-in plugins.

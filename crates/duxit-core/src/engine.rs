@@ -155,6 +155,8 @@ pub struct ActiveRule {
     pub severity: Severity,
     /// The rule's options: front-matter defaults, then `duxit.json` values.
     pub options: BTreeMap<String, serde_json::Value>,
+    // Each configured option needs at least one match across its globs.
+    input_options: Vec<Vec<String>>,
     files: GlobSet,
     ignore: GlobSet,
 }
@@ -171,11 +173,81 @@ impl ActiveRule {
         let ignore = globs(&ignore_list, &what)?;
         Ok(Self {
             options: rule.options.clone(),
+            input_options: Vec::new(),
             rule,
             severity,
             files,
             ignore,
         })
+    }
+
+    /// Evaluate once per check so a long-lived editor sees newly built inputs.
+    pub(crate) fn missing_inputs(&self, index: &Index) -> Vec<rule::Requirement> {
+        let mut seen = BTreeSet::new();
+        let mut missing = Vec::new();
+        // Explicit entries need every glob. An option is a set of alternatives
+        // and only becomes a requirement when the entire set matches nothing.
+        for entry in &self.rule.requires {
+            let files: Vec<_> = entry
+                .files
+                .iter()
+                .filter(|g| {
+                    seen.insert(g.as_str()) && index.files(std::slice::from_ref(g)).is_empty()
+                })
+                .cloned()
+                .collect();
+            if !files.is_empty() {
+                missing.push(rule::Requirement {
+                    files,
+                    run: entry.run.clone(),
+                });
+            }
+        }
+        for patterns in &self.input_options {
+            if index.files(patterns).is_empty() {
+                let files: Vec<_> = patterns
+                    .iter()
+                    .filter(|g| seen.insert(g.as_str()))
+                    .cloned()
+                    .collect();
+                if !files.is_empty() {
+                    missing.push(rule::Requirement { files, run: None });
+                }
+            }
+        }
+        missing
+    }
+
+    fn input_problem(&self, project: &Project) -> Option<Problem> {
+        let missing = self.missing_inputs(&project.index);
+        if missing.is_empty() {
+            return None;
+        }
+        let mut message = format!("`{}` did not run:", self.rule.id);
+        for entry in missing {
+            let verb = if entry.files.len() == 1 { "is" } else { "are" };
+            message.push_str(&format!(" {} {verb} missing.", entry.files.join(", ")));
+            if let Some(command) = entry.run {
+                let command = command.replace(char::is_control, " ");
+                message.push_str(&format!(" Run `{command}`, then check again."));
+            }
+        }
+        let source = self
+            .rule
+            .path
+            .as_deref()
+            .filter(|p| p.parent() == Some(project.root.join(RULES_DIR).as_path()))
+            .map_or_else(|| CONFIG_FILE.to_owned(), |p| project.rel(p));
+        Some(Problem::new(
+            builtin::MISSING_INPUT_RULE,
+            self.severity,
+            &source,
+            &LineIndex::new(""),
+            0,
+            0,
+            message,
+            &self.rule.id,
+        ))
     }
 
     pub fn applies_to(&self, rel: &str) -> bool {
@@ -311,8 +383,8 @@ impl Project {
         Self::new(root.to_path_buf(), config, rules)
     }
 
-    /// Read policy and cross-file facts from the same commit. Only external
-    /// plugin packages depend on the local installation.
+    /// Read policy and cross-file facts from the same commit. External plugins
+    /// and ignored generated inputs can come from the working tree.
     pub fn load_snapshot(root: &Path, tree: Box<dyn crate::index::Snapshot>) -> Result<Self> {
         let read = |path: &Path| {
             String::from_utf8(tree.read(path)?)
@@ -410,6 +482,7 @@ impl Project {
                 None => r.severity,
             };
             let ignore = settings.map(|s| s.ignore.clone()).unwrap_or_default();
+            let mut input_options = Vec::new();
             // Glob options (`files` of i18n-id-exists, `sources` of
             // custom-property-defined): a typo must fail, not match nothing.
             for key in ["files", "sources"] {
@@ -421,24 +494,21 @@ impl Project {
                     globs(&list, &format!("rule `{}` option `{key}`", r.id))?;
                     // A path that finds nothing (a typo, an unbuilt `dist`) would make
                     // the rule pass or fail on everything. A built-in default, like
-                    // `**/*.xlf` in a project without translations, is not noted.
+                    // `**/*.xlf` in a project without translations, stays optional.
                     let built_in = r
                         .path
                         .as_ref()
                         .is_some_and(|p| crate::plugins::NAMES.iter().any(|n| p.starts_with(n)));
                     let set_here =
                         !built_in || settings.is_some_and(|s| s.options.contains_key(key));
-                    if set_here && !list.is_empty() && index.files(&list).is_empty() {
-                        notes.push(format!(
-                            "rule `{}` option `{key}` matches no files: {} (git-ignored folders are only searched when a pattern names the folder or the file exactly)",
-                            r.id,
-                            list.join(", ")
-                        ));
+                    if set_here && !list.is_empty() {
+                        input_options.push(list);
                     }
                 }
             }
             let mut a = ActiveRule::new(r, severity, &ignore)?;
             a.options = options;
+            a.input_options = input_options;
             active.push(a);
         }
         let mut syntax = SyntaxSetting::default();
@@ -535,10 +605,25 @@ impl Project {
             phase,
             ..Outcome::default()
         };
+        self.index.refresh_inputs();
+        let mut available = vec![None; self.rules.len()];
         for (path, bytes) in files {
             let rel = self.rel(path);
-            let rules: Vec<&ActiveRule> =
-                self.rules.iter().filter(|r| r.applies_to(&rel)).collect();
+            let mut rules = Vec::new();
+            for (rule, ready) in self.rules.iter().zip(&mut available) {
+                if !rule.applies_to(&rel) {
+                    continue;
+                }
+                if *ready.get_or_insert_with(|| {
+                    if let Some(problem) = rule.input_problem(self) {
+                        outcome.problems.push(problem);
+                        return false;
+                    }
+                    true
+                }) {
+                    rules.push(rule);
+                }
+            }
             outcome.files += 1;
             // Read even with no rule to run: `duxit-ignore` comments are
             // validated in every checked file.
@@ -1428,5 +1513,38 @@ mod tests {
         let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap();
         assert_eq!(read("a.scss"), ".a { margin: 2em; }\n");
         assert_eq!(read("b.scss"), ".b { margin: 0.5rem; }\n");
+    }
+
+    #[test]
+    fn missing_input_without_a_rule_path_cannot_be_baselined() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let rule = Rule::parse(
+            include_str!("../../../docs/examples/generated-tokens.md"),
+            "tokens",
+        )
+        .unwrap();
+        let config = Config::parse(r#"{"mode":"strict"}"#, CONFIG_FILE).unwrap();
+        let files = ["a.scss", "b.scss"]
+            .map(|name| (root.join(name), b".a { color: var(--app-ink); }".to_vec()));
+        let mut project = Project::new(root, config, vec![rule]).unwrap();
+        let outcome = project.check_contents(&files, None).unwrap();
+        assert_eq!(outcome.problems.len(), 1);
+        let p = &outcome.problems[0];
+        assert_eq!(p.rule, builtin::MISSING_INPUT_RULE);
+        assert_eq!(p.path, CONFIG_FILE);
+        let mut baseline = Baseline::from_problems(&outcome.problems);
+        assert!(baseline.problems.is_empty());
+        baseline.problems.push(crate::baseline::Entry {
+            rule: p.rule.clone(),
+            path: p.path.clone(),
+            fingerprint: p.fingerprint.clone(),
+            count: 1,
+            message: p.message.clone(),
+        });
+        project.baseline = Some(baseline);
+        let result = project.check_contents(&files, Some(Phase::Ci)).unwrap();
+        assert_eq!(result.baselined(), 0);
+        assert!(result.problems[0].blocking);
     }
 }

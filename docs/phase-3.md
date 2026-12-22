@@ -43,7 +43,7 @@ The plugin is compiled into the binary until npm plugins load in Phase 5. `duxit
 Another plugin name gives a note and is skipped.
 
 A glob option (`files`, `sources`) set in a project rule or in `duxit.json` that matches no
-files gives a note on stderr. A `**` search skips git-ignored folders, so name a generated
+files skips the rule with [`duxit/missing-input`](rules.md#duxitmissing-input). A `**` search skips git-ignored folders, so name a generated
 file (for example a `dist` token file) by its folder or exact path.
 
 Top-level `ignore` in `duxit.json`: globs of files that no rule checks, also when you name

@@ -126,7 +126,10 @@ impl Baseline {
 }
 
 fn baselinable(p: &Problem) -> bool {
-    p.rule != INVALID_IGNORE_RULE && p.rule != RULE_ERROR_RULE
+    !matches!(
+        p.rule.as_str(),
+        INVALID_IGNORE_RULE | RULE_ERROR_RULE | crate::builtin::MISSING_INPUT_RULE
+    )
 }
 
 /// A stable 64-bit FNV-1a hash, as 16 hex digits. Stable across platforms

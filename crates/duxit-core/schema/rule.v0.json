@@ -21,6 +21,19 @@
       "description": "Globs the rule skips.",
       "$ref": "#/$defs/globs"
     },
+    "requires": {
+      "description": "Generated inputs. Every glob must match. Duxit displays run as advice and never executes it.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["files"],
+        "properties": {
+          "files": { "$ref": "#/$defs/globs", "minItems": 1 },
+          "run": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "fix": { "enum": ["none", "safe", "patch"] },
     "options": {
       "description": "Options a project may set in duxit.json (rules.<id>.<name>), with their defaults. A value set there must have the same JSON type as the default (null: any).",

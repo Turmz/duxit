@@ -47,6 +47,7 @@ pub struct Rule {
     /// Globs the rule applies to. Defaults to [`DEFAULT_TEMPLATE_FILES`] for element selectors.
     pub files: Vec<String>,
     pub ignore: Vec<String>,
+    pub requires: Vec<Requirement>,
     pub fix: Fix,
     pub message: Option<String>,
     /// Options a project may set in `duxit.json`, with their defaults.
@@ -119,6 +120,19 @@ pub enum Expect {
     Pass,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct Requirement {
+    #[serde(deserialize_with = "input_globs")]
+    pub files: Vec<String>,
+    pub run: Option<String>,
+}
+
+fn input_globs<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<String>, D::Error> {
+    Ok(Globs::deserialize(d)?.into_vec())
+}
+
 #[derive(Deserialize)]
 struct FrontMatter {
     id: String,
@@ -127,6 +141,8 @@ struct FrontMatter {
     files: Globs,
     #[serde(default)]
     ignore: Globs,
+    #[serde(default)]
+    requires: Vec<Requirement>,
     #[serde(default)]
     fix: Fix,
     message: Option<String>,
@@ -170,6 +186,21 @@ impl Rule {
         let fm: FrontMatter =
             serde_json::from_value(value).map_err(|e| err(format!("front matter: {e}")))?;
 
+        for entry in &fm.requires {
+            for glob in &entry.files {
+                if glob.trim().is_empty()
+                    || glob.chars().any(char::is_control)
+                    || glob.starts_with('/')
+                    || glob.contains(['\\', ':'])
+                    || glob.split('/').any(|p| p == "..")
+                {
+                    return Err(err(format!(
+                        "requires.files must be project-relative: `{glob}`"
+                    )));
+                }
+            }
+            crate::engine::globs(&entry.files, &format!("{what} requires.files"))?;
+        }
         let mut check = None;
         let mut js: Option<String> = None;
         let mut fixtures = Vec::new();
@@ -307,6 +338,7 @@ impl Rule {
             severity: fm.severity,
             files,
             ignore: fm.ignore.into_vec(),
+            requires: fm.requires,
             fix: fm.fix,
             message: fm.message,
             options: fm.options,

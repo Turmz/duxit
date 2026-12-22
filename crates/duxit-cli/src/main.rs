@@ -321,6 +321,22 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
     // No phase and no old baseline (a broken one is rebuilt): rule
     // severities, and suppressed problems are not recorded.
     let outcome = project.check_files(&files, None)?;
+    let missing: Vec<_> = outcome
+        .problems
+        .iter()
+        .filter(|p| p.rule == duxit_core::builtin::MISSING_INPUT_RULE)
+        .collect();
+    if !missing.is_empty() {
+        for p in missing {
+            eprintln!(
+                "{}:1:1  {}  {}\n  {}",
+                p.path, p.severity, p.rule, p.message
+            );
+        }
+        return Err(Error::new(
+            "baseline unchanged because required inputs are missing",
+        ));
+    }
     let b = Baseline::from_problems(&outcome.problems);
     b.write(&project.root)?;
     println!(

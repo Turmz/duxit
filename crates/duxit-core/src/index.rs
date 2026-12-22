@@ -62,8 +62,8 @@ struct Cache {
     entries: BTreeMap<String, Entry>,
 }
 
-/// A fixed set of absolute paths and their contents. Missing paths never
-/// fall back to the working tree.
+/// A fixed set of committed paths and contents. The index handles ignored
+/// generated inputs separately from this tree.
 pub trait Snapshot: std::fmt::Debug {
     fn paths(&self) -> &BTreeSet<PathBuf>;
     fn read(&self, path: &Path) -> crate::Result<Vec<u8>>;
@@ -82,7 +82,8 @@ pub struct Index {
     ts_paths: Vec<(String, Vec<PathBuf>)>,
     cache: RefCell<Cache>,
     dirty: RefCell<bool>,
-    globbed: RefCell<HashMap<Vec<String>, Vec<PathBuf>>>,
+    globbed: RefCell<HashMap<String, Vec<PathBuf>>>,
+    generated: RefCell<BTreeSet<PathBuf>>,
     tracked: OnceCell<BTreeSet<PathBuf>>,
     test_files: RefCell<HashMap<String, BTreeMap<String, Vec<String>>>>,
 }
@@ -187,6 +188,7 @@ impl Index {
             dirty: RefCell::new(false),
             tracked: OnceCell::new(),
             test_files: RefCell::default(),
+            generated: RefCell::default(),
             globbed: RefCell::new(HashMap::new()),
         }
     }
@@ -205,6 +207,7 @@ impl Index {
             dirty: RefCell::default(),
             tracked: OnceCell::new(),
             test_files: RefCell::default(),
+            generated: RefCell::default(),
             globbed: RefCell::default(),
         };
         index.ts_paths = ts_paths(root, |path| index.read_snapshot(path));
@@ -212,15 +215,25 @@ impl Index {
     }
 
     fn is_file(&self, path: &Path) -> bool {
-        self.snapshot
-            .as_ref()
-            .map_or_else(|| path.is_file(), |tree| tree.paths().contains(path))
+        self.snapshot.as_ref().map_or_else(
+            || path.is_file(),
+            |tree| tree.paths().contains(path) || self.generated.borrow().contains(path),
+        )
     }
 
     fn read_snapshot(&self, path: &Path) -> Option<String> {
         let tree = self.snapshot.as_ref()?;
         if !tree.paths().contains(path) {
-            return None;
+            if !self.generated.borrow().contains(path) {
+                return None;
+            }
+            return std::fs::read_to_string(path)
+                .map_err(|e| {
+                    self.read_error
+                        .borrow_mut()
+                        .get_or_insert(crate::Error::new(format!("{}: {e}", path.display())));
+                })
+                .ok();
         }
         match tree.read(path) {
             Ok(bytes) => String::from_utf8(bytes).ok(),
@@ -364,18 +377,91 @@ impl Index {
             .is_some_and(|paths| paths.iter().any(|p| p != rel))
     }
 
-    /// Files under the root that match `globs` (relative, `/`-separated),
-    /// from the snapshot or a disk walk respecting `.gitignore`. Each glob walks below its literal
-    /// prefix (`packages/tokens/**/*.css` walks `packages/tokens`).
-    pub fn files(&self, globs: &[String]) -> Vec<PathBuf> {
-        if let Some(found) = self.globbed.borrow().get(globs) {
-            return found.clone();
+    pub(crate) fn refresh_inputs(&self) {
+        if self.snapshot.is_none() {
+            self.globbed.borrow_mut().clear();
         }
-        let found: Vec<PathBuf> = self.collect_files(globs, false).into_iter().collect();
-        self.globbed
-            .borrow_mut()
-            .insert(globs.to_vec(), found.clone());
-        found
+    }
+
+    /// Input globs prefer the outgoing tree independently. Only a glob
+    /// without committed matches can register ignored local files for reads.
+    pub fn files(&self, globs: &[String]) -> Vec<PathBuf> {
+        let mut cache = self.globbed.borrow_mut();
+        let mut all = BTreeSet::new();
+        for glob in globs {
+            let paths = cache.entry(glob.clone()).or_insert_with(|| {
+                let found = self.collect_files(std::slice::from_ref(glob), false);
+                if found.is_empty() && self.snapshot.is_some() {
+                    let ignored = self.ignored_inputs(glob);
+                    self.generated.borrow_mut().extend(ignored.iter().cloned());
+                    ignored
+                } else {
+                    found.into_iter().collect()
+                }
+            });
+            all.extend(paths.iter().cloned());
+        }
+        all.into_iter().collect()
+    }
+
+    fn ignored_inputs(&self, pattern: &str) -> Vec<PathBuf> {
+        let Ok(glob) = globset::GlobBuilder::new(pattern)
+            .literal_separator(true)
+            .build()
+        else {
+            return Vec::new();
+        };
+        let matcher = glob.compile_matcher();
+        // Let Git distinguish ignored build outputs from files someone
+        // forgot to add. Limit enumeration to the glob's literal prefix.
+        let prefix: PathBuf = pattern
+            .split('/')
+            .take_while(|p| !p.contains(['*', '?', '[', '{']))
+            .collect();
+        if prefix
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_)))
+        {
+            return Vec::new();
+        }
+        let mut git = std::process::Command::new("git");
+        git.current_dir(&self.root).args([
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "-z",
+            "--",
+        ]);
+        if !prefix.as_os_str().is_empty() {
+            git.arg(format!(
+                ":(literal){}",
+                prefix.to_string_lossy().replace('\\', "/")
+            ));
+        } else if let Some((_, suffix)) = pattern.rsplit_once('.')
+            && !suffix.is_empty()
+            && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+        {
+            // Avoid listing every ignored dependency for e.g. **/*.xlf.
+            git.arg(format!("*.{suffix}"));
+        }
+        let Ok(result) = git.output() else {
+            return Vec::new();
+        };
+        if !result.status.success() {
+            return Vec::new();
+        }
+        result
+            .stdout
+            .split(|b| *b == 0)
+            .filter_map(|s| std::str::from_utf8(s).ok())
+            .filter(|rel| !rel.is_empty() && matcher.is_match(rel))
+            .map(|rel| self.root.join(rel))
+            .filter(|p| {
+                p.symlink_metadata().is_ok_and(|m| m.is_file())
+                    && dunce::canonicalize(p).is_ok_and(|real| real.starts_with(&self.root))
+            })
+            .collect()
     }
 
     fn collect_files(&self, globs: &[String], include_tracked: bool) -> BTreeSet<PathBuf> {
@@ -390,8 +476,14 @@ impl Index {
                 .take_while(|part| !part.contains(['*', '?', '[', '{']))
                 .collect();
             let start = self.root.join(&prefix);
-            if self.is_file(&start) {
-                out.insert(start);
+            if self
+                .snapshot
+                .as_ref()
+                .map_or_else(|| start.is_file(), |tree| tree.paths().contains(&start))
+            {
+                if matcher.is_match(self.rel(&start)) {
+                    out.insert(start);
+                }
                 continue;
             }
             let candidates = match &self.snapshot {

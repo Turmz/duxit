@@ -37,9 +37,11 @@ reads Git blobs on demand and keeps facts in memory. It never checks out
 files or updates the working-tree index cache.
 
 A local fix to a missing translation still needs to be committed. A staged
-change to a token file cannot break a clean commit. Generated files outside
-Git, symlinks, submodules and untracked dependencies are absent from this
-view. Glob searches use the tracked file list. This hook checks the current
+change to a token file cannot break a clean commit. For each input glob in
+[`requires`](rules.md#generated-inputs), `options.sources` or `options.files`,
+the hook uses committed matches first. Only if there are none can it read
+ignored regular files on disk. Ordinary untracked files, symlinks and
+submodules remain absent. This hook checks the current
 branch and does not parse arbitrary push refspecs.
 
 Starting at the command’s working directory, the hook uses the nearest
