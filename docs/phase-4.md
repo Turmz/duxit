@@ -32,7 +32,7 @@ The agent hook resolves `HEAD` once. It checks outgoing files against tracked
 regular files at that revision. Imports can reach sibling packages in the same
 repository. Outgoing files and glob searches stay scoped to the project.
 The snapshot covers translation
-catalogs, SCSS imports, TypeScript path aliases and sibling components. It
+catalogs, SCSS imports, TypeScript path aliases and components in the template folder or its ancestors. It
 reads Git blobs on demand and keeps facts in memory. It never checks out
 files or updates the working-tree index cache.
 

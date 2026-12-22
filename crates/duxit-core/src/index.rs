@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The cache file, relative to the project root.
 pub const CACHE_FILE: &str = ".duxit/cache/index.json";
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 
 /// One `@use`, `@forward` or `@import`: the kind decides which file Sass
 /// loads (`@import` prefers `x.import.scss`).
@@ -45,10 +45,8 @@ pub struct Facts {
     pub imports: Vec<SassImport>,
     /// XLF: message ids.
     pub ids: Vec<String>,
-    /// TS: `templateUrl` values.
-    pub template_urls: Vec<String>,
-    /// TS: the file handles key events (see [`handles_keys`]).
-    pub handles_keys: bool,
+    /// External templates whose owning component handles keyboard events.
+    pub keyboard_templates: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +75,7 @@ pub struct Index {
     snapshot: Option<Box<dyn Snapshot>>,
     read_error: RefCell<Option<crate::Error>>,
     snapshot_facts: RefCell<HashMap<PathBuf, Facts>>,
+    snapshot_scripts: OnceCell<HashMap<PathBuf, Vec<PathBuf>>>,
     root: PathBuf,
     load_paths: Vec<PathBuf>,
     /// tsconfig `paths`: (alias, targets), from `tsconfig.base.json` or `tsconfig.json`.
@@ -180,6 +179,7 @@ impl Index {
             snapshot: None,
             read_error: RefCell::default(),
             snapshot_facts: RefCell::default(),
+            snapshot_scripts: OnceCell::new(),
             root: root.to_path_buf(),
             load_paths: load_paths.iter().map(|p| root.join(p)).collect(),
             ts_paths: ts_paths(root, |p| std::fs::read_to_string(p).ok()),
@@ -197,6 +197,7 @@ impl Index {
             snapshot: Some(snapshot),
             read_error: RefCell::default(),
             snapshot_facts: RefCell::default(),
+            snapshot_scripts: OnceCell::new(),
             root: root.to_path_buf(),
             load_paths: load_paths.iter().map(|p| root.join(p)).collect(),
             ts_paths: Vec::new(),
@@ -446,14 +447,15 @@ impl Index {
         }
         let dir = from.parent()?;
         let bare = url.strip_prefix('~').unwrap_or(url);
-        let mut bases: Vec<PathBuf> = Vec::new();
+        let mut bases = Vec::new();
+        let import = kind == "import";
         if !url.starts_with('~') {
-            bases.push(dir.join(url));
-            bases.extend(self.load_paths.iter().map(|p| p.join(url)));
+            bases.push((dir.join(url), import));
+            bases.extend(self.load_paths.iter().map(|p| (p.join(url), import)));
         }
         // `node_modules` in this folder and every parent up to the root.
         for d in dir.ancestors() {
-            bases.push(d.join("node_modules").join(bare));
+            bases.push((d.join("node_modules").join(bare), import));
             if d == self.root {
                 break;
             }
@@ -463,7 +465,7 @@ impl Index {
                 if let Some(rest) = bare.strip_prefix(star) {
                     for t in targets {
                         let t = t.to_string_lossy().replace('*', rest);
-                        bases.push(PathBuf::from(t));
+                        bases.push((PathBuf::from(t), import));
                     }
                 }
             } else if let Some(rest) = bare.strip_prefix(alias.as_str()) {
@@ -472,21 +474,25 @@ impl Index {
                 if rest.is_empty() || rest.starts_with('/') {
                     for t in targets {
                         if rest.is_empty() {
-                            bases.push(t.clone());
+                            // An explicit stylesheet mapping names the file directly.
+                            bases.push((
+                                t.clone(),
+                                import && t.extension().is_none_or(|ext| ext != "scss"),
+                            ));
                         }
                         let base = if self.is_file(&normalize(t)) {
                             t.parent().unwrap_or(t)
                         } else {
                             t
                         };
-                        bases.push(base.join(rest.trim_start_matches('/')));
+                        bases.push((base.join(rest.trim_start_matches('/')), import));
                     }
                 }
             }
         }
-        bases
-            .iter()
-            .find_map(|b| sass_file(&normalize(b), kind == "import", |p| self.is_file(p)))
+        bases.iter().find_map(|(b, prefer_import)| {
+            sass_file(&normalize(b), *prefer_import, |p| self.is_file(p))
+        })
     }
 
     /// Custom properties defined in `file` (whose own facts are given)
@@ -515,30 +521,52 @@ impl Index {
         out
     }
 
-    /// Does the component that uses `template` (an `.html` file) handle
-    /// key events? It is found among the `.ts` files in the same folder, by
-    /// their `templateUrl`.
+    /// Resolve templateUrl relative to each candidate component, searching
+    /// the template folder and its ancestors up to the Duxit project root.
     pub fn component_handles_keys(&self, template: &Path) -> bool {
-        let Some(dir) = template.parent() else {
+        let template = normalize(template);
+        let Some(parent) = template.parent() else {
             return false;
         };
         let handles = |path: &Path| {
-            path.extension().is_some_and(|x| x == "ts")
-                && self.facts(path).is_some_and(|f| {
-                    f.handles_keys
-                        && f.template_urls
-                            .iter()
-                            .any(|u| normalize(&dir.join(u)) == normalize(template))
-                })
+            let Some(dir) = path.parent() else {
+                return false;
+            };
+            self.facts(path).is_some_and(|f| {
+                f.keyboard_templates
+                    .iter()
+                    .any(|u| normalize(&dir.join(u)) == template)
+            })
         };
+        let dirs = parent.ancestors().take_while(|d| d.starts_with(&self.root));
         if let Some(tree) = &self.snapshot {
-            return tree
-                .paths()
-                .range(dir.to_path_buf()..)
-                .take_while(|p| p.starts_with(dir))
-                .any(|p| p.parent() == Some(dir) && handles(p));
+            // Group the immutable paths once. Walking the entire committed
+            // tree for each template would make root-level lookups expensive.
+            let scripts = self.snapshot_scripts.get_or_init(|| {
+                let mut by_dir = HashMap::<PathBuf, Vec<PathBuf>>::new();
+                for path in tree.paths() {
+                    if path.extension().is_some_and(|x| x == "ts")
+                        && let Some(dir) = path.parent()
+                        && dir.starts_with(&self.root)
+                    {
+                        by_dir.entry(dir.to_owned()).or_default().push(path.clone());
+                    }
+                }
+                by_dir
+            });
+            return dirs
+                .filter_map(|dir| scripts.get(dir))
+                .flatten()
+                .any(|p| handles(p));
         }
-        std::fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| handles(&e.path())))
+        // Re-read directory entries on disk so editors see added or deleted components.
+        dirs.filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                let path = entry.path();
+                path.extension().is_some_and(|x| x == "ts") && path.is_file() && handles(&path)
+            })
     }
 }
 
@@ -580,8 +608,13 @@ fn facts_of(path: &Path, src: &str) -> Facts {
             ..Facts::default()
         },
         "ts" => Facts {
-            template_urls: typescript::module(src).template_urls,
-            handles_keys: handles_keys(src),
+            keyboard_templates: typescript::module(src)
+                .template_urls
+                .into_iter()
+                .filter_map(|(url, owner)| {
+                    handles_keys(&src[owner.start..owner.end]).then_some(url)
+                })
+                .collect(),
             ..Facts::default()
         },
         _ => Facts::default(),
@@ -595,15 +628,16 @@ fn sass_file(base: &Path, import: bool, is_file: impl Fn(&Path) -> bool) -> Opti
     let dir = base.parent()?;
     let has_ext = [".scss", ".sass", ".css"].iter().any(|e| name.ends_with(e));
     let mut candidates: Vec<PathBuf> = Vec::new();
+    if import && (!has_ext || name.ends_with(".scss")) {
+        let stem = name.strip_suffix(".scss").unwrap_or(name);
+        candidates.extend([
+            dir.join(format!("{stem}.import.scss")),
+            dir.join(format!("_{stem}.import.scss")),
+        ]);
+    }
     if has_ext {
         candidates.extend([base.to_path_buf(), dir.join(format!("_{name}"))]);
     } else {
-        if import {
-            candidates.extend([
-                dir.join(format!("{name}.import.scss")),
-                dir.join(format!("_{name}.import.scss")),
-            ]);
-        }
         candidates.extend([
             dir.join(format!("{name}.scss")),
             dir.join(format!("_{name}.scss")),
@@ -744,6 +778,7 @@ mod tests {
         write(root, "libs/ui/src/styles/_ui.scss", "");
         write(root, "libs/kit/styles/x.css", "");
         write(root, "styles/tokens.scss", "");
+        write(root, "styles/_tokens.import.scss", "");
         write(root, "app/_skin.scss", "");
         write(root, "app/_skin.import.scss", "");
         write(
@@ -774,6 +809,10 @@ mod tests {
             Some("libs/kit/styles/x.css")
         );
         assert_eq!(r("@theme").as_deref(), Some("styles/tokens.scss"));
+        assert_eq!(
+            index.resolve_scss(&from, "@theme", "import"),
+            Some(root.join("styles/tokens.scss"))
+        );
         // `@import` prefers the import-only file; `@use` never loads it.
         assert_eq!(r("skin").as_deref(), Some("app/_skin.scss"));
         let imported = index
@@ -828,6 +867,62 @@ mod tests {
             !*cached.dirty.borrow(),
             "a cache hit does not rewrite the cache"
         );
+    }
+
+    #[test]
+    fn only_the_owning_component_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "components.ts",
+            r#"
+          @Component({templateUrl: './views/menu.html'}) class Menu {}
+          @Component({templateUrl: './views/other.html'}) class Other {
+            @HostListener('keydown') onKey() {}
+          }
+        "#,
+        );
+        let index = Index::new(root, &[]);
+        assert!(!index.component_handles_keys(&root.join("views/menu.html")));
+        assert!(index.component_handles_keys(&root.join("views/other.html")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_components_can_be_symlinked() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "lib/real.ts",
+            "@Component({templateUrl: './menu.html'}) class Menu { @HostListener('keyup') key() {} }",
+        );
+        std::os::unix::fs::symlink("lib/real.ts", root.join("menu.ts")).unwrap();
+        assert!(Index::new(root, &[]).component_handles_keys(&root.join("menu.html")));
+    }
+
+    #[test]
+    fn component_lookup_stops_at_the_project_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        let template = root.join("views/menu.html");
+        write(&root, "views/menu.html", "<ul role='menu'></ul>");
+        write(
+            dir.path(),
+            "outside.ts",
+            "@Component({ templateUrl: './app/views/menu.html' })\nclass M { @HostListener('keydown') k() {} }",
+        );
+        let index = Index::new(&root, &[]);
+        assert!(!index.component_handles_keys(&template));
+        write(
+            &root,
+            "inside.ts",
+            "@Component({ templateUrl: './views/menu.html' })\nclass M { @HostListener('keydown') k() {} }",
+        );
+        assert!(index.component_handles_keys(&template));
+        std::fs::remove_file(root.join("inside.ts")).unwrap();
+        assert!(!index.component_handles_keys(&template));
     }
 
     #[test]

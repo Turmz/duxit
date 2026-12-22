@@ -84,15 +84,18 @@ builtin: no-px                               # a Rust check, set up by the rule'
   the rule's `sources`. A definition with an interpolation (`--op-space-#{$i}`) covers every
   name with that prefix, if the prefix is longer than the rule's `prefix`: `--op-#{$name}`
   proves nothing, so the uses are still checked (and reported if no file defines them).
-- `@import` loads import-only files first (`_x.import.scss`), as Sass does; `@use` and
-  `@forward` never do. An exact tsconfig alias to a stylesheet (`"@theme": ["styles/tokens.scss"]`)
+- Both `@import 'x'` and `@import 'x.scss'` prefer `_x.import.scss` when present.
+  `@use 'x.scss'` and `@forward 'x.scss'` select the ordinary stylesheet. An exact tsconfig alias to a stylesheet (`"@theme": ["styles/tokens.scss"]`)
   loads that file.
 - XLF: `<trans-unit id>` (XLIFF 1.2) and `<unit id>` (XLIFF 2). Comments and CDATA are skipped;
   `id = "x"` with spaces counts.
 - Glob options (`files` of `i18n-id-exists`, `sources` of `custom-property-defined`) are
   checked when the rule loads: a bad glob is an error (exit 2), not a silent pass.
-- Template ↔ component: for an `.html` file, the `.ts` files in the same folder whose
-  `templateUrl` points at it.
+- For an Angular menu in an external template, Duxit checks TypeScript files in
+  the template folder and its ancestors up to the project root. It resolves each
+  literal `templateUrl` relative to the component. For example, a handler in
+  `menu.ts` with `templateUrl: './views/menu.html'` counts for `views/menu.html`
+  and leaves `other/menu.html` unaffected.
 - Cache: `.duxit/cache/index.json` keeps each file's facts with its size and modification time.
   A changed file is read again; entries of deleted files are dropped. The folder holds its own
   `.gitignore` (`*`), so git never shows it, also in projects made before Phase 3. Delete the
@@ -213,7 +216,8 @@ Phase 3 acceptance is met.
   expression (`*ngFor="let x of xs; trackBy: f"` → `xs`). `$localize` ids in TS are not checked
   by `i18n-id-exists`.
 - `no-menu-role-without-keys` finds key handling by text (`keydown`, `keyup`, `ArrowDown`,
-  `ArrowUp`) in the template's component, and the component only in the same folder.
+  `ArrowUp`) in the owning component class. Components in sibling folders are outside
+  the search, and a comment containing a key name can still count as a handler.
 - An import that does not resolve is skipped, so `known-op-token` may report a token that is
   defined in it. Add the folder to `scss.loadPaths`.
 - XLF ids are read by a small scanner, not an XML parser (entities stay as written).

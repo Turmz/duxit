@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `duxit/no-menu-role-without-keys` now recognizes handlers in components
+  above a nested template, up to the project root. The default severity
+  remains a warning.
+- `custom-property-defined` now follows import-only files for explicit
+  SCSS imports such as `@import 'theme.scss'`. This can clear false
+  positives and reveal tokens defined only in the ordinary stylesheet.
+
 - Editor diagnostics now show the original and proposed text for review-only
   suggestions. Quick fixes and Fix All still apply only safe changes.
   The CLI, MCP and post-edit hooks explicitly label unapplied previews.

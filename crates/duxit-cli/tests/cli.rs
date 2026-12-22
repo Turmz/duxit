@@ -2289,3 +2289,51 @@ fn test_file_exists_matches_literal_stems_and_rejects_unsafe_patterns() {
         assert_eq!(check().status.code(), Some(2));
     }
 }
+
+#[test]
+fn explicit_scss_imports_prefer_import_only_tokens() {
+    let rule = r#"---
+id: project/tokens
+severity: error
+files: "**/*.scss"
+---
+Use defined tokens.
+
+```check
+builtin: custom-property-defined
+```
+"#;
+    let dir = pack_project(
+        &[
+            (".duxit/rules/tokens.md", rule),
+            ("_theme.import.scss", ":root { --legacy: blue; }"),
+            ("_theme.scss", ":root { --modern: red; }"),
+        ],
+        r#"{"mode":"strict"}"#,
+    );
+    for (kind, missing) in [
+        ("import", "--modern"),
+        ("use", "--legacy"),
+        ("forward", "--legacy"),
+    ] {
+        write(
+            dir.path(),
+            "app.scss",
+            &format!(
+                "@{kind} './theme.scss';\n.a {{ color: var(--legacy); background: var(--modern); }}"
+            ),
+        );
+        let result = json(&duxit(
+            dir.path(),
+            &["check", "app.scss", "--format", "json"],
+        ));
+        assert_eq!(result["summary"]["problems"], 1, "{kind}: {result}");
+        assert!(
+            result["problems"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(missing),
+            "{kind}: {result}"
+        );
+    }
+}
