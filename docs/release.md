@@ -54,8 +54,8 @@ release still runs, with the repository secret and no approval step.
 ## 5. Make a release
 
 1. The version is in `Cargo.toml` (`[workspace.package] version`) and every
-   `npm/*/package.json`. `node npm/check.js` tells you if they differ. Run `node npm/check.js v0.4.2` to verify the proposed tag before publishing.
-2. GitHub → **Releases → Draft a new release → Choose a tag**, type the matching version, for example `v0.4.2`, **Create new
+   `npm/*/package.json`. `node npm/check.js` tells you if they differ. Run `node npm/check.js v0.5.0` to verify the proposed tag before publishing.
+2. GitHub → **Releases → Draft a new release → Choose a tag**, type the matching version, for example `v0.5.0`, **Create new
    tag on publish**, target `master`, then **Publish release**. This creates the tag, so
    only you can do it.
 3. **Actions → Release** runs: it checks the version, builds the 6 binaries and tests
@@ -68,7 +68,7 @@ release still runs, with the repository secret and no approval step.
    once a minute for up to ten minutes of waiting per package. If npm requires separate approvals, approve the binaries first. If a
    binary still fails verification, the job stops before submitting the launcher.
 4. If npm reports `ETARGET` after publication, check the exact package version
-   with e.g. `npm view @duxit/cli-darwin-arm64@0.4.2 version --prefer-online`.
+   with e.g. `npm view @duxit/cli-darwin-arm64@0.5.0 version --prefer-online`.
    Once available, open the original Actions run and choose **Re-run jobs →
    Re-run failed jobs**. Keep the existing tag. The job skips versions already
    on npm and verifies all six downloads again before publishing the launcher.

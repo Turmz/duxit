@@ -42,8 +42,8 @@ Opticaal rules, so they stay project rules until the plugin loader in Phase 5 (d
 The plugin is compiled into the binary until npm plugins load in Phase 5. `duxit init` adds it.
 Another plugin name gives a note and is skipped.
 
-A glob option (`files`, `sources`) set in a project rule or in `duxit.json` that matches no
-files gives a note on stderr. A `**` search skips git-ignored folders, so name a generated
+If a configured `files` option for `i18n-id-exists` or `sources` for
+`custom-property-defined` matches no files, Duxit skips the rule with [`duxit/missing-input`](rules.md#duxitmissing-input). A `**` search skips git-ignored folders, so name a generated
 file (for example a `dist` token file) by its folder or exact path.
 
 Top-level `ignore` in `duxit.json`: globs of files that no rule checks, also when you name

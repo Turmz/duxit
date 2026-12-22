@@ -505,3 +505,39 @@ fn fix_all_keeps_only_safe_edits_when_a_preview_overlaps() {
     c.notify("exit", Value::Null);
     assert!(c.child.wait().unwrap().success());
 }
+
+#[test]
+fn generated_inputs_refresh_in_open_documents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, "duxit.json", "{}");
+    write(
+        &root,
+        ".duxit/rules/tokens.md",
+        include_str!("../../../docs/examples/generated-tokens.md"),
+    );
+    let uri = url(&root, "cart.scss");
+    let mut c = Client::start(&root, json!({}));
+    c.notify(
+        "textDocument/didOpen",
+        json!({"textDocument":{
+            "uri":uri,"languageId":"scss","version":1,"text":"\n.cart { color: var(--app-ink); }"
+        }}),
+    );
+    let diagnostics = c.diagnostics(&uri);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "duxit/missing-input");
+    assert_eq!(
+        diagnostics[0]["range"]["start"],
+        json!({"line":0,"character":0})
+    );
+    write(&root, "dist/tokens.css", ":root { --app-ink: black; }");
+    c.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
+    assert!(c.diagnostics(&uri).is_empty());
+    std::fs::remove_file(root.join("dist/tokens.css")).unwrap();
+    c.notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}));
+    assert_eq!(c.diagnostics(&uri)[0]["code"], "duxit/missing-input");
+    c.request("shutdown", Value::Null);
+    c.notify("exit", Value::Null);
+    assert!(c.child.wait().unwrap().success());
+}

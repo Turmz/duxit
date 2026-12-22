@@ -181,6 +181,24 @@ fn run_fixture(
             "the rule is turned off in the fixture's duxit.json",
         ));
     };
+    let missing = active.missing_inputs(&project.index);
+    if !missing.is_empty() {
+        let hints = missing
+            .into_iter()
+            .flat_map(|entry| entry.files)
+            .map(|path| {
+                if path.contains(['*', '?', '[', '{']) {
+                    format!("a ```file <path> block matching {path}")
+                } else {
+                    format!("a ```file {path} block")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(Error::new(format!(
+            "duxit/missing-input: add {hints} before this fixture"
+        )));
+    }
     let rel = format!("fixture.{lang}");
     let result = check_source(
         &[active],

@@ -2499,3 +2499,106 @@ fn codex_post_edit_shows_the_preview_without_applying_either_change() {
         source
     );
 }
+
+#[test]
+fn push_reads_only_ignored_generated_inputs_when_commit_has_no_match() {
+    let dir = demo();
+    let root = dir.path();
+    git(root, &["checkout", "-qb", "feature"]);
+    let rule = include_str!("../../../docs/examples/generated-tokens.md");
+    let rule_path = ".duxit/rules/tokens.md";
+    write(root, rule_path, rule);
+    write(root, "cart.scss", ".cart { color:var(--app-ink); }");
+    let commit = || {
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "tokens"]);
+    };
+    let push = || hook(root, bash("git push")).1;
+    commit();
+    let missing = push();
+    assert!(
+        missing.to_string().contains("duxit/missing-input"),
+        "{missing}"
+    );
+    assert!(missing.to_string().contains("npm run build:tokens"));
+    let file = "dist/tokens.css";
+    let good = ":root { --app-ink: black; }";
+    write(root, file, good);
+    assert_eq!(push(), missing, "a forgotten file is not a generated input");
+    write(root, ".gitignore", "dist/\n");
+    commit();
+    assert_eq!(push(), Value::Null);
+    write(root, file, ":root { --app-other: red; }");
+    let unknown = push().to_string();
+    assert!(
+        unknown.contains("--app-ink") && !unknown.contains("missing-input"),
+        "{unknown}"
+    );
+    write(root, file, good);
+    // Existing rules with sources alone can also read ignored generated files.
+    let implicit = rule.replace(
+        "requires:\n  - files: dist/tokens.css\n    run: npm run build:tokens\n",
+        "",
+    );
+    write(
+        root,
+        rule_path,
+        &implicit.replace("dist/tokens.css", "dist/*.css"),
+    );
+    commit();
+    assert_eq!(push(), Value::Null);
+    std::fs::remove_file(root.join(file)).unwrap();
+    let missing = push().to_string();
+    assert!(missing.contains("duxit/missing-input") && !missing.contains("npm run"));
+    // A committed match wins for the entire glob, even if another local
+    // file in that folder would supply the missing token.
+    write(root, "dist/committed.css", ":root { --app-other: red; }");
+    git(root, &["add", "-f", "dist/committed.css"]);
+    commit();
+    write(root, file, good);
+    write(root, "dist/committed.css", good);
+    let unknown = push().to_string();
+    assert!(
+        unknown.contains("--app-ink") && !unknown.contains("missing-input"),
+        "{unknown}"
+    );
+}
+
+#[test]
+fn push_scopes_ignored_imports_to_the_declaring_rule_in_both_file_orders() {
+    for (owner, other) in [("a.scss", "z.scss"), ("z.scss", "a.scss")] {
+        let dir = demo();
+        let root = dir.path();
+        git(root, &["checkout", "-qb", "feature"]);
+        write(root, ".gitignore", "dist/\n");
+        write(root, "dist/tokens.scss", ":root { --app-ink: black; }");
+        for (name, path, requires) in [
+            ("owner", owner, "requires:\n  - files: dist/tokens.scss\n"),
+            ("other", other, ""),
+        ] {
+            write(
+                root,
+                path,
+                "@use 'dist/tokens'; .a { color:var(--app-ink); }",
+            );
+            write(
+                root,
+                &format!(".duxit/rules/{name}.md"),
+                &format!(
+                    "---\nid: team/{name}\nseverity: error\nfiles: {path}\n{requires}---\nUse known tokens.\n\n```check\nbuiltin: custom-property-defined\n```\n"
+                ),
+            );
+        }
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "import generated tokens"]);
+        let report = hook(root, bash("git push")).1.to_string();
+        assert!(
+            report.contains("team/other") && report.contains("--app-ink"),
+            "{report}"
+        );
+        assert!(
+            !report.contains("team/owner") && !report.contains("missing-input"),
+            "{report}"
+        );
+    }
+}

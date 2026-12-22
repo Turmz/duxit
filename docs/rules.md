@@ -62,6 +62,59 @@ The built-in plugin `@duxit/angular` (turn it on with `"plugins": ["@duxit/angul
 `duxit/i18n-id-exists`, `duxit/no-menu-role-without-keys`, `duxit/hover-needs-fallback`,
 `duxit/reduced-motion` and `duxit/no-restricted-import`. See `docs/phase-3.md`.
 
+## Generated inputs
+
+A fresh checkout may lack the stylesheet that defines a project's design
+tokens. Add `requires` to the rule's front matter so Duxit can tell the
+developer how to build it before checking token names.
+
+```yaml
+options:
+  prefix: "--app-"
+  sources: ["dist/tokens.css"]
+requires:
+  - files: dist/tokens.css
+    run: npm run build:tokens
+```
+
+[Copy the complete rule with tests](examples/generated-tokens.md).
+Here `sources` tells the check where to read definitions. The rule's
+top-level `files` selects the code to check. Each `requires` entry takes
+a project-relative glob or a nonempty list of globs in `files`.
+**Every glob** must match at least one file. Use separate entries for
+different build commands. The optional `run` is advice only. Duxit never
+executes it or checks how recently a file was built.
+
+For local checks, name an ignored file or its folder explicitly
+(`dist/*.css`) because broad searches skip ignored folders. Agent push
+checks look in the outgoing commit first for each input glob. If there
+are no matches, Duxit can read matching Git-ignored files on disk.
+An ordinary untracked file still needs to be committed.
+
+Supply a matching file in a fenced block labelled `file dist/tokens.css` before the
+rule's fixtures. Run `duxit test-rules` to check the examples.
+
+## duxit/missing-input
+
+When a required input is missing, Duxit skips the rule and lists the
+missing inputs and any build commands once, even across many files.
+Only enabled rules that apply to a checked path can report this problem.
+The report points to line 1 of the rule, or `duxit.json` for packaged
+rules. Editors show it on the first line of the open file.
+
+Two checks have implicit inputs. For `custom-property-defined`, a configured
+`options.sources` needs at least one match across the whole option.
+The same applies to `options.files` for `i18n-id-exists`. Built-in defaults
+remain optional. Other checks, including JavaScript rules, can use these
+option names freely and declare file dependencies with `requires`.
+Duxit lists a glob shared with `requires` only once.
+
+The rule's configured severity applies. Advisory mode warns. Strict
+errors block at `done`, `push` and `ci` and allow editing. Neither
+`duxit-ignore` nor the baseline can hide this problem. `duxit baseline`
+exits 2 without writing if any input is missing. Build the inputs or
+correct their paths, then rerun the command.
+
 ## duxit/syntax-error
 
 A file has a syntax error, or it is not valid UTF-8. duxit could not fully parse it, so rules

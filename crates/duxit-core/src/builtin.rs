@@ -8,6 +8,9 @@ pub const INVALID_IGNORE_RULE: &str = "duxit/invalid-ignore";
 /// A JS rule failed: it threw, ran too long or reported a bad range.
 pub const RULE_ERROR_RULE: &str = "duxit/rule-error";
 
+/// A rule could not run because an input file is missing.
+pub const MISSING_INPUT_RULE: &str = "duxit/missing-input";
+
 pub struct Builtin {
     pub id: &'static str,
     pub why: &'static str,
@@ -15,6 +18,11 @@ pub struct Builtin {
 }
 
 pub const BUILTINS: &[Builtin] = &[
+    Builtin {
+        id: MISSING_INPUT_RULE,
+        why: "Checking without required inputs can produce false results. Generate the missing files or correct the configured paths. Duxit never runs build commands.",
+        link: "https://github.com/Turmz/duxit/blob/master/docs/rules.md#duxitmissing-input",
+    },
     Builtin {
         id: SYNTAX_ERROR_RULE,
         why: "duxit could not fully parse this file, so rules may miss problems in it. Fix the \

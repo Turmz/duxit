@@ -1232,10 +1232,10 @@ fn top_level_ignore_skips_files_for_every_rule() {
 }
 
 #[test]
-fn glob_options_that_match_no_files_are_noted() {
+fn unmatched_source_options_skip_only_applicable_rules() {
     let token_rule = |sources: &str| {
         format!(
-            "---\nid: opticaal/known-op-token\nseverity: error\noptions:\n  prefix: \"--op-\"\n  sources: [{sources}]\n---\nTokens.\n\n```check\nbuiltin: custom-property-defined\n```\n"
+            "---\nid: opticaal/known-op-token\nseverity: error\nfiles: \"**/*.scss\"\noptions:\n  prefix: \"--op-\"\n  sources: [{sources}]\n---\nTokens.\n\n```check\nbuiltin: custom-property-defined\n```\n"
         )
     };
     let dir = pack_project(
@@ -1246,12 +1246,15 @@ fn glob_options_that_match_no_files_are_noted() {
         ],
         r#"{"plugins": ["@duxit/angular"]}"#,
     );
-    let note = "rule `opticaal/known-op-token` option `sources` matches no files";
     // A typo, and a `**` search that skips the git-ignored dist folder.
     for sources in ["\"tokenz/**/*.css\"", "\"**/tokens.css\""] {
         write(dir.path(), ".duxit/rules/t.md", &token_rule(sources));
         let out = duxit(dir.path(), &["check"]);
-        assert!(stderr(&out).contains(note), "{sources}: {}", stderr(&out));
+        assert!(!stderr(&out).contains("matches no files"));
+        let report = stdout(&out);
+        assert!(report.contains("duxit/missing-input"), "{report}");
+        assert!(!report.contains("Run `"));
+        assert!(!report.contains("is not defined"));
     }
     // Naming the folder finds the file; the built-in `**/*.xlf` default is never noted.
     write(
@@ -2336,4 +2339,227 @@ builtin: custom-property-defined
             "{kind}: {result}"
         );
     }
+}
+
+const TOKENS: &str = include_str!("../../../docs/examples/generated-tokens.md");
+const TOKEN_RULE: &str = ".duxit/rules/tokens.md";
+
+#[test]
+fn required_inputs_follow_scope_severity_and_phase_without_running_commands() {
+    let rule = TOKENS
+        .replace("npm run build:tokens", "echo executed > marker")
+        .replace(
+            "    run: echo executed > marker",
+            "    run: echo executed > marker\n  - files: [present.txt, 'generated/*.json']",
+        );
+    let dir = pack_project(
+        &[
+            (TOKEN_RULE, &rule),
+            ("present.txt", ""),
+            (
+                "one.scss",
+                "/* duxit-ignore team/known-token: existing */\n.a { color:var(--app-ink); }",
+            ),
+            ("two.scss", ".b { color:var(--app-bad); }"),
+            ("other.ts", ""),
+        ],
+        r#"{"mode":"strict"}"#,
+    );
+    let root = dir.path();
+    let check = |phase| duxit(root, &["check", "--format", "json", "--phase", phase]);
+    assert!(
+        problems(&json(&duxit(
+            root,
+            &["check", "other.ts", "--format", "json"]
+        )))
+        .is_empty()
+    );
+    for phase in ["edit", "done", "push", "ci"] {
+        let out = check(phase);
+        let report = json(&out);
+        let blocks = phase != "edit";
+        assert_eq!(out.status.code(), Some(i32::from(blocks)), "{report}");
+        assert_eq!(
+            problems(&report),
+            [("duxit/missing-input".into(), TOKEN_RULE.into(), 1, 1)]
+        );
+        let p = &report["problems"][0];
+        assert_eq!(p["blocking"], blocks);
+        assert_eq!(p["severity"], "error");
+        let message = p["message"].as_str().unwrap();
+        assert_eq!(message.matches("dist/tokens.css").count(), 1);
+        assert!(message.contains("generated/*.json") && !message.contains("present.txt"));
+        assert!(message.contains("Run `echo executed > marker`"));
+    }
+    write(root, "duxit.json", "{}");
+    for phase in ["edit", "done", "push", "ci"] {
+        let out = check(phase);
+        assert!(out.status.success());
+        assert_eq!(json(&out)["problems"][0]["severity"], "warning");
+    }
+    for severity in ["warning", "off"] {
+        let config = serde_json::json!({
+            "mode": "strict",
+            "rules": {"team/known-token": {"severity": severity}}
+        });
+        write(root, "duxit.json", &config.to_string());
+        let out = check("ci");
+        assert!(out.status.success());
+        let report = json(&out);
+        assert_eq!(problems(&report).len(), usize::from(severity == "warning"));
+        if severity == "warning" {
+            assert_eq!(report["problems"][0]["severity"], "warning");
+        }
+    }
+    assert!(!root.join("marker").exists());
+    write(root, "duxit.json", r#"{"mode":"strict"}"#);
+    write(root, "dist/tokens.css", ":root { --app-ink: blue; }");
+    write(root, "generated/api.json", "{}");
+    let report = json(&check("ci"));
+    assert_eq!(problems(&report).len(), 1, "{report}");
+    assert_eq!(report["problems"][0]["rule"], "team/known-token");
+    assert_eq!(report["problems"][0]["path"], "two.scss");
+}
+
+#[test]
+fn missing_inputs_preserve_baselines_and_cannot_be_suppressed() {
+    let dir = pack_project(
+        &[
+            (TOKEN_RULE, TOKENS),
+            (
+                "a.scss",
+                "/* duxit-ignore duxit/missing-input: legacy */\n.a {color:var(--app-color)}",
+            ),
+        ],
+        "{}",
+    );
+    let root = dir.path();
+    let path = ".duxit/baseline.json";
+    for previous in [None, Some("existing baseline")] {
+        if let Some(text) = previous {
+            write(root, path, text);
+        }
+        let out = duxit(root, &["baseline"]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(stderr(&out).contains("duxit/missing-input"));
+        assert_eq!(
+            std::fs::read_to_string(root.join(path)).ok().as_deref(),
+            previous
+        );
+    }
+}
+
+#[test]
+fn requires_validates_schema_and_fixtures() {
+    let dir = pack_project(&[(TOKEN_RULE, TOKENS)], "{}");
+    let root = dir.path();
+    let test = || duxit(root, &["test-rules"]);
+    assert!(test().status.success());
+    write(
+        root,
+        TOKEN_RULE,
+        &TOKENS.replace("file dist/tokens.css", "file elsewhere.css"),
+    );
+    let out = test();
+    let log = format!("{}{}", stdout(&out), stderr(&out));
+    assert!(
+        !out.status.success() && log.contains("dist/tokens.css") && log.contains("```file"),
+        "{log}"
+    );
+    for invalid in [
+        "files: []",
+        "files: foo\n    other: bad",
+        "files: '../outside'",
+        "files: '['",
+        "command: build",
+    ] {
+        write(
+            root,
+            TOKEN_RULE,
+            &TOKENS.replace("files: dist/tokens.css", invalid),
+        );
+        let out = duxit(root, &["check"]);
+        assert_eq!(out.status.code(), Some(2), "{invalid}");
+        assert!(stderr(&out).contains("requires"), "{}", stderr(&out));
+    }
+}
+
+#[test]
+fn translation_defaults_are_optional_but_overrides_require_a_match() {
+    let dir = pack_project(
+        &[("a.html", "<p i18n=\"@@hello\">Hello</p>")],
+        r#"{"plugins":["@duxit/angular"]}"#,
+    );
+    let check = || json(&duxit(dir.path(), &["check", "--format", "json"]));
+    assert!(problems(&check()).is_empty());
+    write(
+        dir.path(),
+        "duxit.json",
+        r#"{"plugins":["@duxit/angular"],"rules":{"duxit/i18n-id-exists":{"files":["locale/*.xlf","legacy/*.xlf"]}}}"#,
+    );
+    assert_eq!(
+        problems(&check()),
+        [("duxit/missing-input".into(), "duxit.json".into(), 1, 1)]
+    );
+    write(
+        dir.path(),
+        "locale/messages.xlf",
+        r#"<trans-unit id="hello"/>"#,
+    );
+    assert!(problems(&check()).is_empty());
+}
+
+#[test]
+fn missing_warning_inputs_do_not_disable_strict_syntax_errors() {
+    let rule = TOKENS.replace("severity: error", "severity: warning");
+    let dir = pack_project(
+        &[(TOKEN_RULE, &rule), ("broken.scss", ".a { color: red;")],
+        r#"{"mode":"strict","rules":{"duxit/syntax-error":{"severity":"error"}}}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    let report = json(&out);
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    let ids = problems(&report)
+        .into_iter()
+        .map(|p| p.0)
+        .collect::<Vec<_>>();
+    for id in ["duxit/missing-input", "duxit/syntax-error"] {
+        assert!(ids.iter().any(|s| s == id), "{report}");
+    }
+}
+
+#[test]
+fn javascript_option_names_do_not_imply_file_requirements() {
+    let rule = r#"---
+id: team/categories
+severity: error
+files: "**/*.html"
+options:
+  sources: [internal, external]
+  files: [draft, final]
+---
+Check categories.
+
+```check
+js: check
+```
+
+```js rule
+function check(file, report) {
+  for (const el of file.elements) report(el, 'check category');
+}
+```
+"#;
+    let dir = pack_project(
+        &[
+            (".duxit/rules/categories.md", rule),
+            ("a.html", "<p>Text</p>"),
+        ],
+        "{}",
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(
+        problems(&json(&out)),
+        [("team/categories".into(), "a.html".into(), 1, 1)]
+    );
 }

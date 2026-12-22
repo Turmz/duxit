@@ -263,7 +263,11 @@ impl Server {
         let lines = Lines::new(&doc.text);
         let mut diagnostics = Vec::new();
         let mut fixes = Vec::new();
-        for p in outcome.problems.iter().filter(|p| p.path == rel) {
+        for p in outcome
+            .problems
+            .iter()
+            .filter(|p| p.path == rel || p.rule == duxit_core::builtin::MISSING_INPUT_RULE)
+        {
             let range = json!({"start": lines.position(p.start), "end": lines.position(p.end)});
             // Suggestions are diagnostic text only. Never add them to the
             // cache that supplies quick fixes and source.fixAll.
