@@ -4,21 +4,22 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — exercise the upgrade path.** Start with a project that has
-existing violations and verify what changes when it adopts a baseline
-and introduces one new error.
+**Next PR — review suggestions in clients.** Verify that editor fix-all
+skips suggestions and that MCP and agent responses clearly identify
+changes that still need review.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
 
-**Release check in parallel.** Confirm the [npm launcher](https://www.npmjs.com/package/@duxit/cli)
-and all six platform packages are available for the latest tag. Follow the
+**Release check.** npm listed the [launcher](https://www.npmjs.com/package/@duxit/cli)
+and all six platform packages at 0.4.2. A fresh Linux x64 install passed
+the adoption check. Follow the
 [release guide](docs/release.md) to check publishing credentials and plan
 the move to npm Trusted Publishing before the current token expires.
 
 ## Where we are
 
-The [0.4.0 source](https://github.com/Turmz/duxit/tree/v0.4.0) includes the
+The [0.4.2 source](https://github.com/Turmz/duxit/tree/v0.4.2) includes the
 following capabilities. See the [changelog](CHANGELOG.md) for release history.
 
 | Area | Implemented |
@@ -48,12 +49,11 @@ agree or differ. Tackle each source of disagreement in a separate PR.
 - [x] **Cover policy inputs too.** [Hook tests](crates/duxit-cli/tests/agent.rs)
   cover committed config, ignores, baselines, project rules and missing
   plugins. See [plugin resolution on push](docs/phase-4.md#cross-file-checks-on-push).
-- [ ] **Exercise the upgrade path.** On a synthetic project with existing
-  violations, record a baseline, introduce one new error and run the CLI,
-  an agent hook and CI. The old finding stays a warning, the edit gets
-  advice and the new error blocks in strict CI. Repeat on a real project
-  locally and record aggregate results only. Confirm the private Opticaal
-  plugin and CI setup separately from the [synthetic example](docs/phase-5.md).
+- [x] **Exercise the upgrade path.** The [npm smoke test](scripts/baseline-adoption.mjs)
+  follows a project from advisory mode through baselining, a Codex edit
+  and strict CI. A [local stylesheet trial](docs/adoption.md#verification)
+  confirmed only the new error blocked. Check private plugin installation
+  and CI wiring separately in each consuming project.
 
 ## Milestone 2 — Show fixes people can review
 
