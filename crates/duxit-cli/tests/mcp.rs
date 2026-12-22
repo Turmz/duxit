@@ -118,6 +118,26 @@ fn agents_ask_for_rules_explanations_and_checks() {
         ))
         .contains("Unslop visual review")
     );
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/standard-rules","@duxit/angular"]}"#,
+    );
+    let draft = call(
+        "tools/call",
+        json!({"name":"check","arguments":{"path":"src/a.scss","content":"input { font-size: .875rem; padding: 8px; }"}}),
+    );
+    let report = text(&draft);
+    assert!(
+        report.contains("Review only (not applied)\n    - .875rem\n    + 1rem"),
+        "{report}"
+    );
+    assert!(report.contains("fix: replace with `0.5rem`"));
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/a.scss")).unwrap(),
+        ".a { padding: 1rem; }\n"
+    );
+
     write(root, "duxit.json", r#"{"plugins":["@duxit/unslop"]}"#);
     let r = call(
         "tools/call",

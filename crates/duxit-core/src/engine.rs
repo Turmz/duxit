@@ -32,6 +32,8 @@ pub struct Suggestion {
 }
 
 impl Suggestion {
+    pub const LABEL: &'static str = "Review only (not applied)";
+
     /// Keep each side of the diff on one line, including plugin-provided text.
     pub fn preview(&self) -> [String; 2] {
         let escape = |s: &str| s.chars().flat_map(|c| c.escape_debug()).collect::<String>();

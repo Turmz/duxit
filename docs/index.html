@@ -157,10 +157,10 @@ Point to the guard or test that prevents it.</code></pre>
 
   <h2>Review a suggested change</h2>
   <p>Small input text can make iPhone Safari zoom in on focus. For <code>input { font-size: .875rem; }</code>, Duxit previews <code>1rem</code> assuming a 16px root. Check the rendered size and layout before accepting.</p>
-<pre><code>Review only
+<pre><code>Review only (not applied)
   - .875rem
   + 1rem</code></pre>
-  <p><code>duxit check --fix</code> applies safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size.</p>
+  <p>Editor diagnostics, MCP and post-edit hooks show the preview. Editor Fix All and <code>duxit check --fix</code> apply safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size.</p>
 
   <h2>Where it runs</h2>
   <table>

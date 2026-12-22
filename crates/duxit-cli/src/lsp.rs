@@ -265,12 +265,22 @@ impl Server {
         let mut fixes = Vec::new();
         for p in outcome.problems.iter().filter(|p| p.path == rel) {
             let range = json!({"start": lines.position(p.start), "end": lines.position(p.end)});
+            // Suggestions are diagnostic text only. Never add them to the
+            // cache that supplies quick fixes and source.fixAll.
+            let preview = p.suggestion.as_ref().map(|suggestion| {
+                let [before, after] = suggestion.preview();
+                format!(
+                    "{}\n{}\n{before}\n{after}",
+                    p.message,
+                    duxit_core::engine::Suggestion::LABEL
+                )
+            });
             let mut d = json!({
                 "range": range,
                 "severity": if p.severity == "error" { 1 } else { 2 },
                 "code": p.rule,
                 "source": "duxit",
-                "message": p.message,
+                "message": preview.as_deref().unwrap_or(&p.message),
             });
             if let Some(href) = info
                 .get(&p.rule)

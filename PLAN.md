@@ -4,9 +4,9 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — review suggestions in clients.** Verify that editor fix-all
-skips suggestions and that MCP and agent responses clearly identify
-changes that still need review.
+**Next PR — investigate rule quality.** Reproduce false positives around
+unresolved SCSS imports and keyboard handling across component files.
+Pair each failing case with a valid counterexample.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -63,10 +63,10 @@ change when applying it automatically could alter behavior.
 - [x] **Define a review-only suggestion.** The [CLI tests](crates/duxit-cli/tests/cli.rs)
   cover the input font preview, its JSON range and replacement, and a safe
   edit in the same file. See [the rule API](docs/phase-5.md) for `fix: patch`.
-- [ ] **Carry the distinction into clients.** Test inline templates, Unicode,
-  CRLF, overlapping edits and stale source. Editor fix-all must skip
-  suggestions. MCP and agent responses must distinguish a proposal from
-  a change already applied.
+- [x] **Carry the distinction into clients.** [LSP tests](crates/duxit-cli/tests/lsp.rs)
+  cover inline templates, Unicode, CRLF, overlapping edits and stale source.
+  [VS Code Fix All](editors/vscode/test/suite.js) skips previews. MCP and
+  Codex tests verify that previews are labeled and source stays unchanged.
 - [ ] **Improve rule quality from real findings.** Triage false positives
   in standard and Angular rules before adding more defaults. Start with
   unresolved SCSS imports and keyboard handling across component files.
