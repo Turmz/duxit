@@ -225,7 +225,7 @@ for a view model checklist and an optional rule that checks for a test file.
 | Where | How | Docs |
 |---|---|---|
 | Terminal and CI | `duxit check`, `--changed`, `--format json` | `duxit --help` |
-| Existing code | `duxit baseline`: old problems stay warnings, new ones block | [phase 2](docs/phase-2.md) |
+| Existing code | `duxit baseline` keeps existing findings at warning level. New errors block in strict CI. | [Adoption guide](docs/adoption.md) |
 | Antigravity CLI | `duxit init --agent antigravity` adds experimental project hooks for agy. | [Antigravity setup](docs/antigravity.md) |
 | Claude Code | `duxit init --agent claude` installs hooks. Add `--mcp` to register the read-only server too. | [phase 4](docs/phase-4.md) |
 | Cline | `duxit init --agent cline` adds workspace scripts for edits, shell commands and completion tools. | [Cline setup](docs/cline.md) |

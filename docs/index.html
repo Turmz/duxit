@@ -115,7 +115,7 @@ npx duxit check</code></pre>
       <tr><td><strong>Coding agents</strong></td><td>Verbose output without team rationale</td><td>Capped output with the reason for every finding, safe fixes, <a href="#agents">native agent hooks</a>, plus an MCP server</td></tr>
     </tbody>
   </table>
-  <p class="note">Start alongside your existing setup: run <code>duxit baseline</code> so old findings stay warnings while new code is checked strictly.</p>
+  <p class="note"><a href="https://github.com/Turmz/duxit/blob/master/docs/adoption.md">Adding Duxit to an existing project?</a> Run <code>npx duxit baseline</code> before switching to strict mode. Existing findings stay warnings while new errors block CI.</p>
 
   <h2>A rule is a Markdown file</h2>
   <p>Instead of writing a custom ESLint plugin with AST code and a separate test suite, a team rule looks like this:</p>
@@ -167,7 +167,7 @@ Point to the guard or test that prevents it.</code></pre>
     <thead><tr><th scope="col">Where</th><th scope="col">How</th></tr></thead>
     <tbody>
       <tr><td>Terminal and CI</td><td><code>duxit check</code>, <code>--changed</code>, <code>--format json</code>, grouped output with hyperlinks and <code>--fix</code></td></tr>
-      <tr><td>Existing code</td><td><code>duxit baseline</code>: old problems stay warnings, new ones block</td></tr>
+      <tr><td>Existing code</td><td><code>duxit baseline</code> keeps existing findings at warning level in strict mode.</td></tr>
       <tr><td>Editors</td><td><code>duxit lsp</code> and a <a href="https://github.com/Turmz/duxit/blob/master/docs/lsp.md">VS Code extension</a>: problems as you type, quick fixes and fix all</td></tr>
       <tr><td>AI agents</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/mcp.md"><code>duxit mcp</code></a>: the rules for a file, a rule's text, a check of unsaved text, optional rule proposals</td></tr>
       <tr><td>GitHub</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/github-action.md">GitHub Action</a>: problems as notes on the pull request</td></tr>

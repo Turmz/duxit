@@ -74,6 +74,7 @@ test "$(ls node_modules/@duxit)" = "$(printf 'cli\ncli-%s' "$key")"
 test -x node_modules/.bin/duxit
 
 npx --no-install duxit --version
+node "$repo/scripts/baseline-adoption.mjs"
 npx --no-install duxit init --agent codex --mcp
 # Exercise the generated command, including shell quoting and JSON stdin.
 node -e '
