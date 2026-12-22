@@ -54,7 +54,7 @@ try {
     tool_name: "apply_patch",
     tool_input: { command: `*** Begin Patch\n*** Update File: ${file}\n*** End Patch` },
   }));
-  assert.equal(edit.decision, undefined);
+  assert.equal(edit.hookSpecificOutput.permissionDecision, undefined);
   assert.match(edit.hookSpecificOutput.additionalContext, /cart\.scss:1:\d+\s+error\s+duxit\/no-px/);
   assert.match(edit.hookSpecificOutput.additionalContext, /cart\.scss:2:\d+\s+warning \(baseline\)/);
 

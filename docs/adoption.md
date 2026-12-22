@@ -17,7 +17,11 @@ npx duxit check --cap 0
 
 Review the findings, choose the rules you want, then run
 `npx duxit baseline`. Inspect `.duxit/baseline.json` before committing it.
-It contains paths and diagnostic messages. Set `"mode": "strict"` in
+It contains paths and diagnostic messages. Fix any invalid `duxit-ignore`
+comments that the command reports as unrecorded. They can still block
+the first strict check.
+
+Set `"mode": "strict"` in
 `duxit.json`, keeping the other settings, and run `npx duxit check` again.
 Commit the config, baseline and project rules together so colleagues and
 [CI](github-action.md) use the same policy.
@@ -29,6 +33,11 @@ With the default plugins, suppose you started with this line in `cart.scss`.
 ```scss
 .cart { padding: 8px; }
 ```
+
+To verify the post-edit row, run `npx duxit init --agent codex` yourself
+and follow the [Codex hook setup](codex.md) to review and approve the
+hooks. Ask Codex to make the edit below using `apply_patch`. For the CLI
+checks alone, you can make the edit yourself.
 
 After recording the baseline, add `.total { margin: 4px; }` above that line.
 Duxit recognizes the original finding even though its line number changed.
