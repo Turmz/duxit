@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The [upgrade guide](docs/migration.md) lists what changes from 0.4.2,
+  with migration steps and rollback. A test checks a 0.4.2 project and its
+  baseline against the findings 0.4.2 reported.
+
 - The [compatibility policy](docs/compatibility.md) defines what 1.0.0
   will keep stable, how deprecations and default changes work, and which
   features are experimental: Antigravity CLI hooks and `@duxit/unslop`.

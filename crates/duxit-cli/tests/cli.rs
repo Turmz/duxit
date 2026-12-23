@@ -3164,3 +3164,118 @@ const ok = 'var(--app-live)';"#
         );
     }
 }
+
+/// A project set up with Duxit 0.4.2: its config, a project rule, a plugin
+/// with a JavaScript rule and a baseline that 0.4.2 wrote. Every difference
+/// from the findings 0.4.2 recorded must be listed here and in
+/// docs/migration.md.
+#[test]
+fn upgrade_from_0_4_2_changes_only_documented_findings() {
+    type Row = (String, String, u64, u64, String, bool, bool);
+    let migration = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/migration");
+    let before: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(migration.join("v0.4.2.json")).unwrap())
+            .unwrap();
+    let before: Vec<Row> = serde_json::from_value(before["problems"].clone()).unwrap();
+    let out = duxit(&migration.join("v0.4.2"), &["check", "--format", "json"]);
+    // Still blocks: the plugin rule finds a new problem in both versions.
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let after: Vec<Row> = json(&out)["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            serde_json::from_value(serde_json::json!([
+                p["rule"],
+                p["path"],
+                p["line"],
+                p["column"],
+                p["severity"],
+                p["blocking"],
+                p["baselined"]
+            ]))
+            .unwrap()
+        })
+        .collect();
+    let row = |rule: &str, path: &str, line, column, severity: &str, blocking| -> Row {
+        (
+            rule.into(),
+            path.into(),
+            line,
+            column,
+            severity.into(),
+            blocking,
+            false,
+        )
+    };
+    let removed = [
+        // Unreleased: Tailwind class bindings, Tailwind at-rules and top-level `return` parse.
+        row("duxit/syntax-error", "build.js", 2, 22, "warning", false),
+        row(
+            "duxit/syntax-error",
+            "src/app/card.component.html",
+            1,
+            20,
+            "warning",
+            false,
+        ),
+        row(
+            "duxit/syntax-error",
+            "src/styles/utilities.css",
+            1,
+            9,
+            "warning",
+            false,
+        ),
+        // Unreleased: no-join-comma skips test files and is a warning.
+        row(
+            "duxit/no-join-comma",
+            "src/app/card.component.spec.ts",
+            1,
+            31,
+            "error",
+            true,
+        ),
+        row("duxit/no-join-comma", "build.js", 3, 13, "error", true),
+        row(
+            "duxit/no-join-comma",
+            "src/app/summary.ts",
+            1,
+            45,
+            "error",
+            true,
+        ),
+    ];
+    let added = [
+        row("duxit/no-join-comma", "build.js", 3, 13, "warning", false),
+        row(
+            "duxit/no-join-comma",
+            "src/app/summary.ts",
+            1,
+            45,
+            "warning",
+            false,
+        ),
+        // 0.5.1: custom-property-defined checks var() in custom property values.
+        row(
+            "acme/known-token",
+            "src/styles/theme.scss",
+            1,
+            28,
+            "error",
+            true,
+        ),
+    ];
+    let mut expected: Vec<Row> = before
+        .into_iter()
+        .filter(|r| !removed.contains(r))
+        .collect();
+    expected.extend(added);
+    let sort = |mut v: Vec<Row>| {
+        v.sort();
+        v
+    };
+    assert_eq!(sort(after.clone()), sort(expected));
+    // Every problem the 0.4.2 baseline recorded is still baselined.
+    assert_eq!(after.iter().filter(|r| r.6).count(), 8);
+}

@@ -1,0 +1,22 @@
+{
+  "version": "0.4.2",
+  "exit": 1,
+  "problems": [
+    ["duxit/no-join-comma", "build.js", 3, 13, "error", true, false],
+    ["acme/clickable-needs-keyboard", "src/app/card.component.html", 2, 9, "error", true, false],
+    ["duxit/no-join-comma", "src/app/card.component.spec.ts", 1, 31, "error", true, false],
+    ["duxit/no-join-comma", "src/app/summary.ts", 1, 45, "error", true, false],
+    ["duxit/reduced-motion", "src/styles/utilities.css", 1, 26, "error", true, false],
+    ["duxit/syntax-error", "build.js", 2, 22, "warning", false, false],
+    ["duxit/syntax-error", "src/app/card.component.html", 1, 20, "warning", false, false],
+    ["duxit/no-legacy-control-flow", "src/app/list.component.html", 2, 3, "warning", false, true],
+    ["duxit/i18n-id-exists", "src/app/list.component.html", 5, 10, "warning", false, true],
+    ["project/no-native-checkbox", "src/app/list.component.html", 6, 1, "warning", false, true],
+    ["acme/clickable-needs-keyboard", "src/app/list.component.html", 7, 6, "warning", false, true],
+    ["duxit/no-join-comma", "src/app/list.component.html", 8, 7, "warning", false, true],
+    ["duxit/no-px", "src/app/list.component.scss", 1, 18, "warning", false, true],
+    ["duxit/hover-needs-fallback", "src/app/list.component.scss", 2, 1, "warning", false, true],
+    ["duxit/no-join-comma", "src/app/list.component.ts", 7, 20, "warning", false, true],
+    ["duxit/syntax-error", "src/styles/utilities.css", 1, 9, "warning", false, false]
+  ]
+}

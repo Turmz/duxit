@@ -4,10 +4,8 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — test migration from the 0.x series.** Keep older config,
-rules, a plugin and a baseline as fixtures, and compare findings and exit
-codes after upgrading, as the [compatibility policy](docs/compatibility.md)
-requires.
+**Next PR — rehearse the release.** Follow the [release guide](docs/release.md)
+and record which platforms were run and which were only cross-built.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -116,10 +114,13 @@ change when applying it automatically could alter behavior.
   schemas, baselines and the JavaScript rule API. It marks Antigravity
   hooks and `@duxit/unslop` as experimental, and defines deprecation and
   default changes.
-- [ ] **Test migration from the 0.x series.** Keep a representative older
-  config, rules, plugin and baseline as fixtures. Compare findings and exit
-  codes before and after upgrading. Document intentional changes, migration
-  steps and rollback. Keep old schema URLs working.
+- [x] **Test migration from the 0.x series.** A [0.4.2 project](tests/migration/v0.4.2/)
+  keeps its config, rules, plugin and baseline. The [migration test](crates/duxit-cli/tests/cli.rs)
+  (`upgrade_from_0_4_2_changes_only_documented_findings`) compares findings
+  and the exit code with those 0.4.2 reported. The [upgrade guide](docs/migration.md)
+  lists intentional changes, steps and a rollback checked with the 0.4.2
+  binary. The schema URLs are unchanged. Add a fixture for each later
+  minor release.
 - [ ] **Rehearse the release.** Follow the [release guide](docs/release.md).
   Verify version alignment and all six binary packages before the launcher.
   Test fresh-cache `npx` and local installs on Linux, macOS and Windows.

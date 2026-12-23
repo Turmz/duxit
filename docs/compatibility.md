@@ -5,7 +5,8 @@ From 1.0.0, Duxit follows [semantic versioning](https://semver.org/).
 This page lists what that covers and how changes are made.
 
 Before 1.0.0, a minor release (0.x) can break any of the following. The
-[changelog](../CHANGELOG.md) lists each break and how to migrate.
+[changelog](../CHANGELOG.md) lists each break and how to migrate. See
+[upgrading from 0.4.x](migration.md).
 
 ## What is stable
 
