@@ -5,7 +5,7 @@ use crate::index::{self, Index, SassImport};
 use duxit_parsers::{
     Span, scss,
     template::Names,
-    typescript::{InlineTemplate, Module},
+    typescript::{InlineTemplate, Module, PropertyName, cook},
 };
 use std::collections::BTreeSet;
 
@@ -53,10 +53,15 @@ pub(crate) fn collect(
         let text = p.inline.as_ref().map_or(src, |t| t.text());
         for el in &p.template.elements {
             for a in &el.attrs {
-                if let Some(name) = a.name.strip_prefix("[style.")
+                let binding = match el.names {
+                    Names::Exact => a.name.strip_prefix("style:"),
+                    Names::Html => a.name.strip_prefix("[style."),
+                    _ => None,
+                };
+                if let Some(name) = binding
                     && name.starts_with("--")
                 {
-                    let start = a.span.start + "[style.".len();
+                    let start = a.span.start + a.name.len() - name.len();
                     // Without a unit: `[style.--x.px]`.
                     let name = name[..ident_len(name)].to_string();
                     out.sets.push(Property {
@@ -67,7 +72,14 @@ pub(crate) fn collect(
                     });
                 }
                 if let Some(value) = a.value_span {
-                    out.scan(text, value.start, value.end, &pos);
+                    let context = match a.name.as_str() {
+                        "style" => Context::Style,
+                        "[style]" | "[ngStyle]" | ":style" | "v-bind:style" => Context::BoundStyle,
+                        _ => Context::Text,
+                    };
+                    out.scan(&text[value.start..value.end], context, &|i| {
+                        pos(value.start + i)
+                    });
                 }
             }
             if el.names == Names::Html && el.name.eq_ignore_ascii_case("style") {
@@ -81,7 +93,11 @@ pub(crate) fn collect(
             }
         }
         for block in p.template.blocks.iter().filter(|b| b.name == "let") {
-            out.scan(text, block.span.start, block.span.end, &pos);
+            out.scan(
+                &text[block.span.start..block.span.end],
+                Context::Text,
+                &|i| pos(block.span.start + i),
+            );
         }
     }
     if let Some(module) = module {
@@ -105,7 +121,14 @@ pub(crate) fn collect(
             {
                 continue;
             }
-            out.scan(src, literal.start, literal.end, &|offset| offset);
+            let raw = &src[literal.start..literal.end];
+            let context = Context::Script(module.property_names.get(&literal.start).copied());
+            if raw.contains('\\') {
+                let (text, offsets) = cook(raw, literal.start);
+                out.scan(&text, context, &|i| offsets[i]);
+            } else {
+                out.scan(raw, context, &|i| literal.start + i);
+            }
         }
     }
     // A JSX attribute can also be visited as a script literal.
@@ -114,6 +137,14 @@ pub(crate) fn collect(
         list.dedup_by_key(|p| (p.start, p.end));
     }
     out
+}
+
+#[derive(Clone, Copy)]
+enum Context {
+    Style,
+    BoundStyle,
+    Text,
+    Script(Option<PropertyName>),
 }
 
 impl Properties {
@@ -142,43 +173,114 @@ impl Properties {
         }));
     }
 
-    /// Find `--x` names in `text[from..to]`, a string in some host language.
-    fn scan(&mut self, text: &str, from: usize, to: usize, pos: &dyn Fn(usize) -> usize) {
-        let quote = ['\\', '\'', '"', '`'];
-        let mut next = from;
-        while let Some(found) = text[next..to].find("--") {
-            let start = next + found;
-            let len = ident_len(&text[start..to]);
-            next = start + len;
-            let before = text[..start].trim_end();
-            if len == 2
-                || text[..start].ends_with(|c: char| c.is_alphanumeric() || c == '_')
-                || text[from..start].rfind("/*") > text[from..start].rfind("*/")
-            {
+    /// Advance through each literal once. A static style is CSS, whereas
+    /// quotes in a binding can enclose an expression that produces CSS.
+    fn scan(&mut self, text: &str, context: Context, pos: &dyn Fn(usize) -> usize) {
+        let mut at = 0;
+        let mut argument = false;
+        while at < text.len() {
+            let rest = &text[at..];
+            if rest.starts_with("/*") {
+                at = skip_trivia(text, at);
                 continue;
             }
-            let after = text[next..].trim_start();
-            let unquoted = before.trim_end_matches(quote).trim_end();
-            let key = after.trim_start_matches(quote).trim_start();
-            let whole = after.starts_with(quote) && !key.starts_with('+');
-            let (list, built) = if ends_with_var(before) {
-                (&mut self.reads, !after.starts_with([')', ',']))
-            } else if method(unquoted, "getPropertyValue") {
-                (&mut self.reads, !whole)
-            } else if method(unquoted, "setProperty") {
-                (&mut self.sets, !whole)
-            } else if key.starts_with(':') && !unquoted.ends_with('?') {
-                (&mut self.sets, false)
-            } else {
+            if matches!(context, Context::Style) && rest.starts_with(['\'', '"']) {
+                let quote = rest.as_bytes()[0];
+                at += 1;
+                while let Some(&byte) = text.as_bytes().get(at) {
+                    at += 1;
+                    if byte == quote {
+                        break;
+                    }
+                    if byte == b'\\' && at < text.len() {
+                        at += 1;
+                    }
+                }
+                argument = false;
                 continue;
+            }
+            if rest
+                .get(..4)
+                .is_some_and(|s| s.eq_ignore_ascii_case("var("))
+                && !text[..at].ends_with(ident_char)
+            {
+                at = skip_trivia(text, at + 4);
+                argument = true;
+                continue;
+            }
+            let is_var = std::mem::take(&mut argument);
+            if !rest.starts_with("--") {
+                at += rest.chars().next().unwrap().len_utf8();
+                continue;
+            }
+            let start = at;
+            at += ident_len(rest);
+            if at == start + 2 || text[..start].ends_with(ident_char) {
+                continue;
+            }
+            let end = at;
+            at = skip_trivia(text, end);
+            let after = &text[at..];
+            let (list, built) = if is_var {
+                (&mut self.reads, !after.starts_with([')', ',']))
+            } else if let Context::Script(role) = context {
+                if start != 0 || end != text.len() {
+                    continue;
+                }
+                match role {
+                    Some(PropertyName::Read { dynamic }) => (&mut self.reads, dynamic),
+                    Some(PropertyName::Set { dynamic }) => (&mut self.sets, dynamic),
+                    None => continue,
+                }
+            } else {
+                let quote = ['\\', '\'', '"', '`'];
+                let before = text[..start].trim_end().trim_end_matches(quote).trim_end();
+                let key = after.trim_start_matches(quote).trim_start();
+                let built = !after.starts_with(quote) || key.starts_with('+');
+                if method(before, "getPropertyValue") {
+                    (&mut self.reads, built)
+                } else if method(before, "setProperty") && !empty_value(key) {
+                    (&mut self.sets, built)
+                } else if matches!(context, Context::Style | Context::BoundStyle)
+                    && key.starts_with(':')
+                    && !before.ends_with('?')
+                {
+                    (&mut self.sets, false)
+                } else {
+                    continue;
+                }
             };
             list.push(Property {
-                name: text[start..next].to_string(),
+                name: text[start..end].to_string(),
                 start: pos(start),
-                end: pos(next),
+                end: pos(end),
                 built,
             });
         }
+    }
+}
+
+fn empty_value(key: &str) -> bool {
+    let Some(value) = key.strip_prefix(',').map(str::trim_start) else {
+        return false;
+    };
+    ["''", "\"\"", "``"].iter().any(|q| {
+        value
+            .strip_prefix(q)
+            .is_some_and(|s| s.trim_start().starts_with([',', ')']))
+    })
+}
+
+fn skip_trivia(text: &str, mut at: usize) -> usize {
+    loop {
+        let rest = text[at..].trim_start();
+        let Some(comment) = rest.strip_prefix("/*") else {
+            return text.len() - rest.len();
+        };
+        let Some(end) = comment.find("*/") else {
+            return text.len();
+        };
+        at = text.len() - comment.len() + end + 2;
     }
 }
 
@@ -189,19 +291,12 @@ fn method(before: &str, name: &str) -> bool {
         .is_some_and(|s| !s.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$')))
 }
 
-fn ident_len(text: &str) -> usize {
-    text.find(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '_')))
-        .unwrap_or(text.len())
+fn ident_char(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_')
 }
 
-fn ends_with_var(before: &str) -> bool {
-    let Some(at) = before.len().checked_sub("var(".len()) else {
-        return false;
-    };
-    before
-        .get(at..)
-        .is_some_and(|v| v.eq_ignore_ascii_case("var("))
-        && !before[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'))
+fn ident_len(text: &str) -> usize {
+    text.find(|c| !ident_char(c)).unwrap_or(text.len())
 }
 
 /// A `var(--x)` whose property does not exist. Options: `prefix`, `sources`
@@ -285,4 +380,25 @@ fn exists(names: &BTreeSet<String>, p: &Property, prefix: &str) -> bool {
     index::is_defined(names, &p.name, prefix)
         || (p.built
             && (p.name.len() <= prefix.len() || names.iter().any(|n| n.starts_with(&p.name))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_literal_scans_comments_and_references_in_order() {
+        let part = "/* var(--hidden) */ var(/* theme */ --gap /* fixed */, var(--fallback)) ";
+        let src = part.repeat(10_000);
+        let mut props = Properties::default();
+        props.scan(&src, Context::Script(None), &|i| i);
+        assert_eq!(props.reads.len(), 20_000);
+        for (i, pair) in props.reads.as_chunks::<2>().0.iter().enumerate() {
+            for (item, name) in pair.iter().zip(["--gap", "--fallback"]) {
+                assert_eq!(item.start, i * part.len() + part.find(name).unwrap());
+                assert_eq!(item.name, name);
+                assert!(!item.built);
+            }
+        }
+    }
 }

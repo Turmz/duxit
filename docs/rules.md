@@ -87,7 +87,9 @@ requires:
 - **List shared definitions** in `sources`. A parent template's
   `[style.--app-gap.px]="gap"` or a script's `setProperty("--app-gap", value)`
   can supply `var(--app-gap)` in a different file. Duxit also checks local
-  definitions, imported styles, style attributes and style objects.
+  definitions, imported styles, style attributes, Svelte directives such
+  as `style:--app-gap={gap}` and style objects. Calling
+  `setProperty("--app-gap", "")` removes the property.
   Keep the generated palette in [`requires`](#generated-inputs). Otherwise
   a matching parent file can satisfy `sources` when the palette is absent.
 - **Find unused assignments** with the optional `readers` globs. A template
@@ -98,7 +100,9 @@ requires:
 The check sees `var()` and `VAR()` in declarations (including custom
 property values), fallbacks, template attributes, Angular `@let` expressions,
 script strings and component styles. It also checks literal names passed
-to `getPropertyValue`. Comments and plain text between tags are skipped.
+to `getPropertyValue`. JavaScript escapes are decoded and diagnostics point
+to the original source. Comments, quoted CSS strings in static styles and
+plain text between tags are skipped.
 
 For a name like `var(--app-size-#{$n})` or `var(--app-size-${n})`, Duxit
 checks whether any definition starts with `--app-size-`. It cannot check

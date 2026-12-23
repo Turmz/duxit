@@ -148,6 +148,11 @@ impl Component {
             }
             self.template.elements.push(el);
         }
+        self.script.property_names.extend(
+            m.property_names
+                .into_iter()
+                .map(|(start, role)| (start + offset, role)),
+        );
         self.script.imports.extend(m.imports);
         self.script.calls.extend(m.calls);
         self.script

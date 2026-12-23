@@ -2801,3 +2801,147 @@ class Card {
             .contains("--app-unused")
     );
 }
+
+fn property_report(files: &[(&str, &str)], readers: bool) -> serde_json::Value {
+    let config = if readers {
+        r#"{"rules":{"team/known-token":{"readers":["*.css"]}}}"#
+    } else {
+        "{}"
+    };
+    let dir = pack_project(files, config);
+    write(dir.path(), TOKEN_RULE, TOKENS);
+    write(
+        dir.path(),
+        "dist/tokens.css",
+        ":root { --app-gap-large: 1rem; }",
+    );
+    json(&duxit(
+        dir.path(),
+        &["check", "--format", "json", "--cap", "0"],
+    ))
+}
+
+#[test]
+fn only_style_declarations_and_object_keys_define_tokens() {
+    let report = property_report(
+        &[
+            (
+                "a.html",
+                r#"<div title="--app-gap: deprecated" style="gap: var(--app-gap)"></div>
+<div title="--app-text: deprecated" style="--label: 'var(--app-example)'"></div>
+<div [style.color]="'var(--app-bound)'" title="var(--app-title)"></div>"#,
+            ),
+            (
+                "b.js",
+                r#"const note = "--app-tooltip: old"; const label = "var(--app-tooltip)";"#,
+            ),
+        ],
+        true,
+    );
+    let messages: Vec<_> = report["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["message"].as_str().unwrap().split('`').nth(1).unwrap())
+        .collect();
+    assert_eq!(
+        messages,
+        ["--app-gap", "--app-bound", "--app-title", "--app-tooltip"],
+        "{report}"
+    );
+}
+
+#[test]
+fn comments_around_var_arguments_preserve_exact_names() {
+    let css = "color: var(/* theme */ --app-gap /* exact */); /* var(--app-comment) */";
+    let report = property_report(
+        &[
+            ("a.html", &format!("<p style=\"{css}\"></p>")),
+            ("b.css", &format!("p {{ {css} }}")),
+            ("c.js", &format!("const css = '{css}';")),
+            (
+                "d.scss",
+                ".a { --x: var(/* prefix */ --app-gap /* suffix */); }",
+            ),
+        ],
+        false,
+    );
+    let hits = report["problems"].as_array().unwrap();
+    assert_eq!(hits.len(), 4, "{report}");
+    for hit in hits {
+        assert_eq!(
+            hit["message"],
+            "`--app-gap` is not defined in the token files"
+        );
+    }
+}
+
+#[test]
+fn svelte_style_directives_supply_local_and_external_readers() {
+    let view = r#"<div style:--app-gap={gap} style="padding: var(--app-gap)"></div>
+<div style:--app-outside={gap} style:--app-unused={gap}></div>"#;
+    let report = property_report(
+        &[
+            ("a.svelte", view),
+            ("b.css", ".b { margin: var(--app-outside); }"),
+        ],
+        true,
+    );
+    let hits = report["problems"].as_array().unwrap();
+    assert_eq!(hits.len(), 2, "{report}");
+    assert_eq!(
+        hits[0]["message"],
+        "`--app-unused` is set here, but nothing reads it"
+    );
+    assert_eq!(
+        hits[0]["column"],
+        view.lines().nth(1).unwrap().find("--app-unused").unwrap() + 1
+    );
+    assert_eq!(hits[1]["path"], "b.css");
+}
+
+#[test]
+fn clearing_a_css_property_does_not_define_it_in_a_source() {
+    let rule = TOKENS.replace("dist/tokens.css", "source.js");
+    let dir = pack_project(
+        &[
+            (TOKEN_RULE, &rule),
+            (
+                "source.js",
+                r#"el.style.setProperty("--app-gap", "");
+el.style.setProperty("--app-size", ``, "important");
+el.style.setProperty("--app-live", value);"#,
+            ),
+            (
+                "a.css",
+                ".a { gap: var(--app-gap); width: var(--app-size); height: var(--app-live); }",
+            ),
+        ],
+        "{}",
+    );
+    let report = json(&duxit(dir.path(), &["check", "a.css", "--format", "json"]));
+    assert_eq!(problems(&report).len(), 2, "{report}");
+}
+
+#[test]
+fn cooked_script_token_names_keep_their_original_ranges() {
+    let raw = r"\u002d\u002dapp-missing";
+    let src = format!(
+        r#"getComputedStyle(el).getPropertyValue('{raw}');
+const color = 'var({raw})';
+el.style.setProperty('\x2d\x2dapp-live', 'red');
+const ok = 'var(--app-live)';"#
+    );
+    let report = property_report(&[("a.ts", &src)], false);
+    let hits = report["problems"].as_array().unwrap();
+    assert_eq!(hits.len(), 2, "{report}");
+    for (hit, line) in hits.iter().zip(src.lines()) {
+        let col = line.find(raw).unwrap() + 1;
+        assert_eq!(hit["column"], col);
+        assert_eq!(hit["endColumn"], col + raw.len());
+        assert_eq!(
+            hit["message"],
+            "`--app-missing` is not defined in the token files"
+        );
+    }
+}
