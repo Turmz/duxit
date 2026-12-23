@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The [JavaScript rule API](docs/rule-api.md) now documents which facts
+  each file type gives, where locations point, how reports and fixes
+  behave, and the execution limits. Contract tests check each statement.
+- A JavaScript rule that reports past the end of an ASCII file now gives
+  `duxit/rule-error` instead of stopping Duxit.
+
 ## 0.5.1
 
 - [`custom-property-defined`](docs/rules.md#design-tokens-in-styles-templates-and-scripts)

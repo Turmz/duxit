@@ -1162,13 +1162,14 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
 }
 
 /// Byte offsets (Rust) to and from UTF-16 offsets (what JS string
-/// indexes count). `None` for ASCII files, where both are the same.
-pub struct Utf16(Option<(Vec<usize>, Vec<Option<usize>>)>);
+/// indexes count). `None` for ASCII files, where both are the same; the
+/// length bounds them.
+pub struct Utf16(usize, Option<(Vec<usize>, Vec<Option<usize>>)>);
 
 impl Utf16 {
     fn new(src: &str) -> Self {
         if src.is_ascii() {
-            return Self(None);
+            return Self(src.len(), None);
         }
         let mut to_u = vec![0; src.len() + 1];
         let mut to_b = Vec::with_capacity(src.len() + 1);
@@ -1185,16 +1186,16 @@ impl Utf16 {
         }
         to_u[src.len()] = to_b.len();
         to_b.push(Some(src.len()));
-        Self(Some((to_u, to_b)))
+        Self(src.len(), Some((to_u, to_b)))
     }
 
     fn unit(&self, byte: usize) -> usize {
-        self.0.as_ref().map_or(byte, |(u, _)| u[byte])
+        self.1.as_ref().map_or(byte, |(u, _)| u[byte])
     }
 
     fn byte(&self, unit: usize) -> Option<usize> {
-        match &self.0 {
-            None => Some(unit),
+        match &self.1 {
+            None => (unit <= self.0).then_some(unit),
             Some((_, b)) => b.get(unit).copied().flatten(),
         }
     }
@@ -1510,6 +1511,7 @@ mod tests {
         assert_eq!(u.byte(3), None, "inside a surrogate pair");
         assert_eq!(u.byte(6), None, "past the end");
         assert_eq!(super::Utf16::new("ab").byte(1), Some(1));
+        assert_eq!(super::Utf16::new("ab").byte(3), None, "past the end");
     }
 
     use super::*;

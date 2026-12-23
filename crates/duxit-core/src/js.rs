@@ -3,7 +3,7 @@
 //!
 //! A rule file holds the function in a ` ```js rule ` block and names it in its
 //! check block (`js: check`). It is called as `check(file, report)`; see
-//! `docs/phase-5.md` for the `file` object and `report`.
+//! `docs/rule-api.md` for the `file` object and `report`.
 
 use rquickjs::{Context, Runtime};
 use serde::Deserialize;

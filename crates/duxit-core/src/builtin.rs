@@ -41,7 +41,7 @@ pub const BUILTINS: &[Builtin] = &[
         id: RULE_ERROR_RULE,
         why: "A JS rule failed on this file, so it did not check it. Fix the rule (run \
               `duxit test-rules`). This problem is never baselined and cannot be ignored.",
-        link: "https://github.com/Turmz/duxit/blob/master/docs/phase-5.md#writing-a-js-rule",
+        link: "https://github.com/Turmz/duxit/blob/master/docs/rule-api.md#limits-and-errors",
     },
 ];
 
