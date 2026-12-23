@@ -66,7 +66,10 @@ Schema URLs never stop working. A new schema version gets a new URL.
 ## Experimental features
 
 Experimental features can change or be removed in any release. Their
-guides say “experimental”.
+guides say “experimental”. `duxit check`, `baseline`, `explain` and
+`test-rules` print a note on standard error when `duxit.json` enables
+`@duxit/unslop`. `duxit init --agent antigravity` prints the same kind of
+note. JSON output stays valid.
 
 | Feature | Why |
 | --- | --- |

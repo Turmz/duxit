@@ -2313,10 +2313,18 @@ fn unslop_is_opt_in_and_respects_policy_and_scoped_styles() {
     )
     .unwrap();
     config(r#"{"mode":"strict"}"#);
-    assert!(problems(&json(&check())).is_empty());
+    let out = check();
+    assert!(problems(&json(&out)).is_empty());
+    assert!(!stderr(&out).contains("experimental"), "{}", stderr(&out));
     config(r#"{"mode":"strict","plugins":["@duxit/unslop"]}"#);
     let out = check();
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    // On stderr, so JSON output stays valid.
+    assert!(
+        stderr(&out).contains("duxit: note: @duxit/unslop is experimental"),
+        "{}",
+        stderr(&out)
+    );
     let report = json(&out);
     let p = problems(&report);
     assert!(
