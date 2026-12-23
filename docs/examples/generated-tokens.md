@@ -24,5 +24,5 @@ builtin: custom-property-defined
 ```
 
 ```pass scss
-.card { color: var(--app-ink); }
+.card { --card-color: var(--app-ink); color: var(--card-color); }
 ```

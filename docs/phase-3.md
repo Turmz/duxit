@@ -81,7 +81,10 @@ builtin: no-px                               # a Rust check, set up by the rule'
   `tsconfig.json`. Partials (`_x.scss`) and index files (`x/_index.scss`) count. An exact alias
   that maps to `index.ts` resolves next to that file. `sass:` modules and URLs are skipped.
 - Custom properties: defined in the file, in every file it imports (directly or not), and in
-  the rule's `sources`. A definition with an interpolation (`--op-space-#{$i}`) covers every
+  the rule's `sources`. The check reads `var()` in ordinary declarations and
+  custom property values, including fallback references. In
+  `--button-color: var(--unknown)`, the diagnostic points to `--unknown`.
+  A definition with an interpolation (`--op-space-#{$i}`) covers every
   name with that prefix, if the prefix is longer than the rule's `prefix`: `--op-#{$name}`
   proves nothing, so the uses are still checked (and reported if no file defines them).
 - Both `@import 'x'` and `@import 'x.scss'` prefer `_x.import.scss` when present.

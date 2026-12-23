@@ -2563,3 +2563,55 @@ function check(file, report) {
         [("team/categories".into(), "a.html".into(), 1, 1)]
     );
 }
+
+#[test]
+fn token_aliases_report_only_unknown_names_at_the_original_stylesheet_position() {
+    let rule = TOKENS.replace(
+        "files: [\"**/*.scss\", \"**/*.css\"]",
+        "files: [\"**/*.{css,scss,vue,svelte}\"]",
+    );
+    let styles = ".card {
+  --ok: var(--app-ink);
+  --bad: var(--app-typo);
+  --other: var(--other-token);
+  /* duxit-ignore team/known-token: legacy palette */
+  --old: var(--app-legacy);
+}";
+    for (path, start, end, line) in [
+        ("card.css", "", "", 3),
+        ("card.scss", "", "", 3),
+        (
+            "card.vue",
+            "<template><p /></template>\n<style>\n",
+            "\n</style>",
+            5,
+        ),
+        ("card.svelte", "<p>Card</p>\n<style>\n", "\n</style>", 5),
+    ] {
+        let dir = pack_project(
+            &[
+                (TOKEN_RULE, &rule),
+                ("dist/tokens.css", ":root { --app-ink: black; }"),
+                (path, &format!("{start}{styles}{end}")),
+            ],
+            r#"{"mode":"strict"}"#,
+        );
+        let check = || duxit(dir.path(), &["check", path, "--format", "json"]);
+        let out = check();
+        let report = json(&out);
+        assert_eq!(
+            problems(&report),
+            [("team/known-token".into(), path.into(), line, 14)],
+            "{report}"
+        );
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            report["problems"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("--app-typo")
+        );
+        assert!(duxit(dir.path(), &["baseline"]).status.success());
+        assert!(check().status.success(), "{path}");
+    }
+}

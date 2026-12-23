@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.1
+
+- `custom-property-defined` now also checks `var()` inside custom property
+  values, such as `--button-color: var(--token)`. This can reveal existing
+  mistakes. In strict mode, new findings from an error rule block completion,
+  push and CI. Fix them, or run `duxit baseline` and review the changes.
+
 ## 0.5.0
 
 - **Upgrade Duxit before adding `requires`.** Rule files with this field
