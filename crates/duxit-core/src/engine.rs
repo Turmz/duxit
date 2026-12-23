@@ -162,11 +162,11 @@ pub struct ActiveRule {
 }
 
 // Only these built-ins interpret options as project-relative input globs.
-fn input_key(pattern: &Pattern) -> Option<&'static str> {
+fn input_keys(pattern: &Pattern) -> &'static [&'static str] {
     match pattern {
-        Pattern::Builtin(name) if name == "i18n-id-exists" => Some("files"),
-        Pattern::Builtin(name) if name == "custom-property-defined" => Some("sources"),
-        _ => None,
+        Pattern::Builtin(name) if name == "i18n-id-exists" => &["files"],
+        Pattern::Builtin(name) if name == "custom-property-defined" => &["sources", "readers"],
+        _ => &[],
     }
 }
 
@@ -494,7 +494,7 @@ impl Project {
             let mut input_options = Vec::new();
             // Glob options (`files` of i18n-id-exists, `sources` of
             // custom-property-defined): a typo must fail, not match nothing.
-            for key in r.check.patterns.iter().filter_map(input_key) {
+            for &key in r.check.patterns.iter().flat_map(input_keys) {
                 if let Some(list) = options.get(key).and_then(|v| v.as_array()) {
                     let list: Vec<String> = list
                         .iter()
@@ -510,7 +510,8 @@ impl Project {
                         .is_some_and(|p| crate::plugins::NAMES.iter().any(|n| p.starts_with(n)));
                     let set_here =
                         !built_in || settings.is_some_and(|s| s.options.contains_key(key));
-                    if set_here && !list.is_empty() {
+                    // Readers are optional consumers, never prerequisites.
+                    if key != "readers" && set_here && !list.is_empty() {
                         input_options.push(list);
                     }
                 }
@@ -899,7 +900,7 @@ fn extension(rel: &str) -> &str {
 /// Parse a file by its extension: `.ts` (with its inline templates),
 /// `.html`, `.scss`/`.css`. Syntax errors are collected as
 /// `(start, end, message)`.
-fn parse_file(
+pub(crate) fn parse_file(
     rel: &str,
     src: &str,
     errors: &mut Vec<(usize, usize, String)>,

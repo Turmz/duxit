@@ -62,6 +62,53 @@ The built-in plugin `@duxit/angular` (turn it on with `"plugins": ["@duxit/angul
 `duxit/i18n-id-exists`, `duxit/no-menu-role-without-keys`, `duxit/hover-needs-fallback`,
 `duxit/reduced-motion` and `duxit/no-restricted-import`. See `docs/phase-3.md`.
 
+## Design tokens in styles, templates and scripts
+
+Start with the [tested token rule](examples/generated-tokens.md). Its
+`builtin: custom-property-defined` check reports the missing name where
+you wrote it. Extend the rule's top-level `files` to include the languages
+your team uses. For example, a component can set a property in a template
+that its child reads in a stylesheet.
+
+```yaml
+files: ["src/**/*.{css,scss,html,ts,js,tsx,jsx,vue,svelte}"]
+options:
+  prefix: "--app-"
+  sources: ["dist/tokens.css", "src/grid/Grid.html"]
+  readers: ["src/**/*.scss"]
+requires:
+  - files: dist/tokens.css
+    run: npm run build:tokens
+```
+
+- **Choose a prefix** when checking templates. Without one, Duxit checks
+  every `--` name, including local properties in a separate component
+  stylesheet. Add that stylesheet to `sources` if it supplies tokens.
+- **List shared definitions** in `sources`. A parent template's
+  `[style.--app-gap.px]="gap"` or a script's `setProperty("--app-gap", value)`
+  can supply `var(--app-gap)` in a different file. Duxit also checks local
+  definitions, imported styles, style attributes, Svelte directives such
+  as `style:--app-gap={gap}` and style objects. Calling
+  `setProperty("--app-gap", "")` removes the property.
+  Keep the generated palette in [`requires`](#generated-inputs). Otherwise
+  a matching parent file can satisfy `sources` when the palette is absent.
+- **Find unused assignments** with the optional `readers` globs. A template
+  or script assignment is flagged if the name has no stylesheet definition
+  and neither the same file nor a matching reader uses it. Omit `readers`
+  or set it to `[]` to check references alone.
+
+The check sees `var()` and `VAR()` in declarations (including custom
+property values), fallbacks, template attributes, Angular `@let` expressions,
+script strings and component styles. It also checks literal names passed
+to `getPropertyValue`. JavaScript escapes are decoded and diagnostics point
+to the original source. Comments, quoted CSS strings in static styles and
+plain text between tags are skipped.
+
+For a name like `var(--app-size-#{$n})` or `var(--app-size-${n})`, Duxit
+checks whether any definition starts with `--app-size-`. It cannot check
+the suffix after the first dynamic part, a name with only the configured
+prefix, or a name passed through a constant such as `setProperty(NAME, x)`.
+
 ## Generated inputs
 
 A fresh checkout may lack the stylesheet that defines a project's design

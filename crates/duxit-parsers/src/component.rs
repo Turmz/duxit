@@ -148,6 +148,11 @@ impl Component {
             }
             self.template.elements.push(el);
         }
+        self.script.property_names.extend(
+            m.property_names
+                .into_iter()
+                .map(|(start, role)| (start + offset, role)),
+        );
         self.script.imports.extend(m.imports);
         self.script.calls.extend(m.calls);
         self.script
@@ -159,5 +164,11 @@ impl Component {
         self.script
             .literals
             .extend(m.literals.into_iter().map(|s| s.shift(offset)));
+        self.script
+            .component_styles
+            .extend(m.component_styles.into_iter().map(|s| s.shift(offset)));
+        self.script
+            .strings
+            .extend(m.strings.into_iter().map(|s| s.shift(offset)));
     }
 }

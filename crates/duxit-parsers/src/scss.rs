@@ -317,6 +317,35 @@ pub fn inline_font_size(style: &str) -> Option<String> {
     Some(src[value.start..value.end].to_owned())
 }
 
+/// Biome leaves most custom property values as tokens. Match the first
+/// argument of an adjacent `var(`, skipping strings and comment trivia.
+fn raw_uses(property: &CssSyntaxNode, from: usize, uses: &mut Vec<Named>) {
+    let mut var_end = None;
+    let mut expect_name = false;
+    for token in property.descendants_tokens(biome_rowan::Direction::Next) {
+        let range = token.text_trimmed_range();
+        let start = usize::from(range.start());
+        if start < from {
+            continue;
+        }
+        let end = usize::from(range.end());
+        let text = token.text_trimmed();
+        if expect_name
+            && text.starts_with("--")
+            && text.len() > 2
+            // Parsed functions inside SCSS interpolation have their own visit.
+            && !token.parent().is_some_and(|p| p.ancestors().any(|a| a.kind() == K::CSS_FUNCTION))
+        {
+            uses.push(Named {
+                name: text.to_owned(),
+                span: Span::new(start, end),
+            });
+        }
+        expect_name = text == "(" && var_end == Some(start);
+        var_end = text.eq_ignore_ascii_case("var").then_some(end);
+    }
+}
+
 /// Parse `src` and collect its [`Stylesheet`] facts.
 pub fn stylesheet(src: &str) -> Stylesheet {
     let parse = parse(src);
@@ -433,7 +462,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 if dashed && !in_query {
                     // Biome keeps custom property values as raw tokens. Look only
                     // at the beginning of a parsed declaration, never inside strings.
-                    let pair = src[span(&name).end..span(&n).end]
+                    let value = &src[span(&name).end..span(&n).end];
+                    let pair = value
                         .trim_start()
                         .strip_prefix(':')
                         .and_then(|v| v.trim_start().get(.."light-dark(".len()))
@@ -442,6 +472,9 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                         .entry(text.clone())
                         .and_modify(|v| *v = None)
                         .or_insert_with(|| if pair { declaration_block(&n) } else { None });
+                    if value.contains('(') {
+                        raw_uses(&n, span(&name).end, &mut out.uses);
+                    }
                     out.defines.push(Named {
                         name: text,
                         span: span(&name),
@@ -459,7 +492,7 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 if light_dark_name(&name) && inside_light_dark(&n) {
                     out.nested_light_dark.push(span(&n));
                 }
-                if name.text_trimmed() == "var"
+                if src[span(&name).start..span(&name).end].eq_ignore_ascii_case("var")
                     && let Some(arg) = kids.next().and_then(|params| {
                         params.descendants().find(|d| {
                             matches!(
@@ -471,7 +504,9 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 {
                     let property = arg.text_trimmed().to_string();
                     if inside_light_dark(&n)
-                        && src[span(&n).start..span(&arg).start].trim_end() == "var("
+                        && src[span(&n).start..span(&arg).start]
+                            .trim_end()
+                            .eq_ignore_ascii_case("var(")
                         && let Some(block) = declaration_block(&n)
                     {
                         nested_vars.push((property.clone(), block, span(&n)));
@@ -527,6 +562,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
             _ => {}
         }
     }
+    // A single value can mix raw tokens and parsed SCSS interpolation.
+    out.uses.sort_unstable_by_key(|u| u.span.start);
     out.field_font_sizes
         .extend(sizes.into_values().map(|(_, span)| span));
     for (name, block, range) in nested_vars {
@@ -545,6 +582,60 @@ mod tests {
     fn scss_parses_and_recovers() {
         assert!(!super::parse("@use 'sass:math';\n.a { width: math.div(4px, 2); }\n").has_errors());
         assert!(super::parse(".a { color: var(--x;\n}\n.b { gap: 1px; }\n").has_errors());
+    }
+
+    #[test]
+    fn custom_property_references_keep_source_order_and_exact_spans() {
+        let src = r#".é {
+            --a: var(--op-typo);
+            --b: light-dark(var(--op-light), var(--op-ok));
+            --c: calc(1px + var(--op-size));
+            --d: var(--op-color, red);
+            --e: var(--op-ok, var(--op-fallback));
+            --f: { a: var(--op-object) };
+            --g: "var(--op-string)" /* var(--op-comment) */;
+            --h: var(--op-#{$name});
+            --i: #{var(--op-interpolated)};
+            --upper: VAR(--op-upper);
+            --j: var (--op-space);
+            --k: var/**/(--op-gap);
+            --l: var( /* ok */ --op-spaced );
+            --m: #{var(--op-first)} var(--op-second);
+        }"#;
+        let sheet = stylesheet(src);
+        let names: Vec<_> = sheet
+            .uses
+            .iter()
+            .map(|u| {
+                assert_eq!(&src[u.span.start..u.span.end], u.name);
+                u.name.as_str()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "--op-typo",
+                "--op-light",
+                "--op-ok",
+                "--op-size",
+                "--op-color",
+                "--op-ok",
+                "--op-fallback",
+                "--op-object",
+                "--op-",
+                "--op-interpolated",
+                "--op-upper",
+                "--op-spaced",
+                "--op-first",
+                "--op-second",
+            ]
+        );
+        assert!(
+            sheet
+                .uses
+                .windows(2)
+                .all(|pair| pair[0].span.end <= pair[1].span.start)
+        );
     }
 
     #[test]
