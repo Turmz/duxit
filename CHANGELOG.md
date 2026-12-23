@@ -4,10 +4,16 @@
 
 ## 0.5.1
 
-- `custom-property-defined` now also checks `var()` inside custom property
-  values, such as `--button-color: var(--token)`. This can reveal existing
-  mistakes. In strict mode, new findings from an error rule block completion,
-  push and CI. Fix them, or run `duxit baseline` and review the changes.
+- [`custom-property-defined`](docs/rules.md#design-tokens-in-styles-templates-and-scripts)
+  now checks `var()` in custom property values such as
+  `--button-color: var(--token)`, and in templates and scripts included
+  by the rule's `files`. It recognizes uppercase `VAR()` and checks the
+  fixed start of names built with `#{…}` or `${…}`.
+- `sources` can include templates and scripts. The optional `readers`
+  setting flags unknown properties set in templates or scripts that
+  nobody reads. These checks can reveal existing mistakes. In strict
+  mode, new error findings block completion, push and CI. Fix them,
+  or run `duxit baseline` and review the changes.
 
 ## 0.5.0
 

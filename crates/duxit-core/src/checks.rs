@@ -2,6 +2,7 @@
 //! uses one with `builtin: <name>` in its check block and sets it up with
 //! its options (front matter `options`, then `duxit.json`).
 
+pub(crate) mod properties;
 mod standard;
 pub(crate) mod unslop;
 
@@ -112,7 +113,7 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
         "menu-keys" => menu_keys(file, index),
         "i18n-id-exists" => i18n_id_exists(file, options, index),
         "restricted-import" => restricted_import(file, options),
-        "custom-property-defined" => custom_property_defined(file, options, index),
+        "custom-property-defined" => properties::defined(file, options, index),
         "i18n-attribute-exists"
         | "min-input-font-size"
         | "no-hidden-tabstop"
@@ -402,50 +403,6 @@ fn restricted_import(file: &FileCtx, options: &Options) -> Vec<Hit> {
                 text = format!("{text}: {m}");
             }
             Some(Hit::new(i.span.start, i.span.end, text))
-        })
-        .collect()
-}
-
-/// Every `var(--x)` whose name starts with the option `prefix` is defined:
-/// in this file, a file it imports (directly or not), or a file matching
-/// the option `sources`. Names built with `#{...}` are skipped.
-fn custom_property_defined(file: &FileCtx, options: &Options, index: &Index) -> Vec<Hit> {
-    let Some(sheet) = file.sheet else {
-        return Vec::new();
-    };
-    let prefix = options
-        .get("prefix")
-        .and_then(Value::as_str)
-        .unwrap_or("--");
-    let uses: Vec<_> = sheet
-        .uses
-        .iter()
-        .filter(|u| u.name.starts_with(prefix) && !u.name.contains("#{"))
-        .collect();
-    if uses.is_empty() {
-        return Vec::new();
-    }
-    let own = index::Facts {
-        defines: sheet.defines.iter().map(|d| d.name.clone()).collect(),
-        imports: sheet.imports.iter().map(index::SassImport::from).collect(),
-        ..Default::default()
-    };
-    // Resolve declared generated sources before following any Sass imports.
-    let sources = index.files(&strings(options, "sources"));
-    let mut defined = index.defined_with_imports(&file.path, &own);
-    for source in sources {
-        if let Some(f) = index.facts(&source) {
-            defined.extend(index.defined_with_imports(&source, &f));
-        }
-    }
-    uses.into_iter()
-        .filter(|u| !index::is_defined(&defined, &u.name, prefix))
-        .map(|u| {
-            Hit::new(
-                u.span.start,
-                u.span.end,
-                format!("`{}` is not defined in the token files", u.name),
-            )
         })
         .collect()
 }

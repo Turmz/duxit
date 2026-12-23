@@ -140,7 +140,6 @@ template.element: input[type=checkbox]
 ```pass
 &lt;ui-checkbox [(checked)]="remember" /&gt;
 ```</code></pre>
-  <p><strong>Checking generated tokens?</strong> Add <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md#generated-inputs"><code>requires</code></a> to your rule. If the palette is missing, Duxit reports it once and shows the build command. It never runs the command. <a href="https://github.com/Turmz/duxit/blob/master/docs/examples/generated-tokens.md">See the token rule and tests</a>.</p>
   <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable 17 rules across two built-in plugins: <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a> adds nine warnings for issues such as small input text, hidden keyboard controls and disabled zoom, and <code>@duxit/angular</code> adds eight rules including <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>. For 36 opt-in design checks and a visual review checklist for agents, add <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
 
   <p>To find forms without a submit handler, use <code>template.element: form:not([(ngSubmit)])</code>. To flag narrow-screen media queries, try <code>scss.atrule: @media (max-width: *)</code>. See the <a href="https://github.com/Turmz/duxit/blob/master/docs/patterns.md">pattern reference</a> for selectors, script checks and stylesheet examples.</p>
@@ -156,6 +155,19 @@ Point to the guard or test that prevents it.</code></pre>
   <p>Post-edit hooks and MCP’s <code>rules_for_file</code> show these questions even when all checks pass. They never block a push. <a href="https://github.com/Turmz/duxit/blob/master/docs/review.md">Share a checklist across projects</a> with a plugin.</p>
   <p>To require a test file, use the <a href="https://github.com/Turmz/duxit/blob/master/docs/examples/test-file-exists.md"><code>test-file-exists</code> example rule</a>. It checks that <code>CartViewModelTest.ts</code> exists for <code>CartViewModel.ts</code>. The review question asks the agent to verify what the test covers.</p>
 
+  <h2 id="design-tokens">Catch a missing color before it ships</h2>
+  <p>Suppose your design system retires <code>--app-danger</code>. An offline message still uses it. With <code>custom-property-defined</code>, Duxit points to the missing name wherever your rule checks for it.</p>
+<pre><code>/* toast.scss */
+.toast { --message-color: var(--app-danger); }
+
+&lt;!-- offline.html --&gt;
+&lt;p [style.color]="'var(--app-danger)'"&gt;Offline&lt;/p&gt;
+
+// theme.ts
+const errorColor = "var(--app-danger)";</code></pre>
+  <p><a href="https://github.com/Turmz/duxit/blob/master/docs/examples/generated-tokens.md">Copy the tested rule</a> and set your token prefix. Include templates and scripts in <code>files</code> to check them. A parent template can supply a token through <code>sources</code>. Optional <code>readers</code> help catch misspelled assignments that no component reads. <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md#design-tokens-in-styles-templates-and-scripts">Configure token checks</a>.</p>
+  <p>For a generated palette, add <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md#generated-inputs"><code>requires</code></a>. If the file is missing, Duxit reports it once per rule, shows your build command and leaves the baseline intact. It never runs the command.</p>
+
   <h2>Follow a rule across files</h2>
   <p>If <code>menu.ts</code> points to <code>./views/menu.html</code>, Duxit looks for keyboard handling in that component before flagging a menu in the template. A handler for another template with the same filename won’t clear the warning.</p>
   <p>For projects that check design tokens, <code>@import 'theme.scss'</code> prefers <code>_theme.import.scss</code> when present. <code>@use</code> and <code>@forward</code> load the ordinary stylesheet. See <a href="https://github.com/Turmz/duxit/blob/master/docs/phase-3.md">how Duxit resolves cross-file rules</a>.</p>
@@ -165,7 +177,7 @@ Point to the guard or test that prevents it.</code></pre>
 <pre><code>Review only (not applied)
   - .875rem
   + 1rem</code></pre>
-  <p>Editor diagnostics, MCP and post-edit hooks show the preview. Editor Fix All and <code>duxit check --fix</code> apply safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size.</p>
+  <p>Editor diagnostics, MCP and post-edit hooks show the preview. Editor Fix All and <code>duxit check --fix</code> apply safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size. <a href="https://github.com/Turmz/duxit/blob/master/docs/phase-5.md">Rule authors can offer a preview with <code>fix: patch</code></a>.</p>
 
   <h2>Where it runs</h2>
   <table>
@@ -181,7 +193,7 @@ Point to the guard or test that prevents it.</code></pre>
 
   <h2 id="agents">Set up your coding agent</h2>
   <p>Run the setup command yourself from the project root. With a local npm install, prefix it with <code>npx</code>. Open your agent’s guide to review the hooks before enabling them.</p>
-  <p>When an agent checks a push, Duxit reads outgoing files and their translations, style tokens and component handlers from the same commit. The hook also uses committed settings, rules and baselines. Commit a local translation fix before pushing. External plugins come from your local installation.</p>
+  <p>When an agent checks a push, Duxit reads outgoing files and their translations, style tokens and component handlers from the same commit. The hook also uses committed settings, rules and baselines. Commit a local translation fix before pushing. If an input glob has no committed match, the hook can read Git-ignored build outputs. Ordinary untracked files still need to be committed. External plugins come from your local installation.</p>
   <ul class="agents">
     <li>
       <a href="https://github.com/Turmz/duxit/blob/master/docs/antigravity.md">Antigravity CLI</a>

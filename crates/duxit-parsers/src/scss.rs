@@ -319,7 +319,7 @@ pub fn inline_font_size(style: &str) -> Option<String> {
 
 /// Biome leaves most custom property values as tokens. Match the first
 /// argument of an adjacent `var(`, skipping strings and comment trivia.
-fn raw_uses(property: &CssSyntaxNode, from: usize, src: &str, uses: &mut Vec<Named>) {
+fn raw_uses(property: &CssSyntaxNode, from: usize, uses: &mut Vec<Named>) {
     let mut var_end = None;
     let mut expect_name = false;
     for token in property.descendants_tokens(biome_rowan::Direction::Next) {
@@ -333,7 +333,6 @@ fn raw_uses(property: &CssSyntaxNode, from: usize, src: &str, uses: &mut Vec<Nam
         if expect_name
             && text.starts_with("--")
             && text.len() > 2
-            && !src[end..].starts_with("#{")
             // Parsed functions inside SCSS interpolation have their own visit.
             && !token.parent().is_some_and(|p| p.ancestors().any(|a| a.kind() == K::CSS_FUNCTION))
         {
@@ -343,7 +342,7 @@ fn raw_uses(property: &CssSyntaxNode, from: usize, src: &str, uses: &mut Vec<Nam
             });
         }
         expect_name = text == "(" && var_end == Some(start);
-        var_end = (text == "var").then_some(end);
+        var_end = text.eq_ignore_ascii_case("var").then_some(end);
     }
 }
 
@@ -473,8 +472,8 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                         .entry(text.clone())
                         .and_modify(|v| *v = None)
                         .or_insert_with(|| if pair { declaration_block(&n) } else { None });
-                    if value.contains("var(") {
-                        raw_uses(&n, span(&name).end, src, &mut out.uses);
+                    if value.contains('(') {
+                        raw_uses(&n, span(&name).end, &mut out.uses);
                     }
                     out.defines.push(Named {
                         name: text,
@@ -493,7 +492,7 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 if light_dark_name(&name) && inside_light_dark(&n) {
                     out.nested_light_dark.push(span(&n));
                 }
-                if name.text_trimmed() == "var"
+                if src[span(&name).start..span(&name).end].eq_ignore_ascii_case("var")
                     && let Some(arg) = kids.next().and_then(|params| {
                         params.descendants().find(|d| {
                             matches!(
@@ -505,7 +504,9 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                 {
                     let property = arg.text_trimmed().to_string();
                     if inside_light_dark(&n)
-                        && src[span(&n).start..span(&arg).start].trim_end() == "var("
+                        && src[span(&n).start..span(&arg).start]
+                            .trim_end()
+                            .eq_ignore_ascii_case("var(")
                         && let Some(block) = declaration_block(&n)
                     {
                         nested_vars.push((property.clone(), block, span(&n)));
@@ -595,6 +596,7 @@ mod tests {
             --g: "var(--op-string)" /* var(--op-comment) */;
             --h: var(--op-#{$name});
             --i: #{var(--op-interpolated)};
+            --upper: VAR(--op-upper);
             --j: var (--op-space);
             --k: var/**/(--op-gap);
             --l: var( /* ok */ --op-spaced );
@@ -620,7 +622,9 @@ mod tests {
                 "--op-ok",
                 "--op-fallback",
                 "--op-object",
+                "--op-",
                 "--op-interpolated",
+                "--op-upper",
                 "--op-spaced",
                 "--op-first",
                 "--op-second",

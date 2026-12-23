@@ -2361,7 +2361,7 @@ fn required_inputs_follow_scope_severity_and_phase_without_running_commands() {
                 "/* duxit-ignore team/known-token: existing */\n.a { color:var(--app-ink); }",
             ),
             ("two.scss", ".b { color:var(--app-bad); }"),
-            ("other.ts", ""),
+            ("other.xlf", ""),
         ],
         r#"{"mode":"strict"}"#,
     );
@@ -2370,7 +2370,7 @@ fn required_inputs_follow_scope_severity_and_phase_without_running_commands() {
     assert!(
         problems(&json(&duxit(
             root,
-            &["check", "other.ts", "--format", "json"]
+            &["check", "other.xlf", "--format", "json"]
         )))
         .is_empty()
     );
@@ -2566,10 +2566,6 @@ function check(file, report) {
 
 #[test]
 fn token_aliases_report_only_unknown_names_at_the_original_stylesheet_position() {
-    let rule = TOKENS.replace(
-        "files: [\"**/*.scss\", \"**/*.css\"]",
-        "files: [\"**/*.{css,scss,vue,svelte}\"]",
-    );
     let styles = ".card {
   --ok: var(--app-ink);
   --bad: var(--app-typo);
@@ -2590,7 +2586,7 @@ fn token_aliases_report_only_unknown_names_at_the_original_stylesheet_position()
     ] {
         let dir = pack_project(
             &[
-                (TOKEN_RULE, &rule),
+                (TOKEN_RULE, TOKENS),
                 ("dist/tokens.css", ":root { --app-ink: black; }"),
                 (path, &format!("{start}{styles}{end}")),
             ],
@@ -2614,4 +2610,194 @@ fn token_aliases_report_only_unknown_names_at_the_original_stylesheet_position()
         assert!(duxit(dir.path(), &["baseline"]).status.success());
         assert!(check().status.success(), "{path}");
     }
+}
+
+/// Column of every name the rule reports, per file.
+#[test]
+fn custom_properties_are_checked_in_templates_and_scripts() {
+    let rule = "---\nid: acme/token\nseverity: error\nfiles: \"src/**\"\noptions:\n  prefix: \"--op-\"\n  \
+                sources: [\"tokens.css\", \"src/parent.html\"]\n  readers: [\"src/**/*.css\"]\n---\nTokens.\n\n\
+                ```check\nbuiltin: custom-property-defined\n```\n";
+    let html = r#"<p style="color: var(--op-bad1)" [style.top]="on ? 'var(--op-a)' : 'VAR( --op-bad2, red)'"></p>
+<x [bg]="'hsl(from var(--op-bad3) h 40% 25%)'" gap="var(--op-a, var(--op-bad4))"></x>
+<p [style.top]="'var(--op-size-' + n + ')'" [style.left]="`var(--op-bad5-${n})`" style="top: var(--op-bad6-{{n}}); left: var(--op-{{n}})"></p>
+<p [style.--op-own]="x" [style.--op-unit.px]="3" style="--op-own2: 1px" [style]="{'--op-own3': y}"></p>
+<p style="top: var(--op-own) var(--op-unit) var(--op-own2) var(--op-own3) var(--op-sheet)"></p>
+<!-- <p style="color: var(--op-no)"></p> --><p>var(--op-no)</p>
+@let c = 'var(--op-bad7)';
+<!-- duxit-ignore acme/token: set by the parent -->
+<p style="color: var(--op-no)"></p>
+<style>.z { --op-sheet: 1px; color: var(--op-bad8) }</style>
+"#;
+    let ts = r#"// var(--op-no)
+@Component({selector: "b", template: `<p [style.color]="'var(--op-bad1)'"></p><!-- var(--op-no) -->`,
+  styles: [`p { --op-local: 1px; top: var(--op-local); /* var(--op-no) */ color: var(--op-bad2); }`]})
+class B {
+  x = "var(--op-bad3)"; y = `calc(var(--op-size-${n}) + var(--op-bad4-${n}))`; z = { "--op-key": 1 };
+  f(e) { e.style.setProperty("--op-js", "1"); return "var(--op-js) var(--op-key) var(--op-a)"; }
+  g(s) { return s.getPropertyValue("--op-a") || s.getPropertyValue("--op-bad5"); }
+}
+"#;
+    let dir = pack_project(
+        &[
+            ("tokens.css", ":root { --op-a: 1px; --op-size-1: 1px; }\n"),
+            (".duxit/rules/t.md", rule),
+            ("src/a.html", html),
+            ("src/b.ts", ts),
+            (
+                "src/c.vue",
+                "<template><p :style=\"{color: 'var(--op-bad1)'}\" style=\"top: var(--op-own)\"/></template>\n<script>\nconst x = 'var(--op-bad2)';\n</script>\n<style>.a { --op-own: 1px; color: var(--op-bad3) }</style>\n",
+            ),
+            (
+                "src/d.tsx",
+                "const D = () => <p style={{color: \"var(--op-bad1)\", \"--op-own\": 1}} title=\"var(--op-bad2) var(--op-own)\"/>;\n",
+            ),
+            ("src/e.svelte", "<p style=\"color: var(--op-bad1)\">x</p>\n"),
+            (
+                "src/parent.html",
+                "<x [style.--op-from-parent]=\"y\" [style.--op-unread]=\"y\" [style.--op-a]=\"y\"></x>\n",
+            ),
+            ("src/child.css", ".a { top: var(--op-from-parent); }\n"),
+            (
+                "src/child.scss",
+                ".a { top: var(--op-size-#{$n}); left: var(--op-bad1-#{$n}); }\n",
+            ),
+        ],
+        r#"{"plugins": []}"#,
+    );
+    let report = json(&duxit(
+        dir.path(),
+        &["check", "--cap", "0", "--format", "json"],
+    ));
+    let mut got = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for p in report["problems"].as_array().unwrap() {
+        let path = p["path"].as_str().unwrap();
+        let src = std::fs::read_to_string(dir.path().join(path)).unwrap();
+        let line = src
+            .lines()
+            .nth(p["line"].as_u64().unwrap() as usize - 1)
+            .unwrap();
+        let at = &line[p["column"].as_u64().unwrap() as usize - 1..];
+        let len = at
+            .find(|c: char| !(c.is_alphanumeric() || c == '-'))
+            .unwrap_or(at.len());
+        got.entry(path.to_string())
+            .or_default()
+            .push(at[..len].to_string());
+    }
+    let bad = |n: usize| (1..=n).map(|i| format!("--op-bad{i}")).collect::<Vec<_>>();
+    let mut a = bad(8);
+    a[4] += "-";
+    a[5] += "-";
+    let mut b = bad(5);
+    b[3] += "-";
+    assert_eq!(got.remove("src/a.html"), Some(a));
+    assert_eq!(got.remove("src/b.ts"), Some(b));
+    assert_eq!(got.remove("src/c.vue"), Some(bad(3)));
+    assert_eq!(got.remove("src/d.tsx"), Some(bad(2)));
+    assert_eq!(got.remove("src/e.svelte"), Some(bad(1)));
+    assert_eq!(
+        got.remove("src/parent.html"),
+        Some(vec!["--op-unread".to_string()])
+    );
+    assert_eq!(
+        got.remove("src/child.scss"),
+        Some(vec!["--op-bad1-".to_string()])
+    );
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[test]
+fn template_only_check_requires_the_palette_even_with_a_matching_source() {
+    let rule = TOKENS.replace(
+        "sources: [\"dist/tokens.css\"]",
+        "sources: [\"dist/tokens.css\", \"parent.js\"]",
+    );
+    let dir = pack_project(
+        &[
+            (TOKEN_RULE, &rule),
+            ("parent.js", "el.style.setProperty('--app-theme', 'blue');"),
+            (
+                "child.html",
+                r#"<p style="color: var(--app-ink); background: var(--app-theme)"></p>"#,
+            ),
+        ],
+        r#"{"mode":"strict"}"#,
+    );
+    let check = || duxit(dir.path(), &["check", "child.html", "--format", "json"]);
+    let out = check();
+    let report = json(&out);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        problems(&report),
+        [("duxit/missing-input".into(), TOKEN_RULE.into(), 1, 1)]
+    );
+    assert!(
+        report["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("npm run build:tokens")
+    );
+    write(dir.path(), "dist/tokens.css", ":root { --app-ink: black; }");
+    assert!(problems(&json(&check())).is_empty());
+}
+
+#[test]
+fn token_families_and_readers_are_scoped_to_the_configured_prefix() {
+    let dir = pack_project(
+        &[
+            (TOKEN_RULE, TOKENS),
+            ("dist/tokens.css", ":root { --app-size-1: 1px; }"),
+            (
+                "a.scss",
+                ".a { --a: VAR(--app-size-#{$n}); --b: var(--app-#{$n}); --c: var(--app-old-#{$n}); color: VAR(--app-removed); }",
+            ),
+            (
+                "b.ts",
+                r#"@Component({styles: [`.a { --app-theme: red; content: "var(--app-string)"; }`]})
+class Card {
+    color = 'var(--app-theme)';
+    f(el) { el.style.setProperty("--app-unused", "red"); }
+}"#,
+            ),
+            (
+                "c.js",
+                r#"const x = `var(--app-size-${n}) ${ /* var(--app-comment) */ n }`;"#,
+            ),
+        ],
+        "{}",
+    );
+    let check = || {
+        json(&duxit(
+            dir.path(),
+            &["check", "--format", "json", "--cap", "0"],
+        ))
+    };
+    let report = check();
+    assert_eq!(problems(&report).len(), 2, "{report}");
+    assert!(
+        report["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--app-old-")
+    );
+    assert!(
+        report["problems"][1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--app-removed")
+    );
+    write(
+        dir.path(),
+        "duxit.json",
+        r#"{"rules":{"team/known-token":{"readers":["*.scss"]}}}"#,
+    );
+    let report = check();
+    assert_eq!(problems(&report).len(), 3, "{report}");
+    assert!(
+        report["problems"][2]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--app-unused")
+    );
 }

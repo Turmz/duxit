@@ -159,5 +159,11 @@ impl Component {
         self.script
             .literals
             .extend(m.literals.into_iter().map(|s| s.shift(offset)));
+        self.script
+            .component_styles
+            .extend(m.component_styles.into_iter().map(|s| s.shift(offset)));
+        self.script
+            .strings
+            .extend(m.strings.into_iter().map(|s| s.shift(offset)));
     }
 }

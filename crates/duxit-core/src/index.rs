@@ -7,7 +7,9 @@
 //! file's size and modification time, so checking one file in a big
 //! repository reads only what changed.
 
-use duxit_parsers::{scss, typescript};
+use crate::checks::properties::{self, Property};
+use crate::engine::parse_file;
+use duxit_parsers::scss;
 use serde::{Deserialize, Serialize};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -15,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The cache file, relative to the project root.
 pub const CACHE_FILE: &str = ".duxit/cache/index.json";
-const CACHE_VERSION: u32 = 4;
+const CACHE_VERSION: u32 = 5;
 
 /// One `@use`, `@forward` or `@import`: the kind decides which file Sass
 /// loads (`@import` prefers `x.import.scss`).
@@ -43,6 +45,10 @@ pub struct Facts {
     pub defines: Vec<String>,
     /// SCSS/CSS: `@use`, `@forward` and `@import` rules.
     pub imports: Vec<SassImport>,
+    /// Custom properties read, and set outside a stylesheet. A name built at
+    /// runtime ends in `*`.
+    pub reads: Vec<String>,
+    pub sets: Vec<String>,
     /// XLF: message ids.
     pub ids: Vec<String>,
     /// External templates whose owning component handles keyboard events.
@@ -719,34 +725,27 @@ pub fn is_defined(defined: &BTreeSet<String>, name: &str, rule_prefix: &str) -> 
 }
 
 fn facts_of(path: &Path, src: &str) -> Facts {
-    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
-        ext @ ("scss" | "css" | "vue" | "svelte") => {
-            let s = match ext {
-                "vue" => duxit_parsers::vue::parse(src).styles.unwrap_or_default(),
-                "svelte" => duxit_parsers::svelte::parse(src).styles.unwrap_or_default(),
-                _ => scss::stylesheet(src),
-            };
-            Facts {
-                defines: s.defines.into_iter().map(|d| d.name).collect(),
-                imports: s.imports.iter().map(SassImport::from).collect(),
-                ..Facts::default()
-            }
-        }
-        "xlf" | "xliff" => Facts {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if matches!(ext, "xlf" | "xliff") {
+        return Facts {
             ids: xlf_ids(src),
             ..Facts::default()
-        },
-        "ts" => Facts {
-            keyboard_templates: typescript::module(src)
-                .template_urls
-                .into_iter()
-                .filter_map(|(url, owner)| {
-                    handles_keys(&src[owner.start..owner.end]).then_some(url)
-                })
-                .collect(),
-            ..Facts::default()
-        },
-        _ => Facts::default(),
+        };
+    }
+    let (templates, module, sheet) = parse_file(&format!("x.{ext}"), src, &mut Vec::new());
+    let found = properties::collect(src, &templates, module.as_ref(), sheet.as_ref());
+    Facts {
+        defines: found.defines,
+        imports: found.imports,
+        reads: found.reads.iter().map(Property::glob).collect(),
+        sets: found.sets.iter().map(Property::glob).collect(),
+        keyboard_templates: module
+            .filter(|_| ext == "ts")
+            .into_iter()
+            .flat_map(|m| m.template_urls)
+            .filter_map(|(url, owner)| handles_keys(&src[owner.start..owner.end]).then_some(url))
+            .collect(),
+        ..Facts::default()
     }
 }
 

@@ -161,7 +161,12 @@ pub struct Module {
     pub imports: Vec<Import>,
     /// Every call expression.
     pub calls: Vec<Call>,
+    /// Template literals.
     pub literals: Vec<Span>,
+    /// String literals and the static parts of template literals.
+    pub strings: Vec<Span>,
+    /// Static styles in Angular component metadata, including delimiters.
+    pub component_styles: Vec<Span>,
     pub(crate) members: std::collections::BTreeMap<Span, Member>,
     /// oxc reported a syntax error. The facts found are still returned,
     /// but there may be more that oxc could not see.
@@ -568,8 +573,17 @@ impl<'a> Visit<'a> for Finder<'_> {
         oxc_ast_visit::walk::walk_new_expression(self, it);
     }
 
+    fn visit_string_literal(&mut self, it: &ast::StringLiteral<'a>) {
+        self.out.strings.push(span_of(it.span));
+    }
+
     fn visit_template_literal(&mut self, it: &ast::TemplateLiteral<'a>) {
         self.out.literals.push(span_of(it.span));
+        // Expressions have their own AST visits. Don't scan their comments
+        // or count nested strings twice.
+        self.out
+            .strings
+            .extend(it.quasis.iter().map(|q| span_of(q.span)));
         oxc_ast_visit::walk::walk_template_literal(self, it);
     }
 
@@ -635,6 +649,25 @@ impl Finder<'_> {
             if key == Some("templateUrl") {
                 if let Some(url) = static_string(&p.value) {
                     self.out.template_urls.push((url, owner));
+                }
+                continue;
+            }
+            if key == Some("styles") {
+                let mut add = |value: &ast::Expression| {
+                    if matches!(value, ast::Expression::StringLiteral(_))
+                        || matches!(value, ast::Expression::TemplateLiteral(t) if t.expressions.is_empty())
+                    {
+                        self.out.component_styles.push(span_of(value.span()));
+                    }
+                };
+                if let ast::Expression::ArrayExpression(array) = &p.value {
+                    for element in &array.elements {
+                        if let Some(value) = element.as_expression() {
+                            add(value);
+                        }
+                    }
+                } else {
+                    add(&p.value);
                 }
                 continue;
             }
