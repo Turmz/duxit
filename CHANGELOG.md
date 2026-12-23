@@ -10,8 +10,11 @@
   `[class.max-w-[600px]]`, Tailwind at-rules such as `@apply` in CSS and
   SCSS, and a top-level `return` in a CommonJS `.js` file. Rules now
   check these files. In strict mode, new findings in them can block.
-- `duxit/no-join-comma` no longer checks test files (`*.spec.*` and
-  `*.test.*`).
+- **`duxit/no-join-comma` is now a warning, not an error.** On
+  [real projects](docs/triage.md), most findings built text for developers.
+  It no longer blocks strict checks. To keep it blocking, set
+  `"rules": {"duxit/no-join-comma": {"severity": "error"}}` in `duxit.json`.
+  It also no longer checks test files (`*.spec.*` and `*.test.*`).
 - The README bundle example also ignores `**/*.min.css`.
 - A JavaScript rule that reports past the end of an ASCII file now gives
   `duxit/rule-error` instead of stopping Duxit.

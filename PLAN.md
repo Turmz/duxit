@@ -4,9 +4,8 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — decide the `no-join-comma` severity.** The [triage](docs/triage.md)
-shows most findings build text for developers. Choose a warning or a
-narrower scope, then start the compatibility policy.
+**Next PR — publish a compatibility policy.** Define what semantic
+versioning covers before more defaults change.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -72,7 +71,7 @@ change when applying it automatically could alter behavior.
   distinguish a nested template’s component from an unrelated handler.
 - [x] **Improve rule quality from real findings.** The [triage](docs/triage.md)
   of three public Angular projects fixed false syntax errors for Tailwind
-  and CommonJS, and removed test files from `no-join-comma`. Each fix has
+  and CommonJS, removed test files from `no-join-comma` and made it a warning. Each fix has
   a failing example and a valid counterexample. Repeat the triage for new
   reports.
 - [x] **Set the JavaScript rule API boundary.** The [rule API](docs/rule-api.md)

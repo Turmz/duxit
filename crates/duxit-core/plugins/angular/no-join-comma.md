@@ -1,6 +1,6 @@
 ---
 id: duxit/no-join-comma
-severity: error
+severity: warning
 # Tests assert on joined strings; they show nothing to users.
 ignore: ["**/*.spec.*", "**/*.test.*"]
 message: "`.join(\", \")` builds a list for people; use Intl.ListFormat"
