@@ -11,8 +11,8 @@
 <text x="46.9" y="111" fill="#70d6f1" text-decoration="underline">24:17</text>
 <rect x="113.05" y="95" width="66.15" height="21" fill="#ff777d"/>
 <text x="113.05" y="111" fill="#141820" font-weight="bold"> ERROR </text>
-<text x="198.1" y="111" fill="#d2a4ff" font-weight="bold">duxit/no-join-comma</text>
-<text x="28" y="134" fill="#e1e6f0">         `.join(", ")` builds a list for people; use Intl.ListFormat</text>
+<text x="198.1" y="111" fill="#d2a4ff" font-weight="bold">duxit/no-legacy-control-flow</text>
+<text x="28" y="134" fill="#e1e6f0">         Legacy structural directive; use @if, @for or @switch</text>
 <text x="28" y="180" fill="#70d6f1">src/calendar/</text>
 <text x="150.85" y="180" fill="#70d6f1" font-weight="bold" text-decoration="underline">EventCard.scss</text>
 <text x="46.9" y="203" fill="#70d6f1" text-decoration="underline">17:12</text>
@@ -37,6 +37,6 @@
 <text x="28" y="318" fill="#67dca0" font-weight="bold">Rerun the same check with --fix</text>
 <text x="320.95" y="318" fill="#e1e6f0">  2 safe fixes available</text>
 <text x="28" y="341" fill="#99a5bc">Explain a rule</text>
-<text x="179.2" y="341" fill="#e1e6f0" font-weight="bold">duxit explain duxit/no-join-comma</text>
+<text x="179.2" y="341" fill="#e1e6f0" font-weight="bold">duxit explain duxit/no-legacy-control-flow</text>
 </g>
 </svg>

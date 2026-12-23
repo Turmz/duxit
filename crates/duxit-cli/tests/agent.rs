@@ -1488,7 +1488,12 @@ fn antigravity_setup_preserves_named_hooks_and_rejects_conflicts() {
             .success()
     );
     write(root, "node_modules/.bin/duxit", "");
-    assert!(init().status.success());
+    let out = init();
+    assert!(out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("Antigravity CLI support is experimental"),
+        "{out:?}"
+    );
     let bytes = std::fs::read(root.join(path)).unwrap();
     let settings: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(settings["team"]["Stop"][0]["command"], "echo custom");

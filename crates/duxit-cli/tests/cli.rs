@@ -844,6 +844,17 @@ fn syntax_error_fingerprint_follows_the_source() {
     );
     assert_eq!(out.status.code(), Some(1), "{second}");
     assert_eq!(second["problems"][0]["line"], 3);
+    // The wording is not part of the fingerprint: another error in the file
+    // adds "(+1 more)" to the message of the first.
+    write(dir.path(), "a.component.ts", "");
+    let one = "<p =\"x\"></p>\n";
+    write(dir.path(), "b.html", one);
+    let first = json(&duxit(dir.path(), &["check", "--format", "json"]));
+    write(dir.path(), "b.html", &format!("{one}{one}"));
+    let second = json(&duxit(dir.path(), &["check", "--format", "json"]));
+    let (first, second) = (&first["problems"][0], &second["problems"][0]);
+    assert_ne!(first["message"], second["message"], "{first} {second}");
+    assert_eq!(first["fingerprint"], second["fingerprint"]);
 }
 
 #[test]
@@ -1354,6 +1365,227 @@ fn js_rules_use_utf16_offsets_messages_and_rule_errors() {
     assert!(text.contains("bad.md"), "{text}");
 }
 
+/// The facts, reporting and fixes in docs/rule-api.md, checked against the engine.
+#[test]
+fn js_rule_api_contract() {
+    let rule = |id: &str, front: &str, body: &str| {
+        format!(
+            "---\nid: {id}\nseverity: warning\n{front}---\nWhy.\n\n```check\njs: check\n```\n\n\
+             ```js rule\nfunction check(file, report) {{\n{body}\n}}\n```\n"
+        )
+    };
+    // One summary problem per file; the second report on the same range is dropped.
+    let facts = rule(
+        "acme/facts",
+        "files: [\"**/*\"]\n",
+        "const at = (n) => file.source.slice(n.start, n.end);\n\
+         report({start: 0, end: 0}, JSON.stringify({lang: file.lang, path: file.path,\n\
+           els: file.elements.map((e) => [at(e), e.name, e.parent && e.parent.name, e.children.length,\n\
+             e.attrs.map((a) => [a.name, a.value, at(a)])]),\n\
+           imports: file.imports.map((i) => [i.source, at(i)]),\n\
+           calls: file.calls.map((c) => [c.name, c.member, c.constructor, c.args, at(c)]),\n\
+           keys: Object.keys(file).sort(), sandbox: [typeof console, typeof require]}));\n\
+         report({start: 0, end: 0}, 'dropped');",
+    );
+    let first = "const i = file.source.indexOf('old'); if (i >= 0) report({start: i, end: i + 3}, 'x', 'new');";
+    let dir = pack_project(
+        &[
+            (".duxit/rules/facts.md", &facts),
+            // No `files:`: html and ts only.
+            (
+                ".duxit/rules/default.md",
+                &rule("acme/default", "", "report({start: 0, end: 0});"),
+            ),
+            (
+                ".duxit/rules/safe.md",
+                &rule("acme/safe", "files: \"s/**\"\nfix: safe\n", first),
+            ),
+            (
+                ".duxit/rules/none.md",
+                &rule("acme/none", "files: \"n/**\"\n", first),
+            ),
+            (
+                ".duxit/rules/outside.md",
+                &rule(
+                    "acme/outside",
+                    "files: \"o/**\"\n",
+                    "report({start: 0, end: 0}); report({start: 0, end: 1e6});",
+                ),
+            ),
+            (
+                "a.html",
+                "<DIV class=\"x\" hidden (click)=\"go()\"><span>{{ a }}</span></DIV>\n",
+            ),
+            (
+                "b.ts",
+                "import { X } from './x';\n\
+                 @Component({ selector: 'a', template: `<b [x]=\"y\">z</b>` })\n\
+                 export class A { f() { new Foo('a', b); this.http.get('/u'); } }\n",
+            ),
+            (
+                "c.jsx",
+                "import React from 'react';\nexport const C = () => <div onClick={go} disabled><p>{t('k')}</p></div>;\n",
+            ),
+            (
+                "d.vue",
+                "<template><div @click=\"go\" :x=\"y\"></div></template>\n<script setup>\nimport { ref } from 'vue';\nref(1);\n</script>\n",
+            ),
+            (
+                "e.svelte",
+                "<script>\nfetch('/a');\n</script>\n<button on:click={go} class:on={x}>hi</button>\n",
+            ),
+            (
+                "h.jsx",
+                "const H = <p a={\"lit\"} b={`t`} c={1} d={x} />;\nf('s', `tpl`, `a${b}`);\n",
+            ),
+            ("f.scss", ".a { color: red; }\n"),
+            ("g.js", "const x = require(\"y\");\n"),
+            ("s/a.html", "<p>old</p>\n"),
+            ("n/a.html", "<p>old</p>\n"),
+            ("o/a.html", "<p>old</p>\n"),
+        ],
+        "{}",
+    );
+    let out = duxit(
+        dir.path(),
+        &["check", "--fix", "--format", "json", "--cap", "0"],
+    );
+    assert!(
+        stdout(&out).starts_with('{'),
+        "{}{}",
+        stdout(&out),
+        stderr(&out)
+    );
+    let v = json(&out);
+    let all = v["problems"].as_array().unwrap();
+    let by = |rule: &str| -> Vec<&serde_json::Value> {
+        all.iter().filter(|p| p["rule"] == rule).collect()
+    };
+    let facts: std::collections::BTreeMap<String, serde_json::Value> = by("acme/facts")
+        .into_iter()
+        .map(|p| {
+            (
+                p["path"].as_str().unwrap().into(),
+                serde_json::from_str(p["message"].as_str().unwrap()).unwrap(),
+            )
+        })
+        .collect();
+    let f = |path: &str| &facts[path];
+    use serde_json::json as j;
+    assert_eq!(f("a.html")["lang"], "html");
+    assert_eq!(
+        f("a.html")["keys"],
+        j!([
+            "calls", "elements", "imports", "lang", "options", "path", "source"
+        ])
+    );
+    assert_eq!(f("a.html")["sandbox"], j!(["undefined", "undefined"]));
+    assert_eq!(
+        f("a.html")["els"],
+        j!([
+            [
+                "<DIV class=\"x\" hidden (click)=\"go()\">",
+                "DIV",
+                null,
+                1,
+                [
+                    ["class", "x", "class=\"x\""],
+                    ["hidden", null, "hidden"],
+                    ["(click)", "go()", "(click)=\"go()\""]
+                ]
+            ],
+            ["<span>", "span", "DIV", 0, []]
+        ])
+    );
+    assert_eq!(f("a.html")["imports"], j!([]));
+    // Inline templates and calls; an import covers the quoted module name.
+    assert_eq!(
+        f("b.ts")["els"],
+        j!([["<b [x]=\"y\">", "b", null, 0, [["[x]", "y", "[x]=\"y\""]]]])
+    );
+    assert_eq!(f("b.ts")["imports"], j!([["./x", "'./x'"]]));
+    let calls = &f("b.ts")["calls"];
+    assert_eq!(
+        calls[1],
+        j!(["Foo", false, true, ["a", null], "new Foo('a', b)"])
+    );
+    assert_eq!(
+        calls[2],
+        j!(["get", true, false, ["/u"], "this.http.get('/u')"])
+    );
+    // Expressions in braces have no value.
+    assert_eq!(
+        f("c.jsx")["els"][0][4],
+        j!([
+            ["onClick", null, "onClick={go}"],
+            ["disabled", null, "disabled"]
+        ])
+    );
+    assert_eq!(
+        f("c.jsx")["calls"],
+        j!([["t", false, false, ["k"], "t('k')"]])
+    );
+    assert_eq!(
+        f("d.vue")["els"][0][4],
+        j!([["@click", "go", "@click=\"go\""], [":x", "y", ":x=\"y\""]])
+    );
+    assert_eq!(f("d.vue")["imports"], j!([["vue", "'vue'"]]));
+    assert_eq!(
+        f("e.svelte")["els"][0][4][0],
+        j!(["on:click", null, "on:click={go}"])
+    );
+    assert_eq!(f("e.svelte")["calls"][0][0], "fetch");
+    // Literals have a value, also in braces or without `${}`.
+    let values: Vec<_> = f("h.jsx")["els"][0][4]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a[1].clone())
+        .collect();
+    assert_eq!(j!(values), j!(["lit", "t", "1", null]));
+    assert_eq!(f("h.jsx")["calls"][0][3], j!(["s", "tpl", null]));
+    assert_eq!(f("f.scss")["els"], j!([]));
+    assert_eq!(f("f.scss")["calls"], j!([]));
+    assert_eq!(f("g.js")["imports"], j!([["y", "\"y\""]]));
+    assert!(all.iter().all(|p| p["message"] != "dropped"), "{all:?}");
+
+    let paths = |rule| {
+        by(rule)
+            .iter()
+            .map(|p| p["path"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        paths("acme/default"),
+        ["a.html", "b.ts", "n/a.html", "o/a.html", "s/a.html"]
+    );
+    assert_eq!(by("acme/default")[0]["message"], "`acme/default`");
+    // `fix: safe` applies; no `fix:` discards the replacement.
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("s/a.html")).unwrap(),
+        "<p>new</p>\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("n/a.html")).unwrap(),
+        "<p>old</p>\n"
+    );
+    assert!(
+        by("acme/none")[0].get("fix").is_none() && by("acme/none")[0].get("suggestion").is_none()
+    );
+    // A report outside the file drops the rule's other reports for it.
+    assert!(by("acme/outside").is_empty(), "{all:?}");
+    let error: Vec<_> = by("duxit/rule-error");
+    assert_eq!(error.len(), 1, "{all:?}");
+    assert_eq!(error[0]["path"], "o/a.html");
+    assert!(
+        error[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("outside the file"),
+        "{all:?}"
+    );
+}
+
 #[test]
 fn text_paths_are_relative_to_the_current_folder() {
     let dir = pack_project(
@@ -1454,6 +1686,9 @@ fn javascript_modules_scripts_and_commonjs() {
     std::fs::write(root.join("duxit.json"), r#"{"plugins":["@duxit/angular"],"rules":{"duxit/no-restricted-import":{"paths":["legacy"]}}}"#).unwrap();
     for (name, src) in [
         ("a.js", "const format = names =>\n  names.join(', ');"),
+        // The same call in tests is not flagged.
+        ("a.spec.js", "expect(names.join(', ')).toBe('a, b');"),
+        ("a.test.ts", "expect(names.join(', ')).toBe('a, b');"),
         ("b.mjs", "export { format } from 'legacy/format';"),
         ("c.cjs", "module.exports = require('legacy');"),
         (
@@ -2102,10 +2337,18 @@ fn unslop_is_opt_in_and_respects_policy_and_scoped_styles() {
     )
     .unwrap();
     config(r#"{"mode":"strict"}"#);
-    assert!(problems(&json(&check())).is_empty());
+    let out = check();
+    assert!(problems(&json(&out)).is_empty());
+    assert!(!stderr(&out).contains("experimental"), "{}", stderr(&out));
     config(r#"{"mode":"strict","plugins":["@duxit/unslop"]}"#);
     let out = check();
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    // On stderr, so JSON output stays valid.
+    assert!(
+        stderr(&out).contains("duxit: note: @duxit/unslop is experimental"),
+        "{}",
+        stderr(&out)
+    );
     let report = json(&out);
     let p = problems(&report);
     assert!(
@@ -2944,4 +3187,119 @@ const ok = 'var(--app-live)';"#
             "`--app-missing` is not defined in the token files"
         );
     }
+}
+
+/// A project set up with Duxit 0.4.2: its config, a project rule, a plugin
+/// with a JavaScript rule and a baseline that 0.4.2 wrote. Every difference
+/// from the findings 0.4.2 recorded must be listed here and in
+/// docs/migration.md.
+#[test]
+fn upgrade_from_0_4_2_changes_only_documented_findings() {
+    type Row = (String, String, u64, u64, String, bool, bool);
+    let migration = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/migration");
+    let before: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(migration.join("v0.4.2.json")).unwrap())
+            .unwrap();
+    let before: Vec<Row> = serde_json::from_value(before["problems"].clone()).unwrap();
+    let out = duxit(&migration.join("v0.4.2"), &["check", "--format", "json"]);
+    // Still blocks: the plugin rule finds a new problem in both versions.
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let after: Vec<Row> = json(&out)["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            serde_json::from_value(serde_json::json!([
+                p["rule"],
+                p["path"],
+                p["line"],
+                p["column"],
+                p["severity"],
+                p["blocking"],
+                p["baselined"]
+            ]))
+            .unwrap()
+        })
+        .collect();
+    let row = |rule: &str, path: &str, line, column, severity: &str, blocking| -> Row {
+        (
+            rule.into(),
+            path.into(),
+            line,
+            column,
+            severity.into(),
+            blocking,
+            false,
+        )
+    };
+    let removed = [
+        // 0.6.0: Tailwind class bindings, Tailwind at-rules and top-level `return` parse.
+        row("duxit/syntax-error", "build.js", 2, 22, "warning", false),
+        row(
+            "duxit/syntax-error",
+            "src/app/card.component.html",
+            1,
+            20,
+            "warning",
+            false,
+        ),
+        row(
+            "duxit/syntax-error",
+            "src/styles/utilities.css",
+            1,
+            9,
+            "warning",
+            false,
+        ),
+        // 0.6.0: no-join-comma skips test files and is a warning.
+        row(
+            "duxit/no-join-comma",
+            "src/app/card.component.spec.ts",
+            1,
+            31,
+            "error",
+            true,
+        ),
+        row("duxit/no-join-comma", "build.js", 3, 13, "error", true),
+        row(
+            "duxit/no-join-comma",
+            "src/app/summary.ts",
+            1,
+            45,
+            "error",
+            true,
+        ),
+    ];
+    let added = [
+        row("duxit/no-join-comma", "build.js", 3, 13, "warning", false),
+        row(
+            "duxit/no-join-comma",
+            "src/app/summary.ts",
+            1,
+            45,
+            "warning",
+            false,
+        ),
+        // 0.5.1: custom-property-defined checks var() in custom property values.
+        row(
+            "acme/known-token",
+            "src/styles/theme.scss",
+            1,
+            28,
+            "error",
+            true,
+        ),
+    ];
+    let mut expected: Vec<Row> = before
+        .into_iter()
+        .filter(|r| !removed.contains(r))
+        .collect();
+    expected.extend(added);
+    let sort = |mut v: Vec<Row>| {
+        v.sort();
+        v
+    };
+    assert_eq!(sort(after.clone()), sort(expected));
+    // Every problem the 0.4.2 baseline recorded is still baselined.
+    assert_eq!(after.iter().filter(|r| r.6).count(), 8);
 }

@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- The [upgrade guide](docs/migration.md) lists what changes from 0.4.2,
+  with migration steps and rollback. A test checks a 0.4.2 project and its
+  baseline against the findings 0.4.2 reported.
+
+- The [compatibility policy](docs/compatibility.md) defines what 1.0.0
+  will keep stable, how deprecations and default changes work, and which
+  features are experimental: Antigravity CLI hooks and `@duxit/unslop`.
+  `check`, `baseline` and `explain` print a note on standard error when a
+  project enables Unslop, and so does `duxit init --agent antigravity`.
+
+- The [JavaScript rule API](docs/rule-api.md) now documents which facts
+  each file type gives, where locations point, how reports and fixes
+  behave, and the execution limits. A contract test checks the facts,
+  reports and fixes.
+- Fewer false syntax errors, found on [real projects](docs/triage.md):
+  Angular class bindings with Tailwind classes such as `[class.w-1/2]` or
+  `[class.data-[state=open]:p-2]`, Tailwind at-rules such as `@apply` in CSS and
+  SCSS, and a top-level `return` in a CommonJS `.js` file. Rules now
+  check these files. In strict mode, new findings in them can block.
+- **`duxit/no-join-comma` is now a warning, not an error.** On
+  [real projects](docs/triage.md), most findings built text for developers.
+  It no longer blocks strict checks. To keep it blocking, set
+  `"rules": {"duxit/no-join-comma": {"severity": "error"}}` in `duxit.json`.
+  It also no longer checks test files (`*.spec.*` and `*.test.*`).
+- **Baselined `duxit/syntax-error` problems appear once as new.** Their
+  fingerprint no longer includes the message, so later parser updates that
+  only change the wording keep them baselined. By default they are warnings
+  and do not block. If you set the rule to `error`, run `duxit baseline`
+  after the upgrade and review the change.
+- The first run after the upgrade rebuilds `.duxit/cache`, so facts that
+  older parsers stored cannot cause false findings.
+- The README bundle example also ignores `**/*.min.css`.
+- A JavaScript rule that reports past the end of an ASCII file now gives
+  `duxit/rule-error` instead of stopping Duxit.
+
 ## 0.5.1
 
 - [`custom-property-defined`](docs/rules.md#design-tokens-in-styles-templates-and-scripts)

@@ -4,9 +4,8 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — define the JavaScript rule API.** Verify the documented facts,
-locations and fix behavior against existing plugin fixtures before adding
-new facts.
+**Next PR — rehearse the release.** Follow the [release guide](docs/release.md)
+and record which platforms were run and which were only cross-built.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -25,7 +24,7 @@ following capabilities. See the [changelog](CHANGELOG.md) for release history.
 | Area | Implemented |
 | --- | --- |
 | Frontend checks | JavaScript, TypeScript, HTML, CSS, SCSS, Angular, JSX/TSX, Vue and Svelte. The [cross-file index](docs/phase-3.md) connects components, translations and style tokens. |
-| Rules | [Markdown rules with fixtures](docs/rules.md), embedded [JavaScript checks and npm plugins](docs/phase-5.md), built-in standard and Angular rules, and optional [Unslop](docs/unslop.md) checks. |
+| Rules | [Markdown rules with fixtures](docs/rules.md), embedded [JavaScript checks](docs/rule-api.md) and [npm plugins](docs/phase-5.md), built-in standard and Angular rules, and optional [Unslop](docs/unslop.md) checks. |
 | Adoption | Advisory and strict modes, baselines, scoped exceptions with reasons, safe fixes, terminal reports, JSON and [GitHub annotations](docs/github-action.md). |
 | Editors and agents | [LSP and VS Code](docs/lsp.md), [MCP](docs/mcp.md), rule proposals with human acceptance and nine [native integrations](README.md#where-it-runs). Client capabilities vary. |
 | Distribution | One Rust CLI and an npm launcher with six platform packages for Linux, macOS and [Windows](docs/windows.md) on x64 and arm64. |
@@ -62,7 +61,7 @@ change when applying it automatically could alter behavior.
 
 - [x] **Define a review-only suggestion.** The [CLI tests](crates/duxit-cli/tests/cli.rs)
   cover the input font preview, its JSON range and replacement, and a safe
-  edit in the same file. See [the rule API](docs/phase-5.md) for `fix: patch`.
+  edit in the same file. See [the rule API](docs/rule-api.md#fixes) for `fix: patch`.
 - [x] **Carry the distinction into clients.** [LSP tests](crates/duxit-cli/tests/lsp.rs)
   cover inline templates, Unicode, CRLF, overlapping edits and stale source.
   [VS Code Fix All](editors/vscode/test/suite.js) skips previews. MCP and
@@ -70,14 +69,16 @@ change when applying it automatically could alter behavior.
 - [x] **Check cross-file rule quality.** [Token tests](crates/duxit-cli/tests/cli.rs)
   distinguish import-only SCSS from ordinary modules. [Push tests](crates/duxit-cli/tests/agent.rs)
   distinguish a nested template’s component from an unrelated handler.
-- [ ] **Improve rule quality from real findings.** Triage standard and
-  Angular rule reports before adding more defaults. Pair each failing
-  example with a nearby valid counterexample and record any change to
-  default severity or scope in the changelog.
-- [ ] **Set the JavaScript rule API boundary.** Document supported facts,
-  locations, reporting, fixes and execution limits. Use a real rule to
-  evaluate missing SCSS or template-expression facts. Run existing plugin
-  fixtures unchanged before expanding the API.
+- [x] **Improve rule quality from real findings.** The [triage](docs/triage.md)
+  of three public Angular projects fixed false syntax errors for Tailwind
+  and CommonJS, removed test files from `no-join-comma` and made it a warning. Each fix has
+  a failing example and a valid counterexample. Repeat the triage for new
+  reports.
+- [x] **Set the JavaScript rule API boundary.** The [rule API](docs/rule-api.md)
+  documents facts per file type, locations, reporting, fixes and limits.
+  A [contract test](crates/duxit-cli/tests/cli.rs) (`js_rule_api_contract`)
+  checks facts, reports and fixes, and the corpus plugin fixtures run unchanged.
+  No corpus rule needs SCSS or template-expression facts, so none were added.
 
 ## Milestone 3 — Prove the integrations
 
@@ -108,15 +109,18 @@ change when applying it automatically could alter behavior.
 
 ## Milestone 4 — Freeze the public contract
 
-- [ ] **Publish a compatibility policy.** Define what semantic versioning
-  covers for CLI flags and exit codes, JSON fields, rule IDs and defaults,
-  config and rule schemas, baseline fingerprints and the JavaScript plugin
-  API. Mark experimental features explicitly. Decide how to deprecate a
-  field or change a default before doing either.
-- [ ] **Test migration from the 0.x series.** Keep a representative older
-  config, rules, plugin and baseline as fixtures. Compare findings and exit
-  codes before and after upgrading. Document intentional changes, migration
-  steps and rollback. Keep old schema URLs working.
+- [x] **Publish a compatibility policy.** The [policy](docs/compatibility.md)
+  covers CLI flags and exit codes, JSON fields, rule IDs and defaults,
+  schemas, baselines and the JavaScript rule API. It marks Antigravity
+  hooks and `@duxit/unslop` as experimental, and defines deprecation and
+  default changes.
+- [x] **Test migration from the 0.x series.** A [0.4.2 project](tests/migration/v0.4.2/)
+  keeps its config, rules, plugin and baseline. The [migration test](crates/duxit-cli/tests/cli.rs)
+  (`upgrade_from_0_4_2_changes_only_documented_findings`) compares findings
+  and the exit code with those 0.4.2 reported. The [upgrade guide](docs/migration.md)
+  lists intentional changes, steps and a rollback checked with the 0.4.2
+  binary. The schema URLs are unchanged. Add a fixture for each later
+  minor release.
 - [ ] **Rehearse the release.** Follow the [release guide](docs/release.md).
   Verify version alignment and all six binary packages before the launcher.
   Test fresh-cache `npx` and local installs on Linux, macOS and Windows.

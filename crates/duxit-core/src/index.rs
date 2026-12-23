@@ -17,7 +17,8 @@ use std::path::{Component, Path, PathBuf};
 
 /// The cache file, relative to the project root.
 pub const CACHE_FILE: &str = ".duxit/cache/index.json";
-const CACHE_VERSION: u32 = 6;
+/// Raise this when the parsers extract other facts from the same file.
+const CACHE_VERSION: u32 = 7;
 
 /// One `@use`, `@forward` or `@import`: the kind decides which file Sass
 /// loads (`@import` prefers `x.import.scss`).

@@ -6,12 +6,23 @@ pub use biome_css_parser::CssParse;
 pub use biome_css_syntax as syntax;
 use biome_css_syntax::{CssSyntaxKind as K, CssSyntaxNode};
 
+/// Tailwind syntax such as `@apply` parses only in Tailwind mode, but that
+/// mode rejects Sass such as `@forward 'a' as a-*`. So use it only when it
+/// gives fewer errors than the normal mode.
 pub fn parse(src: &str) -> CssParse {
-    biome_css_parser::parse_css(
-        src,
-        biome_languages::CssFileSource::scss(),
-        Default::default(),
-    )
+    let parse =
+        |options| biome_css_parser::parse_css(src, biome_languages::CssFileSource::scss(), options);
+    let options = biome_css_parser::CssParserOptions::default();
+    let normal = parse(options);
+    if !normal.has_errors() {
+        return normal;
+    }
+    let tailwind = parse(options.allow_tailwind_directives());
+    if tailwind.diagnostics().len() < normal.diagnostics().len() {
+        tailwind
+    } else {
+        normal
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -582,6 +593,15 @@ mod tests {
     fn scss_parses_and_recovers() {
         assert!(!super::parse("@use 'sass:math';\n.a { width: math.div(4px, 2); }\n").has_errors());
         assert!(super::parse(".a { color: var(--x;\n}\n.b { gap: 1px; }\n").has_errors());
+        // Tailwind directives, as in Bitwarden's stylesheets.
+        assert!(
+            !super::parse(".a { @apply tw-bg-background tw-p-2; }\n@tailwind base;\n").has_errors()
+        );
+        assert!(!super::parse("@reference './app.css';\n@source '../lib';\n").has_errors());
+        // Tailwind mode would reject this Sass.
+        let comment = "// do not use @apply here\n@forward 'typography' as type-*;\n";
+        assert!(!super::parse(comment).has_errors());
+        assert!(!super::parse("@forward 'typography' as type-*;\n").has_errors());
     }
 
     #[test]

@@ -216,6 +216,14 @@ fn main() -> ExitCode {
     }
 }
 
+/// Experimental features can change in any release (docs/compatibility.md).
+fn experimental(feature: &str) -> String {
+    format!(
+        "{feature} is experimental and can change in any release; see \
+         https://github.com/Turmz/duxit/blob/master/docs/compatibility.md#experimental-features"
+    )
+}
+
 fn fail(e: Error) -> ExitCode {
     eprintln!("duxit: {e}");
     ExitCode::from(2)
@@ -226,6 +234,9 @@ fn load(cwd: &Path) -> Result<Project, Error> {
     let project = Project::load(&root)?;
     for note in &project.notes {
         eprintln!("duxit: note: {note}");
+    }
+    if project.config.plugins.iter().any(|p| p == "@duxit/unslop") {
+        eprintln!("duxit: note: {}", experimental("@duxit/unslop"));
     }
     Ok(project)
 }
@@ -473,6 +484,7 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
             println!("Duxit hooks are already in .agents/hooks.json.");
         }
         println!("Review the hooks before trusting the workspace. Start a new agy session.");
+        eprintln!("duxit: note: {}", experimental("Antigravity CLI support"));
     }
     if let Some(setup) = copilot {
         if setup.install(root)? {

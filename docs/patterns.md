@@ -43,7 +43,7 @@ For a dotted JSX tag such as `<ui.Input />`, change existing rules from
 dot selects a class. JSX siblings must share an enclosing element or
 fragment. Separate JSX roots each count as a first child.
 
-In [JavaScript checks](phase-5.md), `el.parent` is the enclosing element or
+In [JavaScript checks](rule-api.md), `el.parent` is the enclosing element or
 `null`. `el.children` is an array of direct child elements in source order.
 These references point to the same objects as `file.elements`. They are
 non-enumerable so serializing an element does not follow a cycle.

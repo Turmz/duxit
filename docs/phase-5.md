@@ -17,70 +17,7 @@ Status: **built, waiting for review.** Branch `phase-5/js-plugins-npm`. PLAN.md 
 
 ## Writing a JS rule
 
-A JS rule is still one Markdown file: the function goes in a ` ```js rule ` block, and the check
-block names it. A plain ` ```js ` block is only an example in the text.
-
-````md
----
-id: team/clickable-needs-keyboard
-severity: error
----
-Why the rule exists.
-
-```check
-js: check
-```
-
-```js rule
-function check(file, report) {
-  for (const el of file.elements) {
-    const click = el.attrs.find((a) => a.name === '(click)');
-    if (click && el.name !== 'button') report(click, 'use a <button>');
-  }
-}
-```
-
-```fail
-<div (click)="open()">Open</div>
-```
-
-```pass
-<button (click)="open()">Open</button>
-```
-````
-
-`check(file, report)` is called once per file the rule applies to.
-
-| `file.` | What |
-|---|---|
-| `path`, `lang` | Path from the project root; `html`, `ts`, `js`, `mjs`, `cjs`, `jsx`, `tsx`, `vue`, `svelte`, `scss` or `css`. |
-| `source` | The whole file. |
-| `options` | The rule's options, with `duxit.json` values applied. |
-| `elements` | Template elements with `name`, `start`, `end`, `attrs`, and [parent and children references](patterns.md#template-elements). Includes inline templates in TypeScript. |
-| `imports` | TS imports: `{source, start, end}`. |
-| `calls` | TS calls: `{name, member, constructor, args, start, end}` (`args`: string values, else `null`). |
-
-`start` and `end` are offsets in `file.source` in UTF-16 code units, as JS string indexes
-count them (`file.source.slice(el.start, el.end)` is the element), also for inline templates,
-so a report points into the `.ts` file. `report(node, message, fix)` takes anything with
-whole-number `start` and `end`. With no `message`, the rule's `message:` is used. `fix` is the
-replacement text. With `fix: safe`, `--fix` can apply it. With `fix: patch`,
-Duxit previews the change for review. Omitting `fix` from the front matter
-discards the replacement.
-
-In `check --format json`, a review-only problem has a `suggestion` object
-with `original` and `replacement` strings. It has no `fix` field. Both strings
-refer to the problem’s project-relative `path` and range from `line`, `column`
-to `endLine`, `endColumn` (exclusive). Positions start at one and columns
-count Unicode scalar values. Check that the source still matches `original`
-before using the suggestion.
-
-The function
-must be synchronous: an `async` function is an error.
-
-A rule that throws, reports outside the file or runs longer than 1 s per file gives one
-problem under the built-in rule `duxit/rule-error` instead of a crash. It is never baselined,
-and its fixtures fail in `test-rules`.
+See the [JavaScript rule API](rule-api.md).
 
 ## Making a plugin
 
@@ -158,7 +95,8 @@ See `docs/release.md`: repository protection, the `npm` environment and the rele
 
 - Each JS rule runs in a new QuickJS runtime per file (about a millisecond). The
   `shortcut:` comment in `js.rs` says when to keep one per thread.
-- JS rules do not get SCSS facts or template expressions yet.
+- JS rules do not get SCSS facts or template expressions yet. See
+  [not yet supported](rule-api.md#not-yet-supported).
 - `release.yml` has not run yet; the first tag is its first test. linux-arm64 and darwin-x64
   are cross-built and not run in the release job. The linux-arm64 zig build was checked
   locally (a static aarch64 binary), but not run.

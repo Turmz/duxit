@@ -19,7 +19,7 @@ Status: **built, waiting for review and the check on the owner's repo.** Date: 1
 |---|---|---|---|---|
 | 1 | `duxit/no-px` | plugin `@duxit/angular` | `builtin: no-px`; options `allow`, `base` (16); safe fix | error |
 | 2 | `duxit/no-legacy-control-flow` | plugin | `template.element: *[*ngIf], *[*ngFor], ...` | error |
-| 3 | `duxit/no-join-comma` | plugin | `ts.call: *.join(", ")`, in TS and template expressions | error |
+| 3 | `duxit/no-join-comma` | plugin | `ts.call: *.join(", ")`, in TS and template expressions | warning (error in 0.5.1 and earlier) |
 | 4 | `duxit/i18n-id-exists` | plugin | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
 | 5 | `duxit/no-menu-role-without-keys` | plugin | `builtin: menu-keys` | warning |
 | 6 | `duxit/hover-needs-fallback` | plugin | `builtin: hover-needs-fallback`; option `properties` | warning |
@@ -224,5 +224,5 @@ Phase 3 acceptance is met.
 - An import that does not resolve is skipped, so `known-op-token` may report a token that is
   defined in it. Add the folder to `scss.loadPaths`.
 - XLF ids are read by a small scanner, not an XML parser (entities stay as written).
-- For review-only suggestions, see [the rule API](phase-5.md).
+- For review-only suggestions, see [the rule API](rule-api.md#fixes).
 - The SCSS indented syntax (`.sass`) is not supported.

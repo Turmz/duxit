@@ -119,7 +119,7 @@ minified files and third-party scripts, add these patterns to the top-level
 
 ```json
 {
-  "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "vendor/**"]
+  "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "**/*.min.css", "vendor/**"]
 }
 ```
 
@@ -253,7 +253,7 @@ come from the [local installation](docs/phase-4.md#cross-file-checks-on-push).
 
 ## Status
 
-[npm package](https://www.npmjs.com/package/@duxit/cli) · [Release notes](CHANGELOG.md) · [Roadmap](PLAN.md) · [Windows guide](docs/windows.md)
+[npm package](https://www.npmjs.com/package/@duxit/cli) · [Release notes](CHANGELOG.md) · [Compatibility policy](docs/compatibility.md) · [Roadmap](PLAN.md) · [Windows guide](docs/windows.md)
 
 ## Support
 

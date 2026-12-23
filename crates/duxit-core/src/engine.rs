@@ -1162,13 +1162,14 @@ fn pattern_hits(pattern: &Pattern, rule: &ActiveRule, file: &FileCtx, index: &In
 }
 
 /// Byte offsets (Rust) to and from UTF-16 offsets (what JS string
-/// indexes count). `None` for ASCII files, where both are the same.
-pub struct Utf16(Option<(Vec<usize>, Vec<Option<usize>>)>);
+/// indexes count). `None` for ASCII files, where both are the same; the
+/// length bounds them.
+pub struct Utf16(usize, Option<(Vec<usize>, Vec<Option<usize>>)>);
 
 impl Utf16 {
     fn new(src: &str) -> Self {
         if src.is_ascii() {
-            return Self(None);
+            return Self(src.len(), None);
         }
         let mut to_u = vec![0; src.len() + 1];
         let mut to_b = Vec::with_capacity(src.len() + 1);
@@ -1185,16 +1186,16 @@ impl Utf16 {
         }
         to_u[src.len()] = to_b.len();
         to_b.push(Some(src.len()));
-        Self(Some((to_u, to_b)))
+        Self(src.len(), Some((to_u, to_b)))
     }
 
     fn unit(&self, byte: usize) -> usize {
-        self.0.as_ref().map_or(byte, |(u, _)| u[byte])
+        self.1.as_ref().map_or(byte, |(u, _)| u[byte])
     }
 
     fn byte(&self, unit: usize) -> Option<usize> {
-        match &self.0 {
-            None => Some(unit),
+        match &self.1 {
+            None => (unit <= self.0).then_some(unit),
             Some((_, b)) => b.get(unit).copied().flatten(),
         }
     }
@@ -1312,7 +1313,8 @@ fn run_rules(
     let (templates, module, sheet) = parse_file(rel, src, &mut errors);
     if let Some(severity) = syntax {
         for (start, end, message) in errors {
-            let text = format!("{message}\n{}", context(src, start, end));
+            // Not the message: its wording can change with a parser update.
+            let text = context(src, start, end);
             problems.push(Problem::new(
                 SYNTAX_ERROR_RULE,
                 severity,
@@ -1321,7 +1323,7 @@ fn run_rules(
                 start,
                 end,
                 message,
-                &text,
+                text,
             ));
         }
     }
@@ -1394,7 +1396,7 @@ fn run_rules(
 
 /// The source a syntax error points at, for its fingerprint: the whole
 /// lines `start..end` touch, so a zero-width span still has text and the
-/// same diagnostic in another template gets another fingerprint.
+/// same diagnostic on another line gets another fingerprint.
 fn context(src: &str, start: usize, end: usize) -> &str {
     let start = start.min(src.len());
     let end = end.clamp(start, src.len());
@@ -1510,6 +1512,7 @@ mod tests {
         assert_eq!(u.byte(3), None, "inside a surrogate pair");
         assert_eq!(u.byte(6), None, "past the end");
         assert_eq!(super::Utf16::new("ab").byte(1), Some(1));
+        assert_eq!(super::Utf16::new("ab").byte(3), None, "past the end");
     }
 
     use super::*;

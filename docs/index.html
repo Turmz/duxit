@@ -94,7 +94,7 @@
     <h1>dux<span>it</span></h1>
     <p class="lead">One fast linter for scripts, templates and styles — built for teams and coding agents.</p>
     <p class="intro">ESLint checks your JS and TS. Stylelint checks your CSS and SCSS. Your HTML templates, inline Angular templates, cross-file rules and AI coding agents end up caught in between. <strong>duxit</strong> reads JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS in a single Rust binary, with every rule written as a readable Markdown file.</p>
-    <p class="meta">One Rust binary · No Node runtime · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a> · <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md#051">0.5.1 release notes</a></p>
+    <p class="meta">One Rust binary · No Node runtime · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a> · <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md#060">0.6.0 release notes</a></p>
   </header>
 
 <pre><code>npm i -D @duxit/cli
@@ -140,7 +140,7 @@ template.element: input[type=checkbox]
 ```pass
 &lt;ui-checkbox [(checked)]="remember" /&gt;
 ```</code></pre>
-  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable 17 rules across two built-in plugins: <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a> adds nine warnings for issues such as small input text, hidden keyboard controls and disabled zoom, and <code>@duxit/angular</code> adds eight rules including <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>. For 36 opt-in design checks and a visual review checklist for agents, add <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
+  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable 17 rules across two built-in plugins: <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a> adds nine warnings for issues such as small input text, hidden keyboard controls and disabled zoom, and <code>@duxit/angular</code> adds eight rules including <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/i18n-id-exists</code> and <code>duxit/reduced-motion</code>. For 36 opt-in design checks and a visual review checklist for agents, add the experimental <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
 
   <p>To find forms without a submit handler, use <code>template.element: form:not([(ngSubmit)])</code>. To flag narrow-screen media queries, try <code>scss.atrule: @media (max-width: *)</code>. See the <a href="https://github.com/Turmz/duxit/blob/master/docs/patterns.md">pattern reference</a> for selectors, script checks and stylesheet examples.</p>
 
@@ -177,7 +177,7 @@ const errorColor = "var(--app-danger)";</code></pre>
 <pre><code>Review only (not applied)
   - .875rem
   + 1rem</code></pre>
-  <p>Editor diagnostics, MCP and post-edit hooks show the preview. Editor Fix All and <code>duxit check --fix</code> apply safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size. <a href="https://github.com/Turmz/duxit/blob/master/docs/phase-5.md">Rule authors can offer a preview with <code>fix: patch</code></a>.</p>
+  <p>Editor diagnostics, MCP and post-edit hooks show the preview. Editor Fix All and <code>duxit check --fix</code> apply safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size. <a href="https://github.com/Turmz/duxit/blob/master/docs/rule-api.md#fixes">Rule authors can offer a preview with <code>fix: patch</code></a>.</p>
 
   <h2>Where it runs</h2>
   <table>
