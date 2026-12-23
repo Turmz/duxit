@@ -258,7 +258,14 @@ pub fn module_for_extension(src: &str, ext: &str) -> Module {
         _ => SourceType::ts(),
     };
     let alloc = Allocator::default();
-    let ret = oxc_parser::Parser::new(&alloc, src, kind).parse();
+    // A `.js` file may be CommonJS, where Node allows a top-level `return`.
+    let options = oxc_parser::ParseOptions {
+        allow_return_outside_function: ext == "js",
+        ..Default::default()
+    };
+    let ret = oxc_parser::Parser::new(&alloc, src, kind)
+        .with_options(options)
+        .parse();
     let mut finder = Finder {
         javascript: kind.is_javascript(),
         src,
@@ -802,6 +809,8 @@ mod tests {
             ("js", "const mod = require('pkg');"),
             ("mjs", "import mod from 'pkg';"),
             ("cjs", "if (!ok) return; module.exports = require('pkg');"),
+            // A CommonJS build script with a `.js` extension.
+            ("js", "const mod = require('pkg');\nif (!ok) return;"),
         ];
         for (ext, src) in cases {
             let m = module_for_extension(src, ext);

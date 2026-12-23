@@ -1,6 +1,8 @@
 ---
 id: duxit/no-join-comma
 severity: error
+# Tests assert on joined strings; they show nothing to users.
+ignore: ["**/*.spec.*", "**/*.test.*"]
 message: "`.join(\", \")` builds a list for people; use Intl.ListFormat"
 ---
 Do not build lists for people with `.join(", ")`. Languages join lists in different ways

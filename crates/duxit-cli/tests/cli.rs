@@ -1662,6 +1662,9 @@ fn javascript_modules_scripts_and_commonjs() {
     std::fs::write(root.join("duxit.json"), r#"{"plugins":["@duxit/angular"],"rules":{"duxit/no-restricted-import":{"paths":["legacy"]}}}"#).unwrap();
     for (name, src) in [
         ("a.js", "const format = names =>\n  names.join(', ');"),
+        // The same call in tests is not flagged.
+        ("a.spec.js", "expect(names.join(', ')).toBe('a, b');"),
+        ("a.test.ts", "expect(names.join(', ')).toBe('a, b');"),
         ("b.mjs", "export { format } from 'legacy/format';"),
         ("c.cjs", "module.exports = require('legacy');"),
         (

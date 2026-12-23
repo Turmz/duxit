@@ -138,9 +138,10 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode, src: &str) -
             }
             K::HTML_ATTRIBUTE_LIST => {
                 for attr in child.children() {
-                    let text = attr.text_trimmed().to_string();
-                    let (name, value) = split_attr(&text);
                     let range = span(attr.text_trimmed_range());
+                    // The source, not the parsed text: `parse` masks some names.
+                    let text = src.get(range.start..range.end).unwrap_or_default();
+                    let (name, value) = split_attr(text);
                     // The value is the end of the attribute, before any quote.
                     let value_span = value.map(|v| {
                         let quoted = text.ends_with(['"', '\'']) && text.len() > v.len();
@@ -422,6 +423,7 @@ fn mask(src: &str) -> (String, Vec<Block>, Vec<Span>) {
             let name_end = scan_name(b, i + 1);
             let name = src[i + 1..name_end].to_ascii_lowercase();
             let end = tag_end(b, name_end);
+            mask_binding_names(b, &mut out, name_end, end);
             let self_closing = end >= 2 && b[end - 2] == b'/';
             i = end;
             if name == "svg" && !self_closing {
@@ -506,6 +508,35 @@ fn block_opener(b: &[u8], at: usize) -> Option<(&'static str, usize, bool)> {
         j = skip_ws(b, close_paren(b, j)?);
     }
     (b.get(j) == Some(&b'{')).then_some((keyword, j + 1, true))
+}
+
+/// Biome stops a binding name at `/` or a nested `[`, but Angular accepts
+/// Tailwind classes such as `[class.w-1/2]` and `[class.max-w-[600px]]`.
+/// Mask those inside `[...]` names in the tag `b[from..to]`; names are read
+/// from the original source.
+fn mask_binding_names(b: &[u8], out: &mut [u8], from: usize, to: usize) {
+    let mut i = from;
+    while i < to {
+        match b[i] {
+            q @ (b'"' | b'\'') => i = find(b, i + 1, &[q]).map_or(to, |e| e + 1),
+            b'[' if b[i - 1].is_ascii_whitespace() => {
+                let mut depth = 0usize;
+                while i < to && !b[i].is_ascii_whitespace() && b[i] != b'=' && b[i] != b'>' {
+                    match b[i] {
+                        b'[' => depth += 1,
+                        b']' => depth = depth.saturating_sub(1),
+                        _ => {}
+                    }
+                    let inner = depth > 1 || (depth == 1 && b[i] == b']');
+                    if inner || (depth > 0 && b[i] == b'/') {
+                        out[i] = b'_';
+                    }
+                    i += 1;
+                }
+            }
+            _ => i += 1,
+        }
+    }
 }
 
 fn is_ident(c: u8) -> bool {
@@ -654,6 +685,28 @@ mod tests {
 
     fn names(t: &Template) -> Vec<&str> {
         t.elements.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    #[test]
+    fn accepts_tailwind_class_bindings() {
+        let src = "<p [class.w-1/2]=\"a\" [class.max-w-[600px]]=\"b\" title=\"x/[y]\">t</p>";
+        let t = parse(src);
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        let attrs: Vec<_> = t.elements[0]
+            .attrs
+            .iter()
+            .map(|a| (a.name.as_str(), a.value.as_deref()))
+            .collect();
+        assert_eq!(
+            attrs,
+            [
+                ("[class.w-1/2]", Some("a")),
+                ("[class.max-w-[600px]]", Some("b")),
+                ("title", Some("x/[y]"))
+            ]
+        );
+        // A self-closing slash is not part of a name.
+        assert!(parse("<input [value]=\"v\"/>").errors.is_empty());
     }
 
     #[test]

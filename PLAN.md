@@ -4,9 +4,9 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — improve rule quality from real findings.** Triage standard
-and Angular rule reports. Pair each failing example with a nearby valid
-counterexample before changing a default.
+**Next PR — decide the `no-join-comma` severity.** The [triage](docs/triage.md)
+shows most findings build text for developers. Choose a warning or a
+narrower scope, then start the compatibility policy.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -70,10 +70,11 @@ change when applying it automatically could alter behavior.
 - [x] **Check cross-file rule quality.** [Token tests](crates/duxit-cli/tests/cli.rs)
   distinguish import-only SCSS from ordinary modules. [Push tests](crates/duxit-cli/tests/agent.rs)
   distinguish a nested template’s component from an unrelated handler.
-- [ ] **Improve rule quality from real findings.** Triage standard and
-  Angular rule reports before adding more defaults. Pair each failing
-  example with a nearby valid counterexample and record any change to
-  default severity or scope in the changelog.
+- [x] **Improve rule quality from real findings.** The [triage](docs/triage.md)
+  of three public Angular projects fixed false syntax errors for Tailwind
+  and CommonJS, and removed test files from `no-join-comma`. Each fix has
+  a failing example and a valid counterexample. Repeat the triage for new
+  reports.
 - [x] **Set the JavaScript rule API boundary.** The [rule API](docs/rule-api.md)
   documents facts per file type, locations, reporting, fixes and limits.
   A [contract test](crates/duxit-cli/tests/cli.rs) (`js_rule_api_contract`)

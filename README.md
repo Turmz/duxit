@@ -119,7 +119,7 @@ minified files and third-party scripts, add these patterns to the top-level
 
 ```json
 {
-  "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "vendor/**"]
+  "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "**/*.min.css", "vendor/**"]
 }
 ```
 

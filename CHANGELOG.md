@@ -5,6 +5,14 @@
 - The [JavaScript rule API](docs/rule-api.md) now documents which facts
   each file type gives, where locations point, how reports and fixes
   behave, and the execution limits. Contract tests check each statement.
+- Fewer false syntax errors, found on [real projects](docs/triage.md):
+  Angular class bindings with Tailwind classes such as `[class.w-1/2]` or
+  `[class.max-w-[600px]]`, Tailwind at-rules such as `@apply` in CSS and
+  SCSS, and a top-level `return` in a CommonJS `.js` file. Rules now
+  check these files. In strict mode, new findings in them can block.
+- `duxit/no-join-comma` no longer checks test files (`*.spec.*` and
+  `*.test.*`).
+- The README bundle example also ignores `**/*.min.css`.
 - A JavaScript rule that reports past the end of an ASCII file now gives
   `duxit/rule-error` instead of stopping Duxit.
 
