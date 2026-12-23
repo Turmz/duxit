@@ -844,6 +844,17 @@ fn syntax_error_fingerprint_follows_the_source() {
     );
     assert_eq!(out.status.code(), Some(1), "{second}");
     assert_eq!(second["problems"][0]["line"], 3);
+    // The wording is not part of the fingerprint: another error in the file
+    // adds "(+1 more)" to the message of the first.
+    write(dir.path(), "a.component.ts", "");
+    let one = "<p =\"x\"></p>\n";
+    write(dir.path(), "b.html", one);
+    let first = json(&duxit(dir.path(), &["check", "--format", "json"]));
+    write(dir.path(), "b.html", &format!("{one}{one}"));
+    let second = json(&duxit(dir.path(), &["check", "--format", "json"]));
+    let (first, second) = (&first["problems"][0], &second["problems"][0]);
+    assert_ne!(first["message"], second["message"], "{first} {second}");
+    assert_eq!(first["fingerprint"], second["fingerprint"]);
 }
 
 #[test]
@@ -1354,7 +1365,7 @@ fn js_rules_use_utf16_offsets_messages_and_rule_errors() {
     assert!(text.contains("bad.md"), "{text}");
 }
 
-/// Each statement in docs/rule-api.md, checked against the engine.
+/// The facts, reporting and fixes in docs/rule-api.md, checked against the engine.
 #[test]
 fn js_rule_api_contract() {
     let rule = |id: &str, front: &str, body: &str| {
@@ -1369,7 +1380,7 @@ fn js_rule_api_contract() {
         "files: [\"**/*\"]\n",
         "const at = (n) => file.source.slice(n.start, n.end);\n\
          report({start: 0, end: 0}, JSON.stringify({lang: file.lang, path: file.path,\n\
-           els: file.elements.map((e) => [at(e).slice(0, 4), e.name, e.parent && e.parent.name, e.children.length,\n\
+           els: file.elements.map((e) => [at(e), e.name, e.parent && e.parent.name, e.children.length,\n\
              e.attrs.map((a) => [a.name, a.value, at(a)])]),\n\
            imports: file.imports.map((i) => [i.source, at(i)]),\n\
            calls: file.calls.map((c) => [c.name, c.member, c.constructor, c.args, at(c)]),\n\
@@ -1423,6 +1434,10 @@ fn js_rule_api_contract() {
                 "e.svelte",
                 "<script>\nfetch('/a');\n</script>\n<button on:click={go} class:on={x}>hi</button>\n",
             ),
+            (
+                "h.jsx",
+                "const H = <p a={\"lit\"} b={`t`} c={1} d={x} />;\nf('s', `tpl`, `a${b}`);\n",
+            ),
             ("f.scss", ".a { color: red; }\n"),
             ("g.js", "const x = require(\"y\");\n"),
             ("s/a.html", "<p>old</p>\n"),
@@ -1469,7 +1484,7 @@ fn js_rule_api_contract() {
         f("a.html")["els"],
         j!([
             [
-                "<DIV",
+                "<DIV class=\"x\" hidden (click)=\"go()\">",
                 "DIV",
                 null,
                 1,
@@ -1479,14 +1494,14 @@ fn js_rule_api_contract() {
                     ["(click)", "go()", "(click)=\"go()\""]
                 ]
             ],
-            ["<spa", "span", "DIV", 0, []]
+            ["<span>", "span", "DIV", 0, []]
         ])
     );
     assert_eq!(f("a.html")["imports"], j!([]));
     // Inline templates and calls; an import covers the quoted module name.
     assert_eq!(
         f("b.ts")["els"],
-        j!([["<b [", "b", null, 0, [["[x]", "y", "[x]=\"y\""]]]])
+        j!([["<b [x]=\"y\">", "b", null, 0, [["[x]", "y", "[x]=\"y\""]]]])
     );
     assert_eq!(f("b.ts")["imports"], j!([["./x", "'./x'"]]));
     let calls = &f("b.ts")["calls"];
@@ -1520,6 +1535,15 @@ fn js_rule_api_contract() {
         j!(["on:click", null, "on:click={go}"])
     );
     assert_eq!(f("e.svelte")["calls"][0][0], "fetch");
+    // Literals have a value, also in braces or without `${}`.
+    let values: Vec<_> = f("h.jsx")["els"][0][4]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a[1].clone())
+        .collect();
+    assert_eq!(j!(values), j!(["lit", "t", "1", null]));
+    assert_eq!(f("h.jsx")["calls"][0][3], j!(["s", "tpl", null]));
     assert_eq!(f("f.scss")["els"], j!([]));
     assert_eq!(f("f.scss")["calls"], j!([]));
     assert_eq!(f("g.js")["imports"], j!([["y", "\"y\""]]));
@@ -3209,7 +3233,7 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
         )
     };
     let removed = [
-        // Unreleased: Tailwind class bindings, Tailwind at-rules and top-level `return` parse.
+        // 0.6.0: Tailwind class bindings, Tailwind at-rules and top-level `return` parse.
         row("duxit/syntax-error", "build.js", 2, 22, "warning", false),
         row(
             "duxit/syntax-error",
@@ -3227,7 +3251,7 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
             "warning",
             false,
         ),
-        // Unreleased: no-join-comma skips test files and is a warning.
+        // 0.6.0: no-join-comma skips test files and is a warning.
         row(
             "duxit/no-join-comma",
             "src/app/card.component.spec.ts",

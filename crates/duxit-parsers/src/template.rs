@@ -374,9 +374,15 @@ pub(crate) fn span(r: biome_rowan::TextRange) -> Span {
 }
 
 fn split_attr(text: &str) -> (&str, Option<&str>) {
-    match text.split_once('=') {
-        Some((n, v)) => {
-            let v = v.trim();
+    // `[class.data-[state=open]:p-2]` has a `=` in its name.
+    let name_end = match text.as_bytes().first() {
+        Some(b'[') => binding_name_end(text.as_bytes(), 0).unwrap_or(0),
+        _ => 0,
+    };
+    match text[name_end..].find('=') {
+        Some(eq) => {
+            let (n, v) = text.split_at(name_end + eq);
+            let v = v[1..].trim();
             let v = v
                 .strip_prefix('"')
                 .and_then(|v| v.strip_suffix('"'))
@@ -510,33 +516,44 @@ fn block_opener(b: &[u8], at: usize) -> Option<(&'static str, usize, bool)> {
     (b.get(j) == Some(&b'{')).then_some((keyword, j + 1, true))
 }
 
-/// Biome stops a binding name at `/` or a nested `[`, but Angular accepts
-/// Tailwind classes such as `[class.w-1/2]` and `[class.max-w-[600px]]`.
-/// Mask those inside `[...]` names in the tag `b[from..to]`; names are read
-/// from the original source.
+/// Biome stops a binding name at characters such as `/`, `=` or a nested
+/// `[`, but Angular accepts Tailwind classes such as `[class.w-1/2]` and
+/// `[class.data-[state=open]:p-2]`. Mask those inside `[...]` names in the
+/// tag `b[from..to]`; names are read from the original source.
 fn mask_binding_names(b: &[u8], out: &mut [u8], from: usize, to: usize) {
     let mut i = from;
     while i < to {
         match b[i] {
             q @ (b'"' | b'\'') => i = find(b, i + 1, &[q]).map_or(to, |e| e + 1),
             b'[' if b[i - 1].is_ascii_whitespace() => {
-                let mut depth = 0usize;
-                while i < to && !b[i].is_ascii_whitespace() && b[i] != b'=' && b[i] != b'>' {
-                    match b[i] {
-                        b'[' => depth += 1,
-                        b']' => depth = depth.saturating_sub(1),
-                        _ => {}
+                let end = binding_name_end(b, i).unwrap_or(i + 1);
+                for c in out[i..end].iter_mut().skip(1).rev().skip(1) {
+                    if !is_ident(*c) && !b"-.:@!".contains(c) {
+                        *c = b'_';
                     }
-                    let inner = depth > 1 || (depth == 1 && b[i] == b']');
-                    if inner || (depth > 0 && b[i] == b'/') {
-                        out[i] = b'_';
-                    }
-                    i += 1;
                 }
+                i = end;
             }
             _ => i += 1,
         }
     }
+}
+
+/// Index after the `]` that closes the `[` at `open`. As in Angular, a name
+/// can hold any character but a line break before that. The length limit
+/// keeps a long line with many unclosed `[` fast.
+fn binding_name_end(b: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in b.iter().enumerate().skip(open).take(512) {
+        match c {
+            b'[' => depth += 1,
+            b']' if depth == 1 => return Some(i + 1),
+            b']' => depth -= 1,
+            b'\n' | b'\r' => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn is_ident(c: u8) -> bool {
@@ -569,13 +586,17 @@ fn skip_ws(b: &[u8], from: usize) -> usize {
     scan_while(b, from, |c| c.is_ascii_whitespace())
 }
 
-/// End of a tag (after `>`), skipping quoted attribute values.
+/// End of a tag (after `>`), skipping quoted attribute values and `[...]`
+/// binding names.
 fn tag_end(b: &[u8], from: usize) -> usize {
     let mut i = from;
     while i < b.len() {
         match b[i] {
             b'>' => return i + 1,
             q @ (b'"' | b'\'') => i = find(b, i + 1, &[q]).map_or(b.len(), |e| e + 1),
+            b'[' if b[i - 1].is_ascii_whitespace() => {
+                i = binding_name_end(b, i).unwrap_or(i + 1);
+            }
             _ => i += 1,
         }
     }
@@ -705,6 +726,26 @@ mod tests {
                 ("title", Some("x/[y]"))
             ]
         );
+        for name in [
+            "[class.data-[state=open]:p-2]",
+            "[class.[&>p]:mt-4]",
+            "[class.before:content-['é']]",
+            "[class.bg-(--x)]",
+            "[(ngModel)]",
+            "[@fade]",
+        ] {
+            let t = parse(&format!("<p {name}=\"a\" (click)=\"b\"><i></i></p>"));
+            assert!(t.errors.is_empty(), "{name}: {:?}", t.errors);
+            assert_eq!(names(&t), ["p", "i"]);
+            assert_eq!(t.elements[0].attrs[0].name, name);
+            assert_eq!(t.elements[0].attrs[0].value.as_deref(), Some("a"));
+            assert_eq!(t.elements[0].attrs[1].name, "(click)");
+        }
+        // Many unclosed `[` on one line stay fast.
+        parse(&format!("<p {}>", "[x ".repeat(20_000)));
+        // An unclosed `[` does not hide the next line.
+        let t = parse("<p [class.x=\"a\">\n<i [y]=\"b\"></i></p>");
+        assert!(names(&t).contains(&"i"), "{:?}", names(&t));
         // A self-closing slash is not part of a name.
         assert!(parse("<input [value]=\"v\"/>").errors.is_empty());
     }

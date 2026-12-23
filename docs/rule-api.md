@@ -5,7 +5,7 @@ for example "has one attribute but not another". This page is the contract
 for the `file` object, `report` and fixes. The
 [`clickable-needs-keyboard` plugin rule](../tests/corpus/node_modules/@opticaal/duxit-rules/rules/clickable-needs-keyboard.md)
 is a complete example. [Contract tests](../crates/duxit-cli/tests/cli.rs)
-(`js_rule_api_contract`) check each statement below.
+(`js_rule_api_contract`) check the facts, reporting and fixes below.
 
 From 1.0.0, this API follows the [compatibility policy](compatibility.md).
 New facts and fields can appear in a minor release.
@@ -80,15 +80,18 @@ tag name keeps its case. Each attribute has `name`, `value`, `start` and
 `end`:
 
 - `name` is the attribute as written: `(click)`, `[x]`, `@click`, `:x`,
-  `on:click`, `class:on`, `onClick`.
-- `value` is the text inside the quotes. It is `null` for a bare attribute
-  and for an expression in braces, such as JSX `onClick={go}` or Svelte
-  `on:click={go}`.
+  `on:click`, `class:on`, `onClick`. Svelte `{name}` gives `name`. Spreads
+  such as `{...props}` are left out.
+- `value` is the text of the value, without quotes. It is `null` for a bare
+  attribute and for an expression in braces, such as JSX `onClick={go}` or
+  Svelte `on:click={go}`. A JSX literal in braces gives its text: a string,
+  number, boolean or template literal without `${}`, such as `size={1}`.
 - `start` and `end` cover the whole attribute, name and value.
 
 An **import** has the imported module as `source`. Its `start` and `end`
-cover the quoted module name, not the whole statement. A CommonJS
-`require("y")` gives an import and a call.
+cover the quoted module name, not the whole statement. In JavaScript files,
+`require("y")` gives an import and a call. In TypeScript, it gives only
+the call.
 
 A **call** has:
 
@@ -97,8 +100,11 @@ A **call** has:
 - `member`: `true` when the call is on an object (`a.b()`).
 - `constructor`: `true` for `new Foo()`.
 - `args`: one entry for each argument: the string when the argument is a
-  string literal, else `null`.
+  string literal or a template literal without `${}`, else `null`.
 - `start` and `end`: the whole call expression.
+
+Calls without a plain name are left out: `a['b']()`, `(() => {})()` and
+tagged templates.
 
 Duxit does not give a syntax tree, style declarations or parsed template
 expressions. Read `file.source` or an attribute `value` for those.
@@ -107,7 +113,8 @@ expressions. Read `file.source` or an attribute `value` for those.
 
 `start` and `end` are offsets in `file.source` in UTF-16 code units, as
 JavaScript string indexes count them. `file.source.slice(el.start, el.end)`
-is the element. This is also true for inline templates and Vue and Svelte
+is the opening tag of the element, such as `<div class="a">`. A fix reported
+on an element replaces only that tag. Offsets are also right for inline templates and Vue and Svelte
 markup, so a report points into the file that was checked.
 
 ## Reporting

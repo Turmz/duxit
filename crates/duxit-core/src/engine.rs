@@ -1313,7 +1313,8 @@ fn run_rules(
     let (templates, module, sheet) = parse_file(rel, src, &mut errors);
     if let Some(severity) = syntax {
         for (start, end, message) in errors {
-            let text = format!("{message}\n{}", context(src, start, end));
+            // Not the message: its wording can change with a parser update.
+            let text = context(src, start, end);
             problems.push(Problem::new(
                 SYNTAX_ERROR_RULE,
                 severity,
@@ -1322,7 +1323,7 @@ fn run_rules(
                 start,
                 end,
                 message,
-                &text,
+                text,
             ));
         }
     }
@@ -1395,7 +1396,7 @@ fn run_rules(
 
 /// The source a syntax error points at, for its fingerprint: the whole
 /// lines `start..end` touch, so a zero-width span still has text and the
-/// same diagnostic in another template gets another fingerprint.
+/// same diagnostic on another line gets another fingerprint.
 fn context(src: &str, start: usize, end: usize) -> &str {
     let start = start.min(src.len());
     let end = end.clamp(start, src.len());

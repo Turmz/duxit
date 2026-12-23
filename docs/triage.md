@@ -27,6 +27,10 @@ Projects, checked with `duxit check .` and default settings:
 | `duxit/no-legacy-animations` | 9 | Correct. | None. |
 | `duxit/no-zoom-lock` | 3 | Correct. | None. |
 
+Known limits: a stylesheet that uses both `@apply` and Sass
+`@forward ... as name-*` still gives a syntax error, and so does
+`@import "tailwindcss" prefix(tw)`.
+
 `duxit/no-join-comma` is now a warning: most remaining findings build text
 for developers, and Duxit cannot tell them apart from text for users. To
 keep it blocking, set `"duxit/no-join-comma": {"severity": "error"}` in

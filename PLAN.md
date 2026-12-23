@@ -77,7 +77,7 @@ change when applying it automatically could alter behavior.
 - [x] **Set the JavaScript rule API boundary.** The [rule API](docs/rule-api.md)
   documents facts per file type, locations, reporting, fixes and limits.
   A [contract test](crates/duxit-cli/tests/cli.rs) (`js_rule_api_contract`)
-  checks each statement, and the corpus plugin fixtures run unchanged.
+  checks facts, reports and fixes, and the corpus plugin fixtures run unchanged.
   No corpus rule needs SCSS or template-expression facts, so none were added.
 
 ## Milestone 3 — Prove the integrations
