@@ -4,8 +4,10 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — publish a compatibility policy.** Define what semantic
-versioning covers before more defaults change.
+**Next PR — test migration from the 0.x series.** Keep older config,
+rules, a plugin and a baseline as fixtures, and compare findings and exit
+codes after upgrading, as the [compatibility policy](docs/compatibility.md)
+requires.
 
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
@@ -109,11 +111,11 @@ change when applying it automatically could alter behavior.
 
 ## Milestone 4 — Freeze the public contract
 
-- [ ] **Publish a compatibility policy.** Define what semantic versioning
-  covers for CLI flags and exit codes, JSON fields, rule IDs and defaults,
-  config and rule schemas, baseline fingerprints and the JavaScript plugin
-  API. Mark experimental features explicitly. Decide how to deprecate a
-  field or change a default before doing either.
+- [x] **Publish a compatibility policy.** The [policy](docs/compatibility.md)
+  covers CLI flags and exit codes, JSON fields, rule IDs and defaults,
+  schemas, baselines and the JavaScript rule API. It marks Antigravity
+  hooks and `@duxit/unslop` as experimental, and defines deprecation and
+  default changes.
 - [ ] **Test migration from the 0.x series.** Keep a representative older
   config, rules, plugin and baseline as fixtures. Compare findings and exit
   codes before and after upgrading. Document intentional changes, migration

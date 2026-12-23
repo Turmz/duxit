@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The [compatibility policy](docs/compatibility.md) defines what 1.0.0
+  will keep stable, how deprecations and default changes work, and which
+  features are experimental: Antigravity CLI hooks and `@duxit/unslop`.
+
 - The [JavaScript rule API](docs/rule-api.md) now documents which facts
   each file type gives, where locations point, how reports and fixes
   behave, and the execution limits. Contract tests check each statement.

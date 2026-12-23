@@ -7,6 +7,9 @@ for the `file` object, `report` and fixes. The
 is a complete example. [Contract tests](../crates/duxit-cli/tests/cli.rs)
 (`js_rule_api_contract`) check each statement below.
 
+From 1.0.0, this API follows the [compatibility policy](compatibility.md).
+New facts and fields can appear in a minor release.
+
 Duxit runs the function in QuickJS inside the duxit binary. No Node process
 runs a check.
 
