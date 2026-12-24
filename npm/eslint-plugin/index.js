@@ -3,6 +3,7 @@
 // takes the text ESLint has (which an editor may not have saved yet).
 "use strict";
 const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -33,14 +34,28 @@ function* messages(output) {
   }
 }
 
+/** Fails when `duxit lsp` would find no project: it reports nothing then. */
+function requireProject(folder) {
+  if (!fs.existsSync(folder)) throw new Error(`duxit cannot check a file in ${folder}: the folder does not exist`);
+  for (let dir = fs.realpathSync(folder); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, "duxit.json"))) return;
+    if (path.dirname(dir) === dir) throw new Error(`no duxit.json found in ${folder} or any parent folder (run \`duxit init\`)`);
+  }
+}
+
 /** Duxit's findings in `text`, as ESLint messages. */
 function check(text, filename) {
   const file = path.resolve(filename);
+  const folder = path.dirname(file);
+  // A block that another processor took from a file, such as README.md/0_0.js.
+  // `duxit check` does not look inside those files either.
+  if (fs.statSync(folder, { throwIfNoEntry: false })?.isFile()) return [];
+  requireProject(folder);
   const uri = pathToFileURL(file).href;
   // shortcut: one short process per file, keep a server in a worker if a
   // large project finds this slow (docs/eslint.md has the numbers).
   const run = spawnSync(duxit(), ["lsp"], {
-    cwd: path.dirname(file),
+    cwd: folder,
     maxBuffer: 64 * 1024 * 1024,
     timeout: 60_000,
     input: [
@@ -54,11 +69,12 @@ function check(text, filename) {
       .join(""),
   });
   // An unfinished check must not look like a clean file.
-  if (run.error || run.status !== 0) {
+  if (run.error || run.status !== 0 || run.stderr.length > 0) {
     throw new Error(`duxit could not check ${filename}: ${run.error?.message ?? `exit ${run.status}\n${run.stderr}`}`);
   }
   const published = [...messages(run.stdout)].find((m) => m.method === "textDocument/publishDiagnostics");
-  return (published?.params.diagnostics ?? []).map((d) => ({
+  if (!published) throw new Error(`duxit does not check ${path.extname(file) || "this type of"} files`);
+  return published.params.diagnostics.map((d) => ({
     ruleId: d.code ?? null,
     severity: d.severity === 1 ? 2 : 1,
     message: d.message,
