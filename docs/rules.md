@@ -164,8 +164,9 @@ correct their paths, then rerun the command.
 
 ## duxit/syntax-error
 
-A file has a syntax error, or it is not valid UTF-8. duxit could not fully parse it, so rules
-may miss problems in it. One problem per template, `.ts` file or stylesheet.
+A file has a syntax error, is not valid UTF-8, or is nested too deeply (about 1,000 CSS blocks or
+1,500 HTML tags; such a file can be valid). duxit could not fully parse it, so rules may miss
+problems in it. One problem per template, `.ts` file or stylesheet.
 
 Default severity: `warning`. Change it, or skip paths, in `duxit.json`:
 
@@ -176,7 +177,7 @@ Default severity: `warning`. Change it, or skip paths, in `duxit.json`:
 `"severity": "off"` turns it off. It can be baselined and ignored inline like any rule.
 
 The end of every report counts these files, also when the cap, the baseline or a `duxit-ignore`
-comment hides the problem: "2 files were not fully checked because of syntax errors". In JSON it is
+comment hides the problem: "2 files were not fully checked". In JSON it is
 `summary.notFullyChecked`. Files where this rule is off or ignored in `duxit.json` are not counted.
 In strict mode, `"severity": "error"` makes such a file block, unless it is baselined or ignored inline.
 

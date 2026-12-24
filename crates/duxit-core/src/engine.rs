@@ -346,7 +346,8 @@ fn hash(text: &str) -> u64 {
 }
 
 impl Outcome {
-    /// Files with a syntax error: rules may miss problems in them. A baselined
+    /// Files that were not fully read (a syntax error, invalid UTF-8 or nesting
+    /// that is too deep): rules may miss problems in them. A baselined
     /// or suppressed error counts too, because the file is still not read.
     pub fn not_fully_checked(&self) -> usize {
         let found = self.problems.iter().map(|p| (&p.rule, &p.path));
@@ -972,11 +973,7 @@ pub(crate) fn parse_file(
                 errors.push((
                     span.start,
                     span.end,
-                    format!(
-                        "{language} syntax error: {}{}",
-                        error.message,
-                        more(component.errors.len())
-                    ),
+                    describe(language, &error.message, component.errors.len()),
                 ));
             }
             templates.push(Parsed {
@@ -997,11 +994,7 @@ pub(crate) fn parse_file(
                 errors.push((
                     span.start,
                     span.end,
-                    format!(
-                        "SCSS syntax error: {}{}",
-                        first.message,
-                        more(s.errors.len())
-                    ),
+                    describe("SCSS", &first.message, s.errors.len()),
                 ));
             }
             sheet = Some(s);
@@ -1014,15 +1007,21 @@ pub(crate) fn parse_file(
             errors.push((
                 p.pos(span.start),
                 p.pos(span.end),
-                format!(
-                    "template syntax error: {}{}",
-                    first.message,
-                    more(p.template.errors.len())
-                ),
+                describe("template", &first.message, p.template.errors.len()),
             ));
         }
     }
     (templates, module, sheet)
+}
+
+/// The message for the first of `count` errors. Biome reports its depth limit
+/// as a syntax error, but such a file can be valid.
+fn describe(language: &str, message: &str, count: usize) -> String {
+    let more = more(count);
+    if message.starts_with("Syntax nesting exceeds maximum depth") {
+        return format!("{language} is nested too deeply; the deepest code was not checked{more}");
+    }
+    format!("{language} syntax error: {message}{more}")
 }
 
 /// ` (+N more)` for `count` errors, of which one is shown.

@@ -48,7 +48,7 @@ ts/quoted-template.component.ts:5:37  error  opticaal/no-native-checkbox
 (capped the same way; each with `reason`),
 `rules` (full prose as `why`, `link`, `fix` for each rule used), and `summary` (`files`,
 `problems`, `shown`, `omitted`, `errors`, `warnings`, `blocking`, `baselined`, `suppressed`,
-`notFullyChecked`: files with a syntax error), plus `mode` and `phase`. `severity` is after mode and baseline (always `warning` in advisory
+`notFullyChecked`: files with a `duxit/syntax-error`), plus `mode` and `phase`. `severity` is after mode and baseline (always `warning` in advisory
 mode); `ruleSeverity` is the rule's own severity, so tools can still tell errors apart.
 
 ## Modes and phases

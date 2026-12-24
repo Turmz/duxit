@@ -192,9 +192,7 @@ pub fn not_fully_checked(o: &Outcome) -> Option<String> {
     } else {
         String::new()
     };
-    Some(format!(
-        "{files} not fully checked because of syntax errors{hint}"
-    ))
+    Some(format!("{files} not fully checked{hint}"))
 }
 
 /// The end of the text report: files not fully checked, then counts, mode and

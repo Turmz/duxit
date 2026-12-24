@@ -8,9 +8,9 @@ finding changes in the [upgrade test](docs/migration.md#from-060) or on three
 public projects. The [release checks](docs/release.md#release-candidate)
 list what was run and the known limits.
 
-- Every report now says how many files were not fully checked because of
-  syntax errors, also when the cap, the baseline or an ignore comment hides
-  the error. The JSON report has it as `summary.notFullyChecked`. What blocks
+- Every report now says how many files were not fully checked, because of
+  a syntax error or very deep nesting. It says so also when the cap, the
+  baseline or an ignore comment hides the problem. The JSON report has it as `summary.notFullyChecked`. What blocks
   does not change. See [how to block on it](docs/rules.md#duxitsyntax-error).
 - Deeply nested files no longer crash Duxit. Before, about 4,000 nested
   functions or 10,000 nested tags stopped it, and an agent hook then gave no

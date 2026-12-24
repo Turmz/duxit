@@ -3270,7 +3270,12 @@ fn deep_nesting_does_not_crash() {
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     for file in ["a.scss", "a.html"] {
         let problems = &json(&out)["problems"];
-        let found = |p: &serde_json::Value| p["path"] == file && p["rule"] == "duxit/syntax-error";
+        let found = |p: &serde_json::Value| {
+            let message = p["message"].as_str().unwrap();
+            p["path"] == file
+                && p["rule"] == "duxit/syntax-error"
+                && message.contains("is nested too deeply")
+        };
         assert!(problems.as_array().unwrap().iter().any(found), "{file}");
     }
 }
