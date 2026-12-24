@@ -7,6 +7,7 @@ pub mod checks;
 pub mod config;
 pub mod directives;
 pub mod engine;
+pub mod import;
 pub mod index;
 pub mod js;
 pub mod lines;

@@ -137,10 +137,10 @@ depend on marketplace approval, a hosted rules service or another linter.
   [checks the package](editors/vscode/test/package.js). The owner publishes it:
   see the [steps](docs/release.md#publish-the-vs-code-extension-owner). The
   [VSIX installation](docs/lsp.md#vs-code-and-cursor) stays documented.
-- **OpenPurpose.** Start with an opt-in import from a synthetic export
-  into reviewable Markdown rules. Test repeat imports, conflicts and
-  missing fixtures before deciding whether to add an `openPurpose` setting.
-  Local checks must keep working offline.
+- **OpenPurpose.** [`duxit import`](docs/openpurpose.md) turns a synthetic
+  export into proposals. [Tests](crates/duxit-cli/tests/import.rs) cover repeat
+  imports, conflicts and missing fixtures. There is no `openPurpose` setting:
+  local checks stay offline and policy changes stay in pull requests.
 - **ESLint bridge.** Revisit if teams need Duxit findings inside an existing
   ESLint workflow. Keep one rule engine and compare the results with the CLI.
 

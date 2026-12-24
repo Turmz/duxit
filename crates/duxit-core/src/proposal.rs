@@ -33,13 +33,13 @@ fn validate(text: &str, what: &str) -> Result<(String, RuleTest)> {
     Ok((id, test_rule(rule, rel)))
 }
 
-/// Create a new proposal from an MCP client. Never replace a pending draft
+/// Create a new proposal from an MCP client or an import. Never replace a pending draft
 /// or follow a redirected proposal directory into the active rules.
-/// The server supplies the canonical project root found at startup.
-pub fn propose_new(root: &Path, text: &str) -> Result<(String, RuleTest)> {
+/// The caller supplies the canonical project root.
+pub fn propose_new(root: &Path, text: &str, what: &str) -> Result<(String, RuleTest)> {
     use std::io::Write;
 
-    let (id, test) = validate(text, "MCP proposal")?;
+    let (id, test) = validate(text, what)?;
     if !test.ok() {
         return Ok((id, test));
     }

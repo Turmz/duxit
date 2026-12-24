@@ -1,0 +1,330 @@
+{
+  "format": "openpurpose-export",
+  "version": 1,
+  "exported_at": "2026-12-24T00:00:00.000Z",
+  "server_version": "0.0.0",
+  "source": {
+    "kind": "group",
+    "group": {
+      "slug": "acme-group",
+      "name": "Acme group",
+      "context_max_tokens": null
+    },
+    "organization": null
+  },
+  "includes": {
+    "history": false,
+    "proposals": false,
+    "people": false,
+    "api_specs": false,
+    "findings": false
+  },
+  "people": [],
+  "organizations": [
+    {
+      "key": "org-1",
+      "slug": "acme",
+      "name": "Acme",
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "archived_at": null,
+      "aliases": [],
+      "summary": ""
+    },
+    {
+      "key": "org-2",
+      "slug": "other",
+      "name": "Other",
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "archived_at": null,
+      "aliases": [],
+      "summary": ""
+    }
+  ],
+  "read_grants": [],
+  "projects": [
+    {
+      "key": "project-1",
+      "slug": "shop",
+      "name": "Shop",
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "archived_at": null,
+      "aliases": [],
+      "organization": "org-1",
+      "summary": "",
+      "reviewed": true,
+      "created_by": null,
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "repositories": []
+    },
+    {
+      "key": "project-2",
+      "slug": "billing",
+      "name": "Billing",
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "archived_at": null,
+      "aliases": [],
+      "organization": "org-1",
+      "summary": "",
+      "reviewed": true,
+      "created_by": null,
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "repositories": []
+    }
+  ],
+  "api_specs": [],
+  "scopes": [
+    {
+      "key": "scope-1",
+      "slug": "frontend",
+      "name": "Frontend",
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "archived_at": null,
+      "aliases": [],
+      "organization": "org-1",
+      "project": "project-1",
+      "description": "",
+      "path_globs": [
+        "frontend/**"
+      ],
+      "stacks": [],
+      "position": 0,
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "repositories": []
+    },
+    {
+      "key": "scope-2",
+      "slug": "angular",
+      "name": "Angular",
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "archived_at": null,
+      "aliases": [],
+      "organization": "org-1",
+      "project": null,
+      "description": "",
+      "path_globs": [],
+      "stacks": [
+        "angular"
+      ],
+      "position": 0,
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "repositories": []
+    }
+  ],
+  "documents": [
+    {
+      "key": "workspace",
+      "organization": null,
+      "project": null,
+      "scope": null,
+      "kind": "guidelines",
+      "slug": "workspace",
+      "title": "Workspace",
+      "mode": "propose",
+      "position": 0,
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "disabled_at": null,
+      "sections": [
+        {
+          "key": "section-9",
+          "heading": "No marquee",
+          "body": "Moving text is hard to read.\n\n```check\ntemplate.element: marquee\n```\n\n```fail\n<marquee>Sale</marquee>\n```\n\n```pass\n<p>Sale</p>\n```\n",
+          "mode": "propose",
+          "position": 9,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        }
+      ]
+    },
+    {
+      "key": "shop-frontend",
+      "organization": "org-1",
+      "project": "project-1",
+      "scope": "scope-1",
+      "kind": "guidelines",
+      "slug": "shop-frontend",
+      "title": "Shop-frontend",
+      "mode": "propose",
+      "position": 0,
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "disabled_at": null,
+      "sections": [
+        {
+          "key": "section-1",
+          "heading": "Use acme-checkbox: not a \"native\" one",
+          "body": "The design system's checkbox has the focus style and label that we tested.\n\n```check\ntemplate.element: input[type=checkbox]\n```\n\n```fail\n<input type=\"checkbox\">\n```\n\n```pass\n<acme-checkbox></acme-checkbox>\n```\n",
+          "mode": "propose",
+          "position": 1,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        },
+        {
+          "key": "section-2",
+          "heading": "Maps",
+          "body": "Use the shared `<acme-map>` component for anything on a map.",
+          "mode": "propose",
+          "position": 2,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        },
+        {
+          "key": "section-3",
+          "heading": "Ask about tables",
+          "body": "Ask the design team before you add a table.\n\n```check\ntemplate.element: table\n```\n\n```fail\n<table></table>\n```\n",
+          "mode": "propose",
+          "position": 3,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        },
+        {
+          "key": "section-4",
+          "heading": "Old rule",
+          "body": "Moving text is hard to read.\n\n```check\ntemplate.element: marquee\n```\n\n```fail\n<marquee>Sale</marquee>\n```\n\n```pass\n<p>Sale</p>\n```\n",
+          "mode": "propose",
+          "position": 4,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": "2026-12-24T00:00:00.000Z",
+          "versions": []
+        }
+      ]
+    },
+    {
+      "key": "angular",
+      "organization": "org-1",
+      "project": null,
+      "scope": "scope-2",
+      "kind": "learnings",
+      "slug": "angular",
+      "title": "Angular",
+      "mode": "propose",
+      "position": 0,
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "disabled_at": null,
+      "sections": [
+        {
+          "key": "section-5",
+          "heading": "No blink",
+          "body": "Blinking text distracts.\n\n```check\ntemplate.element: blink\n```\n\n```fail\n<blink>Sale</blink>\n```\n\n```pass\n<p>Sale</p>\n```\n",
+          "mode": "propose",
+          "position": 5,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        }
+      ]
+    },
+    {
+      "key": "billing",
+      "organization": "org-1",
+      "project": "project-2",
+      "scope": null,
+      "kind": "guidelines",
+      "slug": "billing",
+      "title": "Billing",
+      "mode": "propose",
+      "position": 0,
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "disabled_at": null,
+      "sections": [
+        {
+          "key": "section-6",
+          "heading": "Only for billing",
+          "body": "Moving text is hard to read.\n\n```check\ntemplate.element: marquee\n```\n\n```fail\n<marquee>Sale</marquee>\n```\n\n```pass\n<p>Sale</p>\n```\n",
+          "mode": "propose",
+          "position": 6,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        }
+      ]
+    },
+    {
+      "key": "other",
+      "organization": "org-2",
+      "project": null,
+      "scope": null,
+      "kind": "guidelines",
+      "slug": "other",
+      "title": "Other",
+      "mode": "propose",
+      "position": 0,
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "disabled_at": null,
+      "sections": [
+        {
+          "key": "section-7",
+          "heading": "Only for the other organization",
+          "body": "Moving text is hard to read.\n\n```check\ntemplate.element: marquee\n```\n\n```fail\n<marquee>Sale</marquee>\n```\n\n```pass\n<p>Sale</p>\n```\n",
+          "mode": "propose",
+          "position": 7,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        }
+      ]
+    },
+    {
+      "key": "reference",
+      "organization": "org-1",
+      "project": "project-1",
+      "scope": null,
+      "kind": "reference",
+      "slug": "reference",
+      "title": "Reference",
+      "mode": "propose",
+      "position": 0,
+      "created_at": "2026-12-24T00:00:00.000Z",
+      "updated_at": "2026-12-24T00:00:00.000Z",
+      "disabled_at": null,
+      "sections": [
+        {
+          "key": "section-8",
+          "heading": "An example of a rule",
+          "body": "Moving text is hard to read.\n\n```check\ntemplate.element: marquee\n```\n\n```fail\n<marquee>Sale</marquee>\n```\n\n```pass\n<p>Sale</p>\n```\n",
+          "mode": "propose",
+          "position": 8,
+          "version": 1,
+          "created_at": "2026-12-24T00:00:00.000Z",
+          "updated_at": "2026-12-24T00:00:00.000Z",
+          "updated_by": null,
+          "archived_at": null,
+          "versions": []
+        }
+      ]
+    }
+  ],
+  "proposals": [],
+  "findings": []
+}

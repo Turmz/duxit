@@ -69,12 +69,13 @@ Schema URLs never stop working. A new schema version gets a new URL.
 Experimental features can change or be removed in any release. Their
 guides say “experimental”. `duxit check`, `baseline` and `explain`
 print a note on standard error when `duxit.json` enables
-`@duxit/unslop`. `duxit init --agent antigravity` prints the same kind of
-note. JSON output stays valid.
+`@duxit/unslop`. `duxit init --agent antigravity` and `duxit import` print
+the same kind of note. JSON output stays valid.
 
 | Feature | Why |
 | --- | --- |
 | [Antigravity CLI hooks](antigravity.md) | Tested only with synthetic events. |
+| [`duxit import`](openpurpose.md) | Tested with a synthetic export, not with the export of a running OpenPurpose server. |
 | [`@duxit/unslop`](unslop.md) | Visual heuristics that are still tuned from real projects. Its rule IDs are stable, but severities, defaults and options can change. |
 
 A feature leaves this list in a minor release after it has been verified.

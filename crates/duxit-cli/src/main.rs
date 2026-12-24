@@ -86,6 +86,16 @@ enum Command {
         /// The proposal id (`duxit propose` prints it). Omit to list them.
         id: Option<String>,
     },
+    /// Experimental: turn an OpenPurpose export into rule proposals. Reads a
+    /// local file only. A person accepts each proposal.
+    Import {
+        /// The exported JSON file.
+        file: PathBuf,
+        /// `<organization>/<project>` in OpenPurpose. Default: `project` in
+        /// the .openpurpose.json beside duxit.json.
+        #[arg(long)]
+        project: Option<String>,
+    },
     /// Print a rule's text, severity and options.
     Explain {
         /// The rule id, for example duxit/no-px.
@@ -204,6 +214,7 @@ fn main() -> ExitCode {
             };
         }
         Command::Propose { file } => propose(&cwd, &file),
+        Command::Import { file, project } => import(&cwd, &file, project),
         Command::Accept { id } => accept(&cwd, id.as_deref()),
         Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
@@ -625,6 +636,55 @@ fn propose(cwd: &Path, file: &Path) -> Result<u8, Error> {
     );
     println!("Tell the person. They accept it with: duxit accept {id}");
     Ok(0)
+}
+
+fn import(cwd: &Path, file: &Path, project: Option<String>) -> Result<u8, Error> {
+    use duxit_core::import::{Outcome, openpurpose};
+    eprintln!("duxit: note: {}", experimental("`duxit import`"));
+    let root = find_root(cwd)?;
+    let read = |path: &Path| {
+        std::fs::read_to_string(path).map_err(|e| Error::new(format!("{}: {e}", path.display())))
+    };
+    // OpenPurpose's own file in a repository: `{"project": "org/slug"}`.
+    let identity = root.join(".openpurpose.json");
+    let project = match project {
+        None if identity.is_file() => {
+            let value: serde_json::Value = serde_json::from_str(&read(&identity)?)
+                .map_err(|e| Error::new(format!("{}: {e}", identity.display())))?;
+            value["project"].as_str().map(String::from)
+        }
+        project => project,
+    };
+    let import = openpurpose(&root, &read(&cwd.join(file))?, project.as_deref())?;
+    let (mut saved, mut refused) = (0, 0);
+    for r in &import.rules {
+        let review = format!("Review: duxit accept {}", proposal::proposal_id(&r.rule));
+        match &r.outcome {
+            Outcome::Proposed => println!("{}: proposed. {review}", r.rule),
+            Outcome::Update => println!(
+                "{}: proposed. It differs from the active rule, and accepting it replaces that rule. {review}",
+                r.rule
+            ),
+            Outcome::Unchanged => println!("{}: unchanged", r.rule),
+            Outcome::Refused(why) => println!("{}: not imported: {why}", r.rule),
+        }
+        if matches!(r.outcome, Outcome::Proposed | Outcome::Update) {
+            saved += 1;
+            if r.narrower {
+                println!(
+                    "  Its OpenPurpose scope is limited to some repositories or stacks. Check that it belongs here."
+                );
+            }
+        }
+        refused += usize::from(matches!(r.outcome, Outcome::Refused(_)));
+    }
+    println!(
+        "{}: {saved} proposed, {} unchanged, {refused} not imported. {} without a check.",
+        plural(import.rules.len(), "rule"),
+        import.rules.len() - saved - refused,
+        plural(import.guidance, "guideline"),
+    );
+    Ok(if refused > 0 { 1 } else { 0 })
 }
 
 fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
