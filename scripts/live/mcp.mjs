@@ -99,7 +99,8 @@ async function session(name, exe, duxit, proposals) {
     let output = ""
     for (const s of [child.stdout, child.stderr]) s.on("data", d => (output += d))
     const timer = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 60_000)
-    await new Promise((done, fail) => child.on("close", done).on("error", fail)).finally(() => clearTimeout(timer))
+    const [code, signal] = await new Promise((done, fail) => child.on("close", (...end) => done(end)).on("error", fail)).finally(() => clearTimeout(timer))
+    assert.equal(code, 0, `${name} ended with ${signal ?? `exit code ${code}`}:\n${output.slice(-2000)}`)
 
     const { requests } = model
     assert.equal(requests.length, steps.length + 1, `${name} did not finish:\n${output.slice(-2000)}`)
