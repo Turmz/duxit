@@ -141,8 +141,10 @@ depend on marketplace approval, a hosted rules service or another linter.
   export into proposals. [Tests](crates/duxit-cli/tests/import.rs) cover repeat
   imports, conflicts and missing fixtures. There is no `openPurpose` setting:
   local checks stay offline and policy changes stay in pull requests.
-- **ESLint bridge.** Revisit if teams need Duxit findings inside an existing
-  ESLint workflow. Keep one rule engine and compare the results with the CLI.
+- **ESLint bridge.** An experimental [ESLint plugin](docs/eslint.md) shows the
+  findings of the project's own `duxit`. It has no rules.
+  [Tests](npm/eslint-plugin/test/plugin.test.js) compare it with the CLI. The
+  owner publishes it to npm.
 
 ## How to maintain this roadmap
 

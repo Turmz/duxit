@@ -76,6 +76,7 @@ the same kind of note. JSON output stays valid.
 | --- | --- |
 | [Antigravity CLI hooks](antigravity.md) | Tested only with synthetic events. |
 | [`duxit import`](openpurpose.md) | Tested with a synthetic export, not with the export of a running OpenPurpose server. |
+| [`@duxit/eslint-plugin`](eslint.md) | New, and not on npm yet. It has its own version number. |
 | [`@duxit/unslop`](unslop.md) | Visual heuristics that are still tuned from real projects. Its rule IDs are stable, but severities, defaults and options can change. |
 
 A feature leaves this list in a minor release after it has been verified.

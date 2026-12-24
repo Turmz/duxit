@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New experimental [ESLint plugin](docs/eslint.md): it shows Duxit's findings
+  in ESLint. It runs the project's own `duxit` and has no rules. It is not on
+  npm yet.
 - New experimental command: [`duxit import`](docs/openpurpose.md) turns
   OpenPurpose guidelines that contain a check into rule proposals. Each rule
   needs a passing and a failing example, and a person still accepts it.
