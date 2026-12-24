@@ -3193,18 +3193,18 @@ const ok = 'var(--app-live)';"#
 /// with a JavaScript rule and a baseline that 0.4.2 wrote. Every difference
 /// from the findings 0.4.2 recorded must be listed here and in
 /// docs/migration.md.
-#[test]
-fn upgrade_from_0_4_2_changes_only_documented_findings() {
-    type Row = (String, String, u64, u64, String, bool, bool);
+/// Rule, path, line, column, severity, blocking, baselined.
+type Row = (String, String, u64, u64, String, bool, bool);
+
+/// The findings that `version` reported in its migration project, and those
+/// of this build. Both runs must block.
+fn upgraded(version: &str) -> (Vec<Row>, Vec<Row>) {
     let migration = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/migration");
-    let before: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(migration.join("v0.4.2.json")).unwrap())
-            .unwrap();
-    let before: Vec<Row> = serde_json::from_value(before["problems"].clone()).unwrap();
-    let out = duxit(&migration.join("v0.4.2"), &["check", "--format", "json"]);
-    // Still blocks: the plugin rule finds a new problem in both versions.
+    let before = std::fs::read_to_string(migration.join(format!("{version}.json"))).unwrap();
+    let before: serde_json::Value = serde_json::from_str(&before).unwrap();
+    let out = duxit(&migration.join(version), &["check", "--format", "json"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
-    let after: Vec<Row> = json(&out)["problems"]
+    let after = json(&out)["problems"]
         .as_array()
         .unwrap()
         .iter()
@@ -3221,6 +3221,23 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
             .unwrap()
         })
         .collect();
+    (
+        serde_json::from_value(before["problems"].clone()).unwrap(),
+        after,
+    )
+}
+
+#[test]
+fn upgrade_from_0_6_0_changes_no_finding() {
+    let (mut before, mut after) = upgraded("v0.6.0");
+    before.sort();
+    after.sort();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn upgrade_from_0_4_2_changes_only_documented_findings() {
+    let (before, after) = upgraded("v0.4.2");
     let row = |rule: &str, path: &str, line, column, severity: &str, blocking| -> Row {
         (
             rule.into(),

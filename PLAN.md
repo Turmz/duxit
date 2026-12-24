@@ -123,10 +123,12 @@ change when applying it automatically could alter behavior.
   can run without publishing, and runs all six binaries on their own platform.
   [Published packages](.github/workflows/published.yml) tests fresh-cache `npx`
   and local installs from npm on the same six. See the [record](docs/release.md#record).
-- [ ] **Cut a release candidate.** Run the full CI matrix, rule fixtures,
-  package smoke tests and [single-file performance test](crates/duxit-cli/tests/cli.rs).
-  Test a fresh project and an upgrade. Resolve or explicitly document
-  compatibility findings before tagging 1.0.0.
+- [x] **Prepare the release candidate.** The version is 1.0.0-rc.1. The
+  [release checks](docs/release.md#release-candidate) record the tests, a fresh
+  project, upgrades from 0.4.2 and [0.6.0](tests/migration/v0.6.0/), rollback,
+  performance and the known limits. Candidates go to npm's `next` tag.
+- [ ] **Publish the candidate, then 1.0.0.** Only the owner can tag. Resolve
+  the open review comments first.
 
 ## Parallel work and optional features
 

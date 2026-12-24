@@ -22,7 +22,7 @@
     "node": ">=20.19"
   },
   "peerDependencies": {
-    "@duxit/cli": ">=0.6.0",
+    "@duxit/cli": ">=0.6.0 || >=1.0.0-rc.1",
     "eslint": ">=9"
   },
   "scripts": {

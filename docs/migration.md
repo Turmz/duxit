@@ -1,4 +1,15 @@
-# Upgrading from 0.4.x
+# Upgrading to 1.0.0
+
+## From 0.6.0
+
+Upgrade `@duxit/cli`. Nothing else is needed: `duxit.json`, rules, plugins and the baseline stay
+as they are, and no finding changes. The test `upgrade_from_0_6_0_changes_no_finding` checks this
+on a [project](../tests/migration/v0.6.0/) with a baseline, both written with the published 0.6.0
+binary. To go back, install 0.6.0 again: it reads a baseline that 1.0.0-rc.1 wrote.
+
+From 0.5.x, the 0.6.0 rows in the table below apply too.
+
+## From 0.4.x
 
 This guide covers an upgrade from Duxit 0.4.2 to the current source. The
 [migration fixture](../tests/migration/v0.4.2/) is a project set up with
@@ -9,7 +20,7 @@ reported. The test `upgrade_from_0_4_2_changes_only_documented_findings`
 fails if any finding in this fixture changes in a way it does not list.
 The table below also has changes that the fixture does not cover.
 
-## What stays the same
+### What stays the same
 
 - `duxit.json`, rule files and plugins from 0.4.2 load without changes.
   The schema URLs stay the same.
@@ -18,7 +29,7 @@ The table below also has changes that the fixture does not cover.
   the 0.4.2 baseline stay baselined.
 - Exit codes keep their meaning.
 
-## Intentional changes
+### Intentional changes
 
 | Change | Release | Effect in strict mode |
 | --- | --- | --- |
@@ -33,7 +44,7 @@ The table below also has changes that the fixture does not cover.
 
 See the [changelog](../CHANGELOG.md) for every change.
 
-## Steps
+### Steps
 
 1. Upgrade the `@duxit/cli` package, or the binary.
 2. Build generated inputs such as token files and translations, as CI does.
@@ -44,7 +55,7 @@ See the [changelog](../CHANGELOG.md) for every change.
 5. To keep `duxit/no-join-comma` blocking, set
    `"rules": {"duxit/no-join-comma": {"severity": "error"}}`.
 
-## Rollback
+### Rollback
 
 Install 0.4.2 again. It reads a baseline written by the current version.
 Problems that the upgrade removed, such as the false syntax errors and

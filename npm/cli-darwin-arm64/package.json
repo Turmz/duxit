@@ -1,6 +1,6 @@
 {
   "name": "@duxit/cli-darwin-arm64",
-  "version": "0.6.0",
+  "version": "1.0.0-rc.1",
   "description": "The duxit binary for macOS arm64. Install `@duxit/cli` instead.",
   "license": "MIT",
   "repository": {

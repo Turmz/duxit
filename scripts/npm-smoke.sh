@@ -67,13 +67,14 @@ mv "$work/project/node_modules/@opticaal/duxit-rules" "$work/plugin"
 rm -rf "$work/project/node_modules"
 cd "$work/project"
 npm init -y >/dev/null
-npm install --no-audit --no-fund @duxit/cli "$work/plugin" >/dev/null
+version="$(node -p 'require(process.argv[1]).version' "$repo/npm/duxit/package.json")"
+npm install --no-audit --no-fund "@duxit/cli@$version" "$work/plugin" >/dev/null
 test -f node_modules/@opticaal/duxit-rules/package.json
 case "$key" in win32-*) test -f "node_modules/@duxit/cli-$key/duxit.exe" ;; *) test -x "node_modules/@duxit/cli-$key/duxit" ;; esac
 test "$(ls node_modules/@duxit)" = "$(printf 'cli\ncli-%s' "$key")"
 test -x node_modules/.bin/duxit
 
-npx --no-install duxit --version
+test "$(npx --no-install duxit --version)" = "duxit $version"
 node "$repo/scripts/baseline-adoption.mjs"
 npx --no-install duxit init --agent codex --mcp
 # Exercise the generated command, including shell quoting and JSON stdin.
