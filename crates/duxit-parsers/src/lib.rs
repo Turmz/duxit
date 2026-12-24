@@ -14,26 +14,22 @@ pub mod template;
 pub mod typescript;
 pub mod vue;
 
+thread_local!(static PARSING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// This thread is in a parse whose panic is caught. A program's panic hook can
+/// stay silent then: the panic becomes a [`SyntaxError`].
+pub fn panic_is_caught() -> bool {
+    PARSING.get()
+}
+
 /// Run a parse that uses Biome, which can panic on broken input such as a
 /// half-typed `{#each`. One such file must not stop the check of the others.
-/// `None`: it panicked, and nothing was printed.
+/// `None`: it panicked.
 fn catch_panic<T>(parse: impl FnOnce() -> T) -> Option<T> {
-    use std::cell::Cell;
-    use std::panic;
-    thread_local!(static QUIET: Cell<bool> = const { Cell::new(false) });
-    static HOOK: std::sync::Once = std::sync::Once::new();
-    HOOK.call_once(|| {
-        let print = panic::take_hook();
-        panic::set_hook(Box::new(move |info| {
-            if !QUIET.get() {
-                print(info);
-            }
-        }));
-    });
-    let outer = QUIET.replace(true);
+    let outer = PARSING.replace(true);
     // Safe to assert: a failed parse leaves nothing behind that is used again.
-    let result = panic::catch_unwind(panic::AssertUnwindSafe(parse));
-    QUIET.set(outer);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse));
+    PARSING.set(outer);
     result.ok()
 }
 
