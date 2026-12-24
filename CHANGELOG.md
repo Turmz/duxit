@@ -8,6 +8,8 @@
 - New experimental command: [`duxit import`](docs/openpurpose.md) turns
   OpenPurpose guidelines that contain a check into rule proposals. Each rule
   needs a passing and a failing example, and a person still accepts it.
+- `duxit accept` shows control characters in a proposal as text, so a proposal
+  cannot hide a part of itself in the terminal.
 - The VS Code extension has a store listing: an icon, a new README with a
   picture, and a statement that it is off in Restricted Mode. The README
   named the wrong npm package. It is `@duxit/cli`.

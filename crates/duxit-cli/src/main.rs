@@ -91,7 +91,7 @@ enum Command {
     Import {
         /// The exported JSON file.
         file: PathBuf,
-        /// `<organization>/<project>` in OpenPurpose. Default: `project` in
+        /// `<organization>/<project>` or `<project>` in OpenPurpose. Default: `project` in
         /// the .openpurpose.json beside duxit.json.
         #[arg(long)]
         project: Option<String>,
@@ -670,10 +670,8 @@ fn import(cwd: &Path, file: &Path, project: Option<String>) -> Result<u8, Error>
         }
         if matches!(r.outcome, Outcome::Proposed | Outcome::Update) {
             saved += 1;
-            if r.narrower {
-                println!(
-                    "  Its OpenPurpose scope is limited to some repositories or stacks. Check that it belongs here."
-                );
+            for note in &r.notes {
+                println!("  {note}");
             }
         }
         refused += usize::from(matches!(r.outcome, Outcome::Refused(_)));
@@ -708,7 +706,7 @@ fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
     }
     // Show the rule as it is now: what is accepted is what the person read.
     let text = proposal::read(&root, id)?;
-    println!("{}", text.trim_end());
+    println!("{}", proposal::visible(text.trim_end()));
     print!("\nAccept this rule into {RULES_DIR}/? [y/N] ");
     std::io::Write::flush(&mut std::io::stdout()).ok();
     let mut answer = String::new();

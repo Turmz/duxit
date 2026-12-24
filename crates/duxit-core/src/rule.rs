@@ -169,6 +169,14 @@ impl Globs {
     }
 }
 
+/// Does `body` have a ```check block, as [`Rule::parse`] reads it?
+pub fn has_check(body: &str) -> bool {
+    Parser::new(body).any(|event| {
+        matches!(event, Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
+            if info.split_whitespace().next() == Some("check"))
+    })
+}
+
 impl Rule {
     /// Parse a rule file. `what` names the file in error messages.
     pub fn parse(text: &str, what: &str) -> Result<Self> {
