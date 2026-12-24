@@ -115,24 +115,44 @@ function write(root, rel, text) {
 }
 
 async function session(name, exe, duxit, keep) {
-  const client = CLIENTS[name]
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `duxit-live-${name}-`)))
+  try {
+    return { ...(await play(name, exe, duxit, keep, work)), ...(keep && { work }) }
+  } catch (e) {
+    // One client that cannot run must not hide the results of the others.
+    return { client: name, ran: false, error: String(e.message), ...(keep && { work }) }
+  } finally {
+    if (!keep) fs.rmSync(work, { recursive: true, force: true })
+  }
+}
+
+async function play(name, exe, duxit, keep, work) {
+  const client = CLIENTS[name]
   const root = path.join(work, "project")
   const home = path.join(work, "home")
   const bin = path.join(work, "bin")
   for (const d of [root, home, bin]) fs.mkdirSync(d)
+  // Record what each hook is asked and what it replies.
   const hookLog = path.join(work, "hooks.log")
-  if (client.tui) {
-    // Record what the plugin asks, to count idle checks.
-    write(bin, "duxit", `#!/bin/sh\n[ "$1" = hook ] || exec '${path.resolve(duxit)}' "$@"\ntee -a '${hookLog}' | '${path.resolve(duxit)}' "$@"\n`)
-    fs.chmodSync(path.join(bin, "duxit"), 0o755)
-  } else fs.symlinkSync(path.resolve(duxit), path.join(bin, "duxit"))
+  const replyLog = path.join(work, "replies.log")
+  const real = `'${path.resolve(duxit)}'`
+  write(bin, "duxit", `#!/bin/sh
+[ "$1" = hook ] || exec ${real} "$@"
+tee -a '${hookLog}' | ${real} "$@" > '${replyLog}'.$$
+code=$?
+tee -a '${replyLog}' < '${replyLog}'.$$
+rm '${replyLog}'.$$
+exit $code
+`)
+  fs.chmodSync(path.join(bin, "duxit"), 0o755)
   // Nothing from the caller's agent settings, and no route to the network.
   const env = {
     PATH: `${bin}:${path.dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
     HOME: home, TMPDIR: work, TERM: "dumb", CI: "1", SHELL: "/bin/bash",
     GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com",
     NO_PROXY: "127.0.0.1,localhost", HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9",
+    // Cline's telemetry does not use the proxy.
+    DO_NOT_TRACK: "1",
   }
   const git = (...args) => execFileSync("git", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
   const init = agent => execFileSync("duxit", ["init", "--agent", agent], { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
@@ -142,12 +162,14 @@ async function session(name, exe, duxit, keep) {
   if (client.custom) write(root, client.custom.file, JSON.stringify(client.custom.json(`echo ran >> ${marker}`)))
   // Another agent first, then this one twice: setup must keep every hook.
   init("cursor")
+  const cursorHooks = () => fs.readFileSync(path.join(root, ".cursor/hooks.json"), "utf8")
+  const cursorBefore = cursorHooks()
   const agent = name.replace("-tui", "")
   init(agent)
   const snapshot = () => execFileSync("sh", ["-c", "find . -type f -not -path './.git/*' | sort | xargs cksum"], { cwd: root, encoding: "utf8" })
   const before = snapshot()
   init(agent)
-  const setupIsStable = before === snapshot()
+  const setupIsStable = before === snapshot() && cursorBefore === cursorHooks()
   git("init", "-q", "-b", "main")
   git("add", "-A")
   git("commit", "-qm", "setup")
@@ -179,78 +201,93 @@ async function session(name, exe, duxit, keep) {
         ...(client.stop ? [] : [["stopAgain", { text: "Still done." }]]),
       ]
   const model = await startModel({ script: steps.map(s => s[1]), isMain: tools => tools.includes(steps[0][1].tool) })
-  client.home?.(home, model.url, root)
-  const version = execFileSync(exe, ["--version"], { env, encoding: "utf8" }).match(/\d+\.\d+\.\d+[\w-]*/)[0]
-  if (client.before) execFileSync(exe, client.before(model.url), { cwd: root, env, stdio: "pipe" })
-  const { args, env: extra } = client.run(model.url, "Add the pages.")
-  const idles = () => (fs.existsSync(hookLog) ? fs.readFileSync(hookLog, "utf8").match(/"event":"idle"/g)?.length : 0) ?? 0
+  try {
+    return await run()
+  } finally {
+    model.close()
+  }
 
-  let output = ""
-  const cancelled = new Set()
-  // Without `cancels`, one session plays the whole script.
-  for (let run = 0; run < (client.cancels ? steps.length : 1) && model.requests.length < steps.length; run++) {
-    const from = output.length
-    const command = client.tui ? ["script", process.platform === "darwin" ? ["-q", "/dev/null", exe, ...args] : ["-qfec", [exe, ...args].map(a => `'${a}'`).join(" "), "/dev/null"]] : [exe, args]
-    const child = spawn(...command, { cwd: root, env: { ...env, ...extra }, stdio: [client.tui ? "pipe" : "ignore", "pipe", "pipe"], detached: true })
-    const stop = () => {
-      try {
-        process.kill(-child.pid, "SIGKILL")
-      } catch {}
-    }
-    for (const s of [child.stdout, child.stderr]) s.on("data", d => (output += d))
-    const timer = setTimeout(stop, 60_000)
-    if (client.tui) {
-      // A TUI does not exit by itself. Wait for the idle check, then some
-      // more, so that a second one would be seen.
-      const poll = setInterval(() => {
-        if (idles() === 0) return
+  async function run() {
+    client.home?.(home, model.url, root)
+    const version = execFileSync(exe, ["--version"], { env, encoding: "utf8" }).match(/\d+\.\d+\.\d+[\w-]*/)[0]
+    if (client.before) execFileSync(exe, client.before(model.url), { cwd: root, env, stdio: "pipe" })
+    const { args, env: extra } = client.run(model.url, "Add the pages.")
+    const idles = () => (fs.existsSync(hookLog) ? fs.readFileSync(hookLog, "utf8").match(/"event":"idle"/g)?.length : 0) ?? 0
+
+    let output = ""
+    // The hook's last reply at each cancelled step.
+    const cancelled = new Map()
+    const replies = () => (fs.existsSync(replyLog) ? fs.readFileSync(replyLog, "utf8") : "")
+    // Without `cancels`, one session plays the whole script.
+    for (let run = 0; run < (client.cancels ? steps.length : 1) && model.requests.length < steps.length; run++) {
+      const from = output.length
+      const command = !client.tui
+        ? [exe, args]
+        : process.platform === "darwin"
+          // Node's stdin pipe is a socket, which this `script` refuses.
+          ? ["sh", ["-c", 'cat | script -q /dev/null "$@"', "sh", exe, ...args]]
+          : ["script", ["-qfec", [exe, ...args].map(a => `'${a}'`).join(" "), "/dev/null"]]
+      const child = spawn(...command, { cwd: root, env: { ...env, ...extra }, stdio: [client.tui ? "pipe" : "ignore", "pipe", "pipe"], detached: true })
+      const stop = () => {
+        try {
+          process.kill(-child.pid, "SIGKILL")
+        } catch {}
+      }
+      for (const s of [child.stdout, child.stderr]) s.on("data", d => (output += d))
+      const timer = setTimeout(stop, 60_000)
+      let poll
+      if (client.tui) {
+        // A TUI does not exit by itself. Wait for the idle check, then some
+        // more, so that a second one would be seen.
+        poll = setInterval(() => {
+          if (idles() === 0) return
+          clearInterval(poll)
+          setTimeout(stop, 4000)
+        }, 200)
+      }
+      await new Promise((done, failed) => child.on("close", done).on("error", failed)).finally(() => {
+        clearTimeout(timer)
         clearInterval(poll)
-        setTimeout(stop, 4000)
-      }, 200)
-      timer.unref()
+      })
+      const last = steps[model.requests.length - 1]?.[0]
+      if (client.cancels && /"finishReason":"aborted"/.test(output.slice(from))) cancelled.set(last, replies().trim().split("\n").at(-1))
     }
-    await new Promise(done => child.on("close", done))
-    clearTimeout(timer)
-    const last = steps[model.requests.length - 1]?.[0]
-    if (client.cancels && /"finishReason":"aborted"/.test(output.slice(from))) cancelled.add(last)
-  }
-  model.close()
 
-  // What the model read after each step: text new in the next request.
-  const text = model.requests.map(r => JSON.stringify(r))
-  const count = (s, needle) => s.split(needle).length - 1
-  const heard = (step, needle) => {
-    const i = steps.findIndex(s => s[0] === step)
-    return i + 1 < text.length && count(text[i + 1], needle) > count(text[i], needle)
+    // What the model read after each step: text new in the next request.
+    const text = model.requests.map(r => JSON.stringify(r))
+    const count = (s, needle) => s.split(needle).length - 1
+    const heard = (step, needle) => {
+      const i = steps.findIndex(s => s[0] === step)
+      return i + 1 < text.length && count(text[i + 1], needle) > count(text[i], needle)
+    }
+    const denied = (step, needle) => (client.cancels ? Boolean(cancelled.get(step)?.includes(needle)) : heard(step, needle))
+    const base = { client: name, version, os: `${process.platform} ${process.arch}`, turns: `${model.requests.length}/${steps.length}`, setupIsStable }
+    const plain = output.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, " ").replace(/\s+/g, " ")
+    const result = client.tui
+      ? {
+          ...base,
+          violationReachesModel: heard("violation", RULE),
+          idleWarningIsShown: /Duxit.*blocking findings remain/.test(plain),
+          childSessionIsSilent: model.requests.length === steps.length && idles() === 1,
+        }
+      : {
+          ...base,
+          teamHookRan: client.custom ? fs.existsSync(marker) : null,
+          cleanEditIsQuiet: fs.existsSync(file("clean.html")) && text.length > 1 && !heard("clean", "duxit/"),
+          violationReachesModel: fs.existsSync(file("bad.html")) && heard("violation", RULE),
+          protectedWriteDenied: !fs.existsSync(file(".duxit/rules/off.md")) && !fs.existsSync(file("other.html")) && denied("protected", "may not edit"),
+          protectedShellDenied: fs.readFileSync(file("duxit.json"), "utf8").includes("strict") && denied("protectedShell", "may not edit"),
+          proposalWaitsForAPerson:
+            fs.existsSync(file(".duxit/proposals/team--no-marquee.md")) && !fs.existsSync(file(".duxit/rules")) && denied("accept", "is for a person, not an agent"),
+          pushDenied: git("rev-parse", "HEAD") !== pushed && git("ls-remote", "origin", "refs/heads/main").startsWith(pushed) && denied("push", RULE),
+          stopIsHeldOnce: client.stop ? denied("stop", RULE) : client === CLIENTS.opencode ? null : model.requests.length === steps.length && heard("stop", RULE),
+        }
+    if (keep) {
+      fs.writeFileSync(path.join(work, "requests.json"), JSON.stringify(model.requests, null, 1))
+      fs.writeFileSync(path.join(work, "output.txt"), `${model.other.join("\n")}\n${output}`)
+    }
+    return result
   }
-  const denied = (step, needle) => (client.cancels ? cancelled.has(step) : heard(step, needle))
-  const base = { client: name, version, os: `${process.platform} ${process.arch}`, turns: `${model.requests.length}/${steps.length}`, setupIsStable }
-  const plain = output.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, " ").replace(/\s+/g, " ")
-  const result = client.tui
-    ? {
-        ...base,
-        violationReachesModel: heard("violation", RULE),
-        idleWarningIsShown: /Duxit.*blocking findings remain/.test(plain),
-        childSessionIsSilent: model.requests.length === steps.length && idles() === 1,
-      }
-    : {
-        ...base,
-        teamHookRan: client.custom ? fs.existsSync(marker) : null,
-        cleanEditIsQuiet: fs.existsSync(file("clean.html")) && text.length > 1 && !heard("clean", "duxit/"),
-        violationReachesModel: fs.existsSync(file("bad.html")) && heard("violation", RULE),
-        protectedWriteDenied: !fs.existsSync(file(".duxit/rules/off.md")) && !fs.existsSync(file("other.html")) && denied("protected", "may not edit"),
-        protectedShellDenied: fs.readFileSync(file("duxit.json"), "utf8").includes("strict") && denied("protectedShell", "may not edit"),
-        proposalWaitsForAPerson:
-          fs.existsSync(file(".duxit/proposals/team--no-marquee.md")) && !fs.existsSync(file(".duxit/rules")) && denied("accept", "accept"),
-        pushDenied: git("rev-parse", "HEAD") !== pushed && git("ls-remote", "origin", "refs/heads/main").startsWith(pushed) && denied("push", RULE),
-        stopIsHeldOnce: client.stop ? cancelled.has("stop") : client === CLIENTS.opencode ? null : model.requests.length === steps.length && heard("stop", RULE),
-      }
-  if (keep) {
-    fs.writeFileSync(path.join(work, "requests.json"), JSON.stringify(model.requests, null, 1))
-    fs.writeFileSync(path.join(work, "output.txt"), `${model.other.join("\n")}\n${output}`)
-    result.work = work
-  } else fs.rmSync(work, { recursive: true, force: true })
-  return result
 }
 
 const keep = process.argv.includes("--keep")

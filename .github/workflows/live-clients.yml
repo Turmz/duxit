@@ -45,4 +45,4 @@ jobs:
           b="$RUNNER_TEMP/clients/node_modules/.bin"
           node scripts/live/clients.mjs target/release/duxit \
             "claude=$b/claude" "codex=$b/codex" "gemini=$b/gemini" "copilot=$b/copilot" \
-            "opencode=$b/opencode" "opencode-tui=$b/opencode" "cline=$b/cline"
+            "opencode=$b/opencode" "opencode-tui=$b/opencode" "cline=$b/../cline/bin/cline"
