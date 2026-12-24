@@ -70,7 +70,9 @@ node scripts/live/clients.mjs target/release/duxit \
 ```
 
 Client names are `claude`, `codex`, `gemini`, `copilot`, `opencode`,
-`opencode-tui` and `cline`. Each session uses a temporary home folder and a
-closed proxy, so it does not read your settings or reach the network. Add
+`opencode-tui` and `cline`. npm makes no `.bin/cline`: use
+`node_modules/cline/bin/cline`. Each session uses a temporary home folder, so
+it does not read your settings. A closed proxy and `DO_NOT_TRACK=1` keep the
+clients off the network. A client that ignores both can still reach it. Add
 `--keep` to keep the workspace, the model requests and the output. The exit
 code is 1 when a check fails.

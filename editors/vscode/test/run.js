@@ -1,9 +1,9 @@
-// Installs the packaged duxit.vsix in a real VS Code with a clean profile and
+// Packages the extension and installs it in a real VS Code with a clean profile and
 // runs a suite inside it. Usage:
 //   node test/run.js <duxit binary> [suite|latency]
 // VSCODE_PATH: a VS Code executable to use in place of the download.
 "use strict";
-const { spawnSync } = require("node:child_process");
+const { execSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -47,6 +47,8 @@ function large(ws) {
   const cli = resolveCliPathFromVSCodeExecutablePath(vscodeExecutablePath);
   const vsix = path.resolve(__dirname, "../duxit.vsix");
   const quote = (s) => (process.platform === "win32" ? `"${s}"` : s);
+  // Always package again: an old .vsix would test old code.
+  execSync("npm run package", { cwd: path.join(__dirname, ".."), stdio: "inherit" });
   const install = spawnSync(quote(cli), [...profile, "--no-sandbox", "--install-extension", vsix].map(quote), {
     encoding: "utf8",
     shell: process.platform === "win32",

@@ -106,8 +106,8 @@ Linux x64. A scripted local model chose the tool calls. In both clients:
 
 | Check | Result |
 | --- | --- |
-| `check` on a saved file | The same findings as `duxit check` |
-| `check` on an unsaved draft | The same findings as `duxit check` on a file with that text. The saved file did not change |
+| `check` on a saved file | The same report as `duxit check --phase edit`, word for word |
+| `check` on an unsaved draft | The same report as for a saved file with that text. The saved file did not change |
 | Default server | Offers three tools. `propose` is not one of them |
 | `--allow-proposals` | Saves the proposal. The rule is not active, and `duxit accept` refuses to run without a terminal |
 

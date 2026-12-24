@@ -1,6 +1,7 @@
 // Check a version on npm as a user gets it: all seven packages, `npx` with an
 // empty cache, and a local install that finds a planted problem. Usage:
-//   node scripts/published.mjs [version]     (default: npm's `latest`)
+//   node scripts/published.mjs [version] [--wait]     (default: npm's `latest`)
+// `--wait`: right after a release, npm can take minutes to serve the launcher.
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
@@ -10,14 +11,16 @@ import path from "node:path"
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "duxit-published-"))
 const key = `${process.platform}-${process.arch}`
 
-function run(cwd, command, args, status = 0) {
-  // npm and npx are .cmd files on Windows, which need a shell.
-  const r = spawnSync(command, args, {
+// npm and npx are .cmd files on Windows, which need a shell.
+const spawn = (cwd, command, args) =>
+  spawnSync(command, args, {
     cwd,
     encoding: "utf8",
     shell: process.platform === "win32",
     env: { ...process.env, npm_config_cache: path.join(work, "cache"), npm_config_prefer_online: "true", npm_config_update_notifier: "false" },
   })
+function run(cwd, command, args, status = 0) {
+  const r = spawn(cwd, command, args)
   assert.equal(r.status, status, `${command} ${args.join(" ")}: exit ${r.status}\n${r.error ?? ""}${r.stdout}${r.stderr}`)
   return r.stdout.trim()
 }
@@ -31,6 +34,14 @@ try {
   // An exact version only: this value reaches a shell on Windows.
   const asked = (process.argv[2] || "latest").replace(/^v/, "")
   assert.match(asked, /^(latest|\d+\.\d+\.\d+(-[\w.]+)?)$/, "not a version")
+  if (process.argv.includes("--wait")) {
+    // Download it: the metadata can appear before the file. Ten minutes at most.
+    for (let i = 0; spawn(work, "npm", ["pack", `@duxit/cli@${asked}`]).status !== 0; i++) {
+      assert.ok(i < 20, `npm does not serve @duxit/cli@${asked}`)
+      console.log(`Waiting for @duxit/cli@${asked}`)
+      await new Promise(done => setTimeout(done, 30_000))
+    }
+  }
   const view = id => JSON.parse(run(work, "npm", ["view", id, "--json"]))
   const main = view(`@duxit/cli@${asked}`)
   const { version } = main

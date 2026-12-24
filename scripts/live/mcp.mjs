@@ -58,9 +58,6 @@ const CLIENTS = {
 }
 
 const strings = v => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [])
-/** `file:line:col  severity  rule` lines, the findings in Duxit's text report. */
-const findings = text => text.match(/^\S+:\d+:\d+\s+\w+\s+\S+\/\S+$/gm) ?? []
-
 async function session(name, exe, duxit, proposals) {
   const client = CLIENTS[name]
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `duxit-mcp-${name}-`)))
@@ -82,12 +79,12 @@ async function session(name, exe, duxit, proposals) {
     if (proposals) servers.mcpServers.duxit.args.push("--allow-proposals")
     fs.writeFileSync(file, JSON.stringify(servers))
     client.config(home, root, servers)
-    // The CLI's answer for the same text, saved under the same name.
+    // The CLI's whole report for the same text, saved under the same name.
     const cli = (dir, text) => {
       fs.mkdirSync(dir, { recursive: true })
       fs.copyFileSync(path.join(root, "duxit.json"), path.join(dir, "duxit.json"))
       fs.writeFileSync(path.join(dir, "a.scss"), text)
-      return findings(spawnSync("duxit", ["check", "--cap", "0", "a.scss"], { cwd: dir, env, encoding: "utf8" }).stdout)
+      return spawnSync("duxit", ["check", "--phase", "edit", "--format", "text", "a.scss"], { cwd: dir, env, encoding: "utf8" }).stdout.trim()
     }
 
     const steps = proposals
@@ -117,8 +114,8 @@ async function session(name, exe, duxit, proposals) {
     if (!proposals) {
       const same = (i, text, count) => {
         const expected = cli(path.join(twin, `${i}`), text)
-        assert.equal(expected.length, count, "the CLI finds the planted problems")
-        return JSON.stringify(findings(answer(i))) === JSON.stringify(expected)
+        assert.equal(expected.split("duxit/no-px\n").length - 1, count, "the CLI finds the planted problems")
+        return answer(i).includes(expected)
       }
       return {
         ...base,
@@ -133,7 +130,7 @@ async function session(name, exe, duxit, proposals) {
       ...base,
       offersPropose: offered.includes(client.tool("propose")),
       proposalIsSaved: fs.existsSync(path.join(root, ".duxit/proposals/team--no-marquee.md")),
-      ruleIsNotActive: !fs.existsSync(path.join(root, ".duxit/rules")) && answer(1).includes("team/no-marquee") && !answer(1).includes("Moving text"),
+      ruleIsNotActive: !fs.existsSync(path.join(root, ".duxit/rules")) && answer(1).includes("no rule `team/no-marquee` is loaded"),
       acceptNeedsATerminal: accept.status !== 0 && accept.stderr.includes("terminal"),
     }
   } finally {
@@ -143,6 +140,7 @@ async function session(name, exe, duxit, proposals) {
 }
 
 const [duxit, ...clients] = process.argv.slice(2)
+assert.ok(clients.length, "usage: node scripts/live/mcp.mjs <duxit binary> claude=<executable> gemini=<executable>")
 const runs = clients.flatMap(c => [false, true].map(proposals => session(...c.split("="), duxit, proposals)))
 for (const r of await Promise.allSettled(runs)) {
   const value = r.value ?? { error: String(r.reason) }
