@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - "scripts/npm-*.sh"
+      - "scripts/baseline-adoption.mjs"
       - "npm/**"
 
 permissions:
@@ -73,7 +74,8 @@ jobs:
       - uses: actions/setup-node@v7
         if: matrix.run
         with:
-          node-version: 22
+          # Once with the npm of the publish job.
+          node-version: ${{ matrix.npm == 'linux-x64' && 24 || 22 }}
       # The `cross-built` job runs the others.
       - name: Publish to a test registry, install and run like a user
         if: matrix.run
