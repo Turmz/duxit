@@ -3259,11 +3259,13 @@ fn a_file_that_crashes_the_parser_does_not_stop_the_check() {
     write("a.svelte", "é{#each");
     write("b.vue", "<template><div#{!important}</template>");
     write("c.svelte", "<p tabindex=\"5\"></p>");
+    // No crash, but an error position inside a character.
+    write("d.svelte", "<p>日本語{#if");
     let out = duxit(dir.path(), &["check", "--format", "json"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(!stderr(&out).contains("panicked"), "{}", stderr(&out));
     let report = json(&out);
-    assert_eq!(report["summary"]["notFullyChecked"], 2);
+    assert_eq!(report["summary"]["notFullyChecked"], 3);
     let problems = report["problems"].as_array().unwrap();
     let found = |path: &str, rule: &str| {
         problems
@@ -3273,6 +3275,58 @@ fn a_file_that_crashes_the_parser_does_not_stop_the_check() {
     assert!(found("a.svelte", "duxit/syntax-error"));
     assert!(found("b.vue", "duxit/syntax-error"));
     assert!(found("c.svelte", "duxit/no-positive-tabindex"));
+    assert!(found("d.svelte", "duxit/syntax-error"));
+}
+
+#[test]
+fn a_parser_crash_keeps_the_baseline() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| std::fs::write(dir.path().join(rel), text).unwrap();
+    write(
+        "duxit.json",
+        r#"{"mode": "strict", "plugins": ["@duxit/standard-rules"], "rules": {
+            "duxit/no-positive-tabindex": {"severity": "error"},
+            "duxit/syntax-error": {"severity": "off"}}}"#,
+    );
+    write("a.svelte", "<p tabindex=\"5\">é</p>");
+    assert!(duxit(dir.path(), &["baseline"]).status.success());
+    write("a.svelte", "<p tabindex=\"5\">é</p>{#each");
+    let out = duxit(dir.path(), &["baseline"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("the parser crashed on a.svelte"));
+    write("a.svelte", "<p tabindex=\"5\">é</p>");
+    assert_eq!(duxit(dir.path(), &["check"]).status.code(), Some(0));
+}
+
+#[test]
+fn a_token_file_that_crashes_the_parser_gives_no_false_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let crash = ":root { --app-ink: black; }\n@layer base );\n";
+    write("duxit.json", r#"{"mode": "strict"}"#);
+    write(
+        ".duxit/rules/known-token.md",
+        "---\nid: team/known-token\nseverity: error\nfiles: [\"src/*.scss\"]\noptions:\n  prefix: \"--app-\"\n  sources: [\"dist/tokens.css\"]\n---\nUse a known token.\n\n```check\nbuiltin: custom-property-defined\n```\n",
+    );
+    write("dist/tokens.css", crash);
+    write("src/a.scss", ".a { color: var(--app-ink); }");
+    let out = duxit(dir.path(), &["check", "--format", "json", "src/a.scss"]);
+    let problems = &json(&out)["problems"];
+    assert_eq!(problems.as_array().unwrap().len(), 1, "{problems}");
+    assert_eq!(problems[0]["rule"], "duxit/missing-input");
+    let message = problems[0]["message"].as_str().unwrap();
+    assert!(message.contains("the parser crashed on dist/tokens.css"));
+
+    // An import of the checked file: the tokens in it are unknown.
+    write("dist/tokens.css", ":root { --app-other: black; }");
+    write("src/_theme.scss", crash);
+    write("src/a.scss", "@use 'theme';\n.a { color: var(--app-ink); }");
+    let out = duxit(dir.path(), &["check", "--format", "json", "src/a.scss"]);
+    assert_eq!(json(&out)["problems"], serde_json::json!([]));
 }
 
 /// The system's default stack overflowed at about 4,000 levels.

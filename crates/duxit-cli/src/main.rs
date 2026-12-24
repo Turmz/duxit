@@ -373,6 +373,12 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
             "baseline unchanged because required inputs are missing",
         ));
     }
+    if !outcome.crashed.is_empty() {
+        return Err(Error::new(format!(
+            "baseline unchanged because the parser crashed on {}: fix that code first",
+            outcome.crashed.join(", ")
+        )));
+    }
     let b = Baseline::from_problems(&outcome.problems);
     b.write(&project.root)?;
     println!(

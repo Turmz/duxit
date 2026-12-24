@@ -9,7 +9,7 @@
 
 use crate::checks::properties::{self, Property};
 use crate::engine::parse_file;
-use duxit_parsers::scss;
+use duxit_parsers::{PARSER_CRASHED, scss};
 use serde::{Deserialize, Serialize};
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -18,7 +18,7 @@ use std::path::{Component, Path, PathBuf};
 /// The cache file, relative to the project root.
 pub const CACHE_FILE: &str = ".duxit/cache/index.json";
 /// Raise this when the parsers extract other facts from the same file.
-const CACHE_VERSION: u32 = 7;
+const CACHE_VERSION: u32 = 8;
 
 /// One `@use`, `@forward` or `@import`: the kind decides which file Sass
 /// loads (`@import` prefers `x.import.scss`).
@@ -54,6 +54,8 @@ pub struct Facts {
     pub ids: Vec<String>,
     /// External templates whose owning component handles keyboard events.
     pub keyboard_templates: Vec<String>,
+    /// The parser crashed, so the facts above are not complete.
+    pub crashed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -635,7 +637,25 @@ impl Index {
     /// and every file it imports, directly or not. Names with `#{...}`
     /// are returned up to the interpolation and end in `*`.
     pub fn defined_with_imports(&self, file: &Path, own: &Facts) -> BTreeSet<String> {
-        let mut out: BTreeSet<String> = own.defines.iter().map(|d| wildcard(d)).collect();
+        let imported = self.imported(file, own);
+        let all = imported.iter().map(|(_, f)| f).chain([own]);
+        all.flat_map(|f| f.defines.iter().map(|d| wildcard(d)))
+            .collect()
+    }
+
+    /// `file` and its imports on which the parser crashed.
+    pub fn crashed(&self, file: &Path, own: &Facts) -> Vec<String> {
+        let imported = self.imported(file, own);
+        let all = imported.iter().map(|(p, f)| (p.as_path(), f));
+        all.chain([(file, own)])
+            .filter(|(_, f)| f.crashed)
+            .map(|(p, _)| self.rel(p))
+            .collect()
+    }
+
+    /// Every stylesheet that `file` imports, directly or not.
+    fn imported(&self, file: &Path, own: &Facts) -> Vec<(PathBuf, Facts)> {
+        let mut out = Vec::new();
         let mut seen = BTreeSet::from([file.to_path_buf()]);
         let mut todo: Vec<(PathBuf, SassImport)> = own
             .imports
@@ -650,8 +670,8 @@ impl Index {
                 continue;
             }
             if let Some(f) = self.facts(&path) {
-                out.extend(f.defines.iter().map(|d| wildcard(d)));
-                todo.extend(f.imports.into_iter().map(|u| (path.clone(), u)));
+                todo.extend(f.imports.iter().map(|u| (path.clone(), u.clone())));
+                out.push((path, f));
             }
         }
         out
@@ -733,9 +753,11 @@ fn facts_of(path: &Path, src: &str) -> Facts {
             ..Facts::default()
         };
     }
-    let (templates, module, sheet) = parse_file(&format!("x.{ext}"), src, &mut Vec::new());
+    let mut errors = Vec::new();
+    let (templates, module, sheet) = parse_file(&format!("x.{ext}"), src, &mut errors);
     let found = properties::collect(src, &templates, module.as_ref(), sheet.as_ref());
     Facts {
+        crashed: errors.iter().any(|e| e.2.contains(PARSER_CRASHED)),
         defines: found.defines,
         imports: found.imports,
         reads: found.reads.iter().map(Property::glob).collect(),

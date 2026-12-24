@@ -13,7 +13,7 @@ pub struct Component {
 
 pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
     crate::catch_panic(|| parse_inner(src, source)).unwrap_or_else(|| Component {
-        errors: vec![crate::parser_stopped()],
+        errors: vec![crate::parser_crashed()],
         ..Default::default()
     })
 }

@@ -59,7 +59,7 @@ impl Hit {
 
 type Options = BTreeMap<String, Value>;
 
-fn strings(options: &Options, key: &str) -> Vec<String> {
+pub(crate) fn strings(options: &Options, key: &str) -> Vec<String> {
     options
         .get(key)
         .and_then(Value::as_array)

@@ -37,10 +37,13 @@ fn catch_panic<T>(parse: impl FnOnce() -> T) -> Option<T> {
     result.ok()
 }
 
-/// The error for a file whose parse panicked.
-fn parser_stopped() -> SyntaxError {
+/// The [`SyntaxError`] message for code whose parse panicked. Nothing in it
+/// was read, and the place is unknown.
+pub const PARSER_CRASHED: &str = "parser crashed on this code, so it was not checked";
+
+fn parser_crashed() -> SyntaxError {
     SyntaxError {
-        message: "the parser stopped here, so this code was not checked".into(),
+        message: PARSER_CRASHED.into(),
         span: None,
     }
 }

@@ -211,7 +211,7 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode, src: &str) -
 /// Parse an Angular template.
 pub fn parse(src: &str) -> Template {
     crate::catch_panic(|| parse_inner(src)).unwrap_or_else(|| Template {
-        errors: vec![crate::parser_stopped()],
+        errors: vec![crate::parser_crashed()],
         ..Default::default()
     })
 }

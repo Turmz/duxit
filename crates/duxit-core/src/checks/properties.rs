@@ -320,6 +320,11 @@ pub(super) fn defined(file: &FileCtx, options: &Options, index: &Index) -> Vec<H
         imports: found.imports,
         ..Default::default()
     };
+    // An import that Duxit could not read may define any of these. That file
+    // has its own problem.
+    if !index.crashed(&file.path, &own).is_empty() {
+        return Vec::new();
+    }
     // Resolve declared generated sources before following any Sass imports.
     let sources = index.files(&strings(options, "sources"));
     let mut defined = index.defined_with_imports(&file.path, &own);
