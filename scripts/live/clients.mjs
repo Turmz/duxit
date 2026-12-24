@@ -292,6 +292,7 @@ exit $code
 
 const keep = process.argv.includes("--keep")
 const [duxit, ...clients] = process.argv.slice(2).filter(a => a !== "--keep")
+if (!clients.length) throw new Error("usage: node scripts/live/clients.mjs <duxit binary> <client>=<executable>...")
 const results = await Promise.all(clients.map(c => {
   const [name, exe] = c.split("=")
   return session(name, exe, duxit, keep)
