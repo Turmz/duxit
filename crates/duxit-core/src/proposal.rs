@@ -15,6 +15,26 @@ pub fn proposal_id(rule_id: &str) -> String {
     rule_id.replace('/', "--")
 }
 
+/// Can `c` make a terminal show something else than the text? Escape codes,
+/// a lone carriage return, and characters that change the text direction.
+pub fn hides_text(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t'))
+        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Proposal `text` for a person to read, with those characters made visible.
+pub fn visible(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.replace("\r\n", "\n").chars() {
+        if hides_text(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Parse and test the rule in `text`. Only a rule whose fixtures pass is
 /// written to `.duxit/proposals/<id>.md`. Returns the id and the test.
 pub fn propose(root: &Path, text: &str, what: &str) -> Result<(String, RuleTest)> {
