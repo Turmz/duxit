@@ -175,14 +175,17 @@ fn main() -> ExitCode {
     // The parsers use the stack for each nested tag, block or bracket. The
     // system's default (1 MB on Windows, 8 MB elsewhere) overflows on deeply
     // nested files, and a crash cannot tell an agent hook to stop a push.
-    // Only the pages that a file needs are used.
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(run)
-        .expect("cannot start a thread")
-        .join()
+    // Only the pages that a file needs are used, but a limit on address space
+    // (`ulimit -v`) can refuse the size: then take less.
+    let spawn = |mb: usize| {
+        let thread = std::thread::Builder::new().stack_size(mb << 20);
+        thread.spawn(run).ok()
+    };
+    match [512, 128, 32].into_iter().find_map(spawn) {
         // The panic was printed. 101 is its usual exit code.
-        .unwrap_or(ExitCode::from(101))
+        Some(thread) => thread.join().unwrap_or(ExitCode::from(101)),
+        None => run(),
+    }
 }
 
 fn run() -> ExitCode {

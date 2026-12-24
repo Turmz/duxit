@@ -3283,6 +3283,18 @@ fn deep_nesting_does_not_crash() {
     }
 }
 
+/// The large stack for deep nesting must not be a condition to start.
+#[cfg(target_os = "linux")]
+#[test]
+fn starts_with_little_address_space() {
+    let run = format!(
+        "ulimit -v 400000; {} --version",
+        env!("CARGO_BIN_EXE_duxit")
+    );
+    let out = Command::new("sh").args(["-c", &run]).output().unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
 /// Rule, path, line, column, severity, blocking, baselined.
 type Row = (String, String, u64, u64, String, bool, bool);
 

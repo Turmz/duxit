@@ -34,6 +34,8 @@ export default [
   { ignores: ["dist/**", "coverage/**"] },
   // Files that ESLint checks too: its findings and Duxit's.
   { files: ["**/*.{js,mjs,cjs,jsx,ts,tsx}"], plugins: { duxit }, processor: "duxit/check" },
+  // JSX is off in ESLint by default.
+  { files: ["**/*.{js,mjs,cjs,jsx}"], languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } } },
   // Files that ESLint has no parser for: only Duxit's findings.
   { files: ["**/*.{html,css,scss,vue,svelte}"], plugins: { duxit }, processor: "duxit/only" },
 ];
