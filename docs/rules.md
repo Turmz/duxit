@@ -175,6 +175,11 @@ Default severity: `warning`. Change it, or skip paths, in `duxit.json`:
 
 `"severity": "off"` turns it off. It can be baselined and ignored inline like any rule.
 
+The end of every report counts these files, also when the cap, the baseline or a `duxit-ignore`
+comment hides the problem: "2 files were not fully checked because of syntax errors". In JSON it is
+`summary.notFullyChecked`. Files where this rule is off or ignored in `duxit.json` are not counted.
+In strict mode, `"severity": "error"` makes such a file block, unless it is baselined or ignored inline.
+
 ## duxit/invalid-ignore
 
 A `duxit-ignore` comment is wrong:

@@ -346,6 +346,19 @@ fn hash(text: &str) -> u64 {
 }
 
 impl Outcome {
+    /// Files with a syntax error: rules may miss problems in them. A baselined
+    /// or suppressed error counts too, because the file is still not read.
+    pub fn not_fully_checked(&self) -> usize {
+        let found = self.problems.iter().map(|p| (&p.rule, &p.path));
+        let suppressed = self.suppressed.iter().map(|s| (&s.rule, &s.path));
+        found
+            .chain(suppressed)
+            .filter(|(rule, _)| *rule == SYNTAX_ERROR_RULE)
+            .map(|(_, path)| path)
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+
     pub fn errors(&self) -> usize {
         self.problems.iter().filter(|p| p.is_error()).count()
     }

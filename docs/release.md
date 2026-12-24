@@ -131,8 +131,8 @@ Run on 2026-12-24 with a release build on Linux x64, unless the row says CI.
 ### Known limits
 
 - **Very deep nesting is not fully checked.** The parsers stop at about 1,000 nested SCSS or CSS
-  blocks and 1,500 nested HTML tags. Problems below that are missed, and only a
-  `duxit/syntax-error` warning says so. For a hard failure, set
+  blocks and 1,500 nested HTML tags. Problems below that are missed. The report says that the
+  file was not fully checked. For a hard failure, set
   `"duxit/syntax-error": { "severity": "error" }` under `rules`.
 - **Clients without a live session.** Cursor, Windsurf, Antigravity, Copilot in VS Code and the
   cloud, and Cline in VS Code were tested only with [replayed events](clients.md).

@@ -320,6 +320,8 @@ impl<'a> Terminal<'a> {
             self.paint("1;31", "ERRORS · non-blocking")
         } else if warnings > 0 {
             self.paint("1;33", "WARNINGS")
+        } else if o.not_fully_checked() > 0 {
+            self.paint("1;33", "NOT FULLY CHECKED")
         } else {
             self.paint("1;32", "✓ Clean")
         };
@@ -347,6 +349,9 @@ impl<'a> Terminal<'a> {
             }
         } else {
             writeln!(out, "{status}  {}", totals.join("  ·  ")).unwrap();
+        }
+        if let Some(note) = duxit_core::report::not_fully_checked(o) {
+            writeln!(out, "{}", self.paint("1;33", &note)).unwrap();
         }
         let fixes = o.problems.iter().filter(|p| p.fix.is_some()).count();
         if fixes > 0 {
