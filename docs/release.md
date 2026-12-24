@@ -82,8 +82,8 @@ problem. To run it for any version, choose **Run workflow**. To check only your 
 ## Rehearse a release
 
 **Actions → Release → Run workflow** on a branch does the checks, builds and tests of step 3, and
-stops before publishing. A pull request that changes the release files does the same. The
-`publish` job runs only for a pushed tag.
+stops before publishing. A pull request that changes `release.yml`, `scripts/npm-*.sh`, `scripts/baseline-adoption.mjs`
+or `npm/` does the same. The `publish` job runs only for a pushed tag.
 
 ### Record
 
@@ -143,13 +143,15 @@ Merge to `master` first, because the README picture comes from there. Then downl
 
 **VS Code Marketplace.** At <https://marketplace.visualstudio.com/manage>, create the publisher
 with the ID `duxit`, then **New extension → Visual Studio Code** and drop the file. This needs
-no token. If the ID is taken, change `publisher` in `package.json` and make a new package.
+no token. If the ID is taken, change `publisher` in `package.json`, make a new package
+with `npm run package`, and use the new ID as the Open VSX namespace below.
 
 **Open VSX** (Cursor, Windsurf and VSCodium). At <https://open-vsx.org>, sign in, sign the
-publisher agreement and create an access token. Then, on Ubuntu or macOS:
+publisher agreement and create an access token. Then, on Ubuntu or macOS, paste
+the token when the first line waits for it (it is not shown or saved):
 
 ```sh
-read -rs OVSX_PAT && export OVSX_PAT   # paste the token: it is not shown or saved
+read -rs OVSX_PAT && export OVSX_PAT
 npx ovsx create-namespace duxit
 npx ovsx publish duxit.vsix
 ```
@@ -167,6 +169,16 @@ step from the owner:
    Actions**. Enter user `Turmz`, repository `duxit`, workflow `release.yml` and environment `npm`.
 2. Make the next release as usual. npm uses the trusted publisher where there is one, and
    `NPM_TOKEN` where there is not. Provenance is added automatically.
-3. When that release is out, delete the `NPM_TOKEN` secret, and its line in `release.yml`.
+3. Check that npm used the trusted publisher for all seven packages. A wrong or missing one falls
+   back to the token without a warning, and only Trusted Publishing adds provenance here. On Ubuntu
+   or macOS, with the new version, each line must show an `https://` address:
+
+   ```sh
+   for p in cli cli-{linux,darwin,win32}-{x64,arm64}; do
+     echo "$p $(npm view "@duxit/$p@<version>" dist.attestations.url)"
+   done
+   ```
+
+4. Then delete the `NPM_TOKEN` secret, and its line in `release.yml`.
 
 Trusted Publishing itself cannot be rehearsed: it works only for a real publish.

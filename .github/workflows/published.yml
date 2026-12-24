@@ -51,4 +51,4 @@ jobs:
           node-version: 22
       - name: This runner is the platform it says
         run: test "$(node -p 'process.platform + "-" + process.arch')" = "$KEY"
-      - run: node scripts/published.mjs "$VERSION"
+      - run: node scripts/published.mjs "$VERSION" ${{ github.event_name == 'workflow_run' && '--wait' || '' }}

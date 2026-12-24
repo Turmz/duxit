@@ -1,6 +1,6 @@
 // Runs inside VS Code, with the extension installed from its package: open a
-// file, wait for duxit's diagnostic, apply its
-// quick fix, and wait for the diagnostic to go away.
+// file, wait for its diagnostic, apply the quick fix, restart the server and
+// fix the rest.
 "use strict";
 const assert = require("node:assert");
 const vscode = require("vscode");
@@ -41,13 +41,19 @@ exports.run = async () => {
   const text = (await vscode.workspace.openTextDocument(uri)).getText();
   assert.strictEqual(text, ".a { padding: 1.5rem; }\n");
 
-  // Restart starts the server again: the problem comes back when typed.
-  await step("restart", () => vscode.commands.executeCommand("duxit.restart"));
   const edit = new vscode.WorkspaceEdit();
   edit.replace(uri, new vscode.Range(0, 14, 0, 20), "24px 16px");
   edit.insert(uri, new vscode.Position(1, 0), "input { font-size: .875rem; }\n");
-  assert.ok(await step("type a new problem", () => vscode.workspace.applyEdit(edit)));
-  await until("two fixes and a preview after restart", () => ours(uri).length === 3);
+  assert.ok(await step("type new problems", () => vscode.workspace.applyEdit(edit)));
+  await until("two fixes and a preview", () => ours(uri).length === 3);
+
+  // Restart clears the problems of the old server, and the new one reports
+  // them again without an edit. VS Code can send both as one event.
+  const counts = [];
+  const sub = vscode.languages.onDidChangeDiagnostics(() => counts.push(ours(uri).length));
+  await step("restart", () => vscode.commands.executeCommand("duxit.restart"));
+  await until("the same problems from a new server", () => counts.at(-1) === 3);
+  sub.dispose();
   const kind = "source.fixAll.duxit";
   const all = await offered(ours(uri)[0].range, kind, (a) => a.kind?.value === kind);
   assert.ok(await step("apply all fixes", () => vscode.workspace.applyEdit(all.edit)));

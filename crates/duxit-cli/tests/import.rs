@@ -200,3 +200,97 @@ fn a_section_that_is_not_a_good_rule_is_refused() {
         assert_eq!(import(root, export, &[]).0, 2);
     }
 }
+
+/// Import the checkbox section with this scope, and return the output.
+fn scoped(change: impl FnOnce(&mut Value)) -> (i32, String) {
+    let dir = project();
+    std::fs::create_dir(dir.path().join("frontend")).unwrap();
+    std::fs::write(dir.path().join("frontend/a.html"), "<p>Hi</p>\n").unwrap();
+    let mut export: Value = serde_json::from_str(&checkbox(|_| {})).unwrap();
+    change(&mut export["scopes"][0]);
+    import(dir.path(), &export.to_string(), &[])
+}
+
+#[test]
+fn a_scope_that_a_rule_cannot_express_is_refused_or_noted() {
+    let (code, out) = scoped(|_| {});
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("matches no file"), "{out}");
+    let (_, out) = scoped(|s| s["path_globs"] = json!(["frontend/**", "Frontend/**"]));
+    assert!(out.contains("`Frontend/**` matches no file"), "{out}");
+    assert!(!out.contains("`frontend/**` matches no file"), "{out}");
+    let (_, out) = scoped(|s| s["path_globs"] = json!([]));
+    assert!(out.contains("applies to the whole project"), "{out}");
+    for glob in ["!backend/**", "!(backend)/**", "(a|b)/**"] {
+        let (code, out) = scoped(|s| s["path_globs"] = json!([glob]));
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains(glob), "{out}");
+    }
+}
+
+#[test]
+fn two_sections_with_one_id_are_both_refused() {
+    let dir = project();
+    let mut export: Value = serde_json::from_str(&checkbox(|_| {})).unwrap();
+    let mut other = export["documents"][0]["sections"][0].clone();
+    other["heading"] = json!("Use acme checkbox (not a native one)");
+    export["documents"][0]["sections"]
+        .as_array_mut()
+        .unwrap()
+        .push(other);
+    let (code, out) = import(dir.path(), &export.to_string(), &[]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(out.matches("more than one section").count(), 2, "{out}");
+    assert!(!dir.path().join(".duxit").exists());
+}
+
+#[test]
+fn every_check_block_that_a_rule_file_accepts_is_found() {
+    for fence in ["``` check ", "```check yaml", "  ```check"] {
+        let dir = project();
+        let (code, out) = import(dir.path(), &replace("```check", fence), &[]);
+        assert_eq!(code, 0, "{fence}: {out}");
+        assert!(out.contains("1 rule: 1 proposed"), "{fence}: {out}");
+    }
+}
+
+#[test]
+fn a_section_cannot_hide_text_from_the_reviewer() {
+    for hidden in [
+        "\u{1b}[8mhidden\u{1b}[0m",
+        "shown\rhidden",
+        "\u{202e}hidden",
+    ] {
+        let dir = project();
+        let (code, out) = import(dir.path(), &replace("that we tested", hidden), &[]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("control characters"), "{out}");
+    }
+    assert_eq!(
+        duxit_core::proposal::visible("a\u{1b}[8m\r\n\tb\rc"),
+        "a\\u{1b}[8m\n\tb\\u{d}c"
+    );
+}
+
+#[test]
+fn a_project_is_found_as_openpurpose_finds_it() {
+    let shop = |e: &mut Value| e["projects"][1]["slug"] = json!("shop");
+    for (asked, change, code, says) in [
+        ("shop", None, 0, "proposed"),
+        ("acme/store", None, 0, "proposed"),
+        ("Store", None, 0, "proposed"),
+        ("shop", Some(shop), 2, "can be: acme/shop, other/shop"),
+    ] {
+        let dir = project();
+        let mut export: Value = serde_json::from_str(&checkbox(|_| {})).unwrap();
+        if let Some(change) = change {
+            change(&mut export);
+            export["projects"][1]["organization"] = json!("org-2");
+        }
+        let file = json!({ "project": asked }).to_string();
+        std::fs::write(dir.path().join(".openpurpose.json"), file).unwrap();
+        let (got, out) = import(dir.path(), &export.to_string(), &[]);
+        assert_eq!(got, code, "{asked}: {out}");
+        assert!(out.contains(says), "{asked}: {out}");
+    }
+}

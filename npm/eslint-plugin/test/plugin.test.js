@@ -118,3 +118,24 @@ test("a broken project is an error, not a clean file", async () => {
     write("duxit.json", FILES["duxit.json"]);
   }
 });
+
+test("a file that Duxit cannot check is an error", async () => {
+  const check = async (filePath, text = ".a { padding: 24px; }\n") => {
+    const duxit = require(path.join(root, "node_modules/@duxit/eslint-plugin"));
+    const config = { files: ["**/*.{css,less}"], plugins: { duxit }, processor: "duxit/only" };
+    const [result] = await eslint({ overrideConfig: [config] }).lintText(text, { filePath });
+    return result.messages.map((m) => m.message).join("\n");
+  };
+  assert.match(await check("src/a.css"), /uses px/);
+  assert.match(await check("src/a.less"), /does not check \.less files/);
+  assert.match(await check("src/new/a.css"), /folder does not exist/);
+  fs.renameSync(path.join(root, "duxit.json"), path.join(root, "off.json"));
+  try {
+    assert.match(await check("src/a.css"), /no duxit\.json found/);
+  } finally {
+    fs.renameSync(path.join(root, "off.json"), path.join(root, "duxit.json"));
+  }
+  // A code block in a Markdown file, as `@eslint/markdown` names it.
+  write("README.md", "# Demo\n");
+  assert.equal(await check("README.md/0_0.css"), "");
+});

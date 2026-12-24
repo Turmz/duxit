@@ -33,7 +33,7 @@ template.element: marquee
 | --- | --- |
 | Section heading | `message`, and the ID: "No marquee" in organization `acme` is `acme/no-marquee` |
 | Section text | The text of the rule, its check and its examples |
-| Path patterns of the scope | `files`, copied as they are. Paths start at the folder of `duxit.json` |
+| Path patterns of the scope | `files`. Paths start at the folder of `duxit.json`, and upper and lower case must match. Patterns with `!` at the start or `(` are refused |
 | (none) | `severity: warning`. Raise it in `duxit.json` |
 
 ## Import
@@ -46,8 +46,9 @@ npx duxit import openpurpose.json --project acme/shop
 npx duxit accept acme--no-marquee
 ```
 
-Without `--project`, Duxit reads `project` from the `.openpurpose.json` beside `duxit.json`. It
-imports what applies to that project: its own guidelines, and those of its organization and
+Without `--project`, Duxit reads `project` from the `.openpurpose.json` beside `duxit.json`. The
+organization can be left out when only one project in the export has that name, and old names work
+too. It imports what applies to that project: its own guidelines, and those of its organization and
 workspace. It never guesses the project.
 
 The import reads one local file and does not contact OpenPurpose. `duxit check` never needs the
@@ -64,6 +65,10 @@ export. An export can hold private content, so do not commit it.
 | A pending proposal has the same ID and other text | Refused. The pending text stays. Accept it or delete it, then import again. |
 | An example is missing or gives the wrong result | Refused, with the reason. |
 | The scope is limited to some repositories or stacks | Imported with a note, because a rule file cannot say this. |
+| The scope has no paths, repositories or stacks | Imported with a note: the rule applies to the whole project. In OpenPurpose, such a scope applies only on request. |
+| A path pattern matches no file here | Imported with a note, because the rule would check nothing. |
+| Two sections give the same ID | Both refused. Rename the headings. |
+| The section has control characters | Refused, because they can hide text from the reviewer. |
 | Archived section or scope, disabled document | Left out. |
 
 One refused rule does not stop the others. The exit code is 0 when every rule was imported or

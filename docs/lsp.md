@@ -39,7 +39,9 @@ The extension is in `editors/vscode`. It is not on the Marketplace yet: install 
    "Install from VSIX...".
 3. Make duxit available. For each workspace folder, the extension runs, in this order: the
    `duxit.path` setting, `node_modules/.bin/duxit` in that folder or a folder above it
-   (`npm i -D @duxit/cli`), else `duxit` on PATH. Each folder of a multi-root window gets its own
+   (`npm i -D @duxit/cli`), else `duxit` on PATH
+   (on Windows, `duxit.exe` itself, which a global npm install does not put there). Each folder of a
+   multi-root window gets its own
    server. Until the first npm release, build it (`cargo build --release` in this
    repo) and set `duxit.path` to `/path/to/duxit/target/release/duxit`.
 
@@ -117,18 +119,21 @@ language-servers = ["vscode-css-language-server", "duxit"]
 ### Edit latency
 
 `node test/run.js <duxit> latency` in `editors/vscode` opens a workspace of 3,000 files and
-types 40 edits in a stylesheet of 1,000 rules. It measures from the edit until VS Code shows
-the changed problems. CI prints the numbers on each OS and sets no limit, because shared
+types 40 edits in each of two files: a stylesheet of 1,000 rules, whose problems need no other
+file, and a template, whose translation ID is looked up in the workspace. It packages and installs
+the extension first. It measures from the edit until VS Code shows the changed problems. CI prints the numbers on each OS and sets no limit, because shared
 runners vary. An edit without an answer in 10 seconds fails.
 
 Linux x64 dev container, 2026-12-24:
 
 | Measured | Median | Slowest |
 | --- | --- | --- |
-| VS Code 1.91.0, edit to new problems | 261 ms | 339 ms |
-| `duxit lsp` alone, the same stylesheet | 4 ms | 8 ms |
+| VS Code 1.91.0, stylesheet | 260 ms | 315 ms |
+| VS Code 1.91.0, template | 258 ms | 260 ms |
+| `duxit lsp` alone, the same stylesheet | 5 ms | 7 ms |
+| `duxit lsp` alone, a template in the same workspace | 3 ms | 6 ms |
 
-About 250 ms of the first row is a fixed wait: VS Code's language client library sends a
+About 250 ms of the VS Code rows is a fixed wait: VS Code's language client library sends a
 change 250 ms after you stop typing. The CLI benchmark (one file, process start included) is
 separate, in `crates/duxit-cli/tests/cli.rs`.
 

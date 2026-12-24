@@ -2,7 +2,7 @@
 //! nothing here uses the network, and a person still accepts each rule.
 //! See `docs/openpurpose.md`.
 
-use crate::proposal::{PROPOSALS_DIR, proposal_id, propose_new};
+use crate::proposal::{PROPOSALS_DIR, hides_text, proposal_id, propose_new};
 use crate::rule;
 use crate::{Error, RULES_DIR, Result};
 use serde::Deserialize;
@@ -40,12 +40,16 @@ struct Place {
     organization: Option<String>,
     project: Option<String>,
     archived_at: Option<String>,
+    /// Old slugs.
+    #[serde(default)]
+    aliases: Vec<String>,
     #[serde(default)]
     path_globs: Vec<String>,
     #[serde(default)]
     stacks: Vec<String>,
+    /// Objects in a project, ids in a scope: only used to see if a scope has any.
     #[serde(default)]
-    repositories: Vec<String>,
+    repositories: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -81,8 +85,8 @@ pub enum Outcome {
 pub struct Imported {
     pub rule: String,
     pub outcome: Outcome,
-    /// The scope also names repositories or stacks, which a rule cannot.
-    pub narrower: bool,
+    /// Where the rule and its OpenPurpose scope may cover different files.
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -102,6 +106,64 @@ fn find<'a>(places: &'a [Place], key: &Option<String>) -> Result<Option<&'a Plac
     })
 }
 
+impl Place {
+    fn called(&self, slug: &str) -> bool {
+        self.slug == slug || self.aliases.iter().any(|a| a == slug)
+    }
+}
+
+/// The project that `asked` names, as OpenPurpose finds it: `<organization>/<project>`
+/// or only `<project>`, also with an old slug. Rules of one project must not
+/// reach another, so more than one match is an error.
+fn target<'a>(export: &'a Export, asked: Option<&str>) -> Result<(&'a Place, &'a Place)> {
+    let mut all = Vec::new();
+    for p in &export.projects {
+        if let Some(org) = find(&export.organizations, &p.organization)? {
+            all.push((org, p));
+        }
+    }
+    let names = |list: &[(&Place, &Place)]| {
+        let names: Vec<_> = list
+            .iter()
+            .map(|(org, p)| format!("{}/{}", org.slug, p.slug))
+            .collect();
+        names.join(", ")
+    };
+    let Some(asked) = asked.map(|a| a.trim().to_lowercase()) else {
+        return Err(Error::new(format!(
+            "name a project with --project; the export has: {}",
+            names(&all)
+        )));
+    };
+    let (org_slug, slug) = match asked.split_once('/') {
+        Some((org, project)) => (Some(org), project),
+        None => (None, asked.as_str()),
+    };
+    let found = |current: bool| -> Vec<_> {
+        let is = |p: &Place, s: &str| if current { p.slug == s } else { p.called(s) };
+        all.iter()
+            .copied()
+            .filter(|(org, p)| is(p, slug) && org_slug.is_none_or(|o| is(org, o)))
+            .collect()
+    };
+    // A current slug wins over another project's old one.
+    let mut matches = found(true);
+    if matches.is_empty() {
+        matches = found(false);
+    }
+    match matches[..] {
+        [one] => Ok(one),
+        [] => Err(Error::new(format!(
+            "no project `{asked}`; the export has: {}",
+            names(&all)
+        ))),
+        _ => Err(Error::new(format!(
+            "`{asked}` can be: {}. Name one with --project",
+            names(&matches)
+        ))),
+    }
+}
+
 /// Import the guidelines and learnings that apply to `project`
 /// (`<organization>/<project>`) and hold a Duxit check.
 pub fn openpurpose(root: &Path, text: &str, project: Option<&str>) -> Result<Import> {
@@ -113,27 +175,11 @@ pub fn openpurpose(root: &Path, text: &str, project: Option<&str>) -> Result<Imp
             export.format, export.version
         )));
     }
-    // Rules of one project must not reach another: never guess.
-    let mut names = Vec::new();
-    let mut target = None;
-    for p in &export.projects {
-        let Some(org) = find(&export.organizations, &p.organization)? else {
-            continue;
-        };
-        let name = format!("{}/{}", org.slug, p.slug);
-        if project == Some(name.as_str()) {
-            target = Some((org, p));
-        }
-        names.push(name);
-    }
-    let (org, target) = target.ok_or_else(|| {
-        let asked = project.map_or("name a project with --project".to_string(), |p| {
-            format!("no project `{p}`")
-        });
-        Error::new(format!("{asked}; the export has: {}", names.join(", ")))
-    })?;
+    let (org, target) = target(&export, project)?;
+    let files = project_files(root)?;
 
     let mut import = Import::default();
+    let mut found = Vec::new();
     for doc in &export.documents {
         if !matches!(doc.kind.as_str(), "guidelines" | "learnings") || doc.disabled_at.is_some() {
             continue;
@@ -156,21 +202,31 @@ pub fn openpurpose(root: &Path, text: &str, project: Option<&str>) -> Result<Imp
             &export.source.group.slug
         };
         for section in doc.sections.iter().filter(|s| s.archived_at.is_none()) {
-            if !section.body.lines().any(|l| l.trim_end() == "```check") {
+            if !rule::has_check(&section.body) {
                 import.guidance += 1;
                 continue;
             }
             let rule = format!("{owner}/{}", slug(&section.heading));
             let globs = scope.map_or(&[][..], |s| &s.path_globs);
+            // Kept until every id is known: two sections can give the same one.
             let text = markdown(&rule, globs, section);
-            let outcome =
-                save(root, &rule, &text).unwrap_or_else(|e| Outcome::Refused(e.to_string()));
-            import.rules.push(Imported {
-                rule,
-                outcome,
-                narrower: scope.is_some_and(|s| !s.stacks.is_empty() || !s.repositories.is_empty()),
-            });
+            found.push((rule, text, scope.map_or(vec![], |s| notes(s, &files))));
         }
+    }
+    let ids: Vec<String> = found.iter().map(|(rule, ..)| rule.clone()).collect();
+    for (rule, text, notes) in found {
+        let outcome = if ids.iter().filter(|id| **id == rule).count() > 1 {
+            Err(Error::new(
+                "more than one section gives this ID. Rename the headings, so that each rule has its own",
+            ))
+        } else {
+            text.and_then(|text| save(root, &rule, &text))
+        };
+        import.rules.push(Imported {
+            rule,
+            outcome: outcome.unwrap_or_else(|e| Outcome::Refused(e.to_string())),
+            notes,
+        });
     }
     Ok(import)
 }
@@ -184,21 +240,64 @@ fn slug(heading: &str) -> String {
     words.join("-")
 }
 
+/// The files that Duxit checks, relative to the root.
+fn project_files(root: &Path) -> Result<Vec<String>> {
+    let mut files = Vec::new();
+    crate::engine::walk(root, &mut files, false)?;
+    let rel = |f: std::path::PathBuf| {
+        let rel = f.strip_prefix(root).unwrap_or(&f);
+        rel.to_string_lossy().replace('\\', "/")
+    };
+    Ok(files.into_iter().map(rel).collect())
+}
+
+fn notes(scope: &Place, files: &[String]) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !scope.stacks.is_empty() || !scope.repositories.is_empty() {
+        notes.push("Its OpenPurpose scope is limited to some repositories or stacks. Check that it belongs here.".into());
+    } else if scope.path_globs.is_empty() {
+        notes.push(
+            "Its OpenPurpose scope has no paths, so this rule applies to the whole project.".into(),
+        );
+    }
+    for glob in &scope.path_globs {
+        // A bad glob is refused with its rule.
+        let set = crate::engine::globs(std::slice::from_ref(glob), "scope");
+        if set.is_ok_and(|set| !files.iter().any(|f| set.is_match(f))) {
+            notes.push(format!(
+                "`{glob}` matches no file that Duxit checks here. Upper and lower case must match."
+            ));
+        }
+    }
+    notes
+}
+
 /// The rule file. The same section always gives the same text.
-fn markdown(rule: &str, globs: &[String], section: &Section) -> String {
+fn markdown(rule: &str, globs: &[String], section: &Section) -> Result<String> {
+    // OpenPurpose's glob library supports these, and Duxit's reads them as text.
+    if let Some(glob) = globs.iter().find(|g| g.starts_with('!') || g.contains('(')) {
+        return Err(Error::new(format!(
+            "Duxit cannot use the path pattern `{glob}` of its scope. Write it without `!` and `(`"
+        )));
+    }
+    let body = section.body.replace("\r\n", "\n");
+    if section.heading.contains(char::is_control) || body.contains(hides_text) {
+        return Err(Error::new(
+            "it has control characters, which can hide text from the person who reviews it",
+        ));
+    }
     // JSON strings and lists are valid YAML, so no value can add a field.
     let files = if globs.is_empty() {
         String::new()
     } else {
         format!("files: {}\n", json!(globs))
     };
-    format!(
+    Ok(format!(
         "---\nid: {}\nseverity: warning\n{files}message: {}\n---\n{}\n",
         json!(rule),
         json!(section.heading),
-        section.body.trim()
-    )
-    .replace("\r\n", "\n")
+        body.trim()
+    ))
 }
 
 fn save(root: &Path, id: &str, text: &str) -> Result<Outcome> {
