@@ -196,7 +196,13 @@ fn hover_needs_fallback(file: &FileCtx, options: &Options) -> Vec<Hit> {
         // Touch screens show no scrollbar that a pointer can hover.
         .filter(|h| {
             let selector = &file.src[h.span.start..h.span.end];
-            !selector.split(',').all(|s| s.contains("::-webkit-scrollbar"))
+            let mut depth = 0i32;
+            // Not at a comma inside `:is(...)`.
+            let mut parts = selector.split(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                c == ',' && depth == 0
+            });
+            !parts.all(|s| s.contains("::-webkit-scrollbar"))
         })
         .filter_map(|h| {
             let p = h.properties.iter().find(|p| reveal.contains(p))?;
@@ -224,8 +230,7 @@ fn reduced_motion(file: &FileCtx) -> Vec<Hit> {
     let first = sheet.motion.iter().find(|m| {
         let text = &file.src[m.span.start..m.span.end];
         let value = text.split_once(':').map_or("", |(_, v)| v);
-        let value = value.trim().trim_end_matches("!important").trim_end();
-        !matches!(value, "none" | "paused")
+        !matches!(value.trim(), "none" | "paused")
     });
     first
         .map(|m| {

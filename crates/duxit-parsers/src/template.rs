@@ -640,7 +640,7 @@ fn skip_to(b: &[u8], from: usize, target: u8) -> Option<usize> {
 
 /// Index of the quote `q` that ends a string whose text starts at `from`.
 /// A backslash escapes the next byte (`'It\'s'`).
-fn string_end(b: &[u8], from: usize, q: u8) -> Option<usize> {
+pub(crate) fn string_end(b: &[u8], from: usize, q: u8) -> Option<usize> {
     let mut i = from;
     while i < b.len() {
         match b[i] {

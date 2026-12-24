@@ -74,7 +74,7 @@ The last two are errors in the projects.
 | `duxit/no-zoom-lock` | 10 | Correct. | None. |
 | `duxit/no-javascript-url` | 2 | Correct. | None. |
 | `duxit/hover-needs-fallback` | 37 | 5 are false: they style `::-webkit-scrollbar`. | A rule that styles only a scrollbar is skipped. |
-| `duxit/reduced-motion` | 76 | One points at `animation-play-state: paused`, which stops motion. Two only delay (see the limit below). | `paused` and `none !important` do not count as motion. |
+| `duxit/reduced-motion` | 76 | One points at `animation-play-state: paused`, which stops motion. Two only delay (see the limit below). | `paused` does not count as motion. |
 | `duxit/no-px` | 3,454 | A sample of 30 is correct. About half are in one generated Tailwind file (Cal.com) and vendor CSS (Open WebUI). | None: ignore such files in `duxit.json`. |
 | `duxit/no-join-comma` | 312 | A sample of 32 mixes text for users and for developers, as in the Angular projects. | None. It is a warning. |
 

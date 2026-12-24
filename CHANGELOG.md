@@ -13,8 +13,7 @@ list what was run and the known limits.
   projects](docs/triage.md#react-vue-and-svelte-december-2026). Such files are
   now fully checked, so they can show new findings.
 - `duxit/hover-needs-fallback` skips scrollbar styles, and
-  `duxit/reduced-motion` accepts `animation-play-state: paused` and
-  `none !important`.
+  `duxit/reduced-motion` accepts `animation-play-state: paused`.
 - Every report now says how many files were not fully checked, because of
   a syntax error or very deep nesting. It says so also when the cap, the
   baseline or an ignore comment hides the problem. The JSON report has it as `summary.notFullyChecked`. What blocks

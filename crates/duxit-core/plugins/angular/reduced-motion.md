@@ -28,7 +28,6 @@ builtin: reduced-motion
 
 ```pass scss
 .spinner--idle { animation-play-state: paused !important; }
-.plain { transition: none !important; }
 ```
 
 ```fail scss

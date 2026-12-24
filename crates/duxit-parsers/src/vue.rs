@@ -36,7 +36,10 @@ pub(crate) fn mask(src: &str) -> String {
         } else if b[i..].starts_with(b"</") {
             let end = scan_name(b, i + 2);
             let name = &src[i + 2..end];
-            if let Some(at) = open.iter().rposition(|o| o.eq_ignore_ascii_case(name)) {
+            // Another tag can differ only in case: `<Input><input></Input>`.
+            let same = open.iter().rposition(|o| *o == name);
+            let same = same.or_else(|| open.iter().rposition(|o| o.eq_ignore_ascii_case(name)));
+            if let Some(at) = same {
                 out[i + 2..end].copy_from_slice(open[at].as_bytes());
                 open.truncate(at);
             }
@@ -99,11 +102,13 @@ fn mask_v_for(value: &[u8], out: &mut [u8]) {
         .filter_map(|word| find(value, from, word))
         .min();
     let Some(end) = end else { return };
-    let names = &value[from..end];
-    let plain = |c: &u8| *c >= 0x80 || c.is_ascii_alphanumeric() || b"_$, \t".contains(c);
-    if names.contains(&b',') && names.iter().all(plain) {
+    let plain = |c: &u8| *c >= 0x80 || c.is_ascii_alphanumeric() || b"_$".contains(c);
+    let mut names = value[from..end]
+        .split(|c| *c == b',')
+        .map(<[u8]>::trim_ascii);
+    if value[from..end].contains(&b',') && names.all(|n| !n.is_empty() && n.iter().all(plain)) {
         for c in &mut out[from..end] {
-            if *c >= 0x80 || b", \t".contains(c) {
+            if !plain(c) || *c >= 0x80 {
                 *c = b'_';
             }
         }
@@ -267,10 +272,28 @@ mod tests {
         assert!(texts.any(|t| t.trim() == "list.map(f)"));
         assert_eq!(c.styles.unwrap().px.len(), 1);
         // Broken markup is still an error.
-        let bad = ["<b v-for=\"x, i\" />", "<b></i>", "<b"];
+        let bad = [
+            "<b v-for=\"x y, i of list\" />",
+            "<b v-for=\"x, i\" />",
+            "<b></i>",
+            "<b",
+        ];
         for body in bad {
             let src = format!("<template><div>{body}</div></template>");
             assert!(!parse(&src).errors.is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn closing_tags_match_the_exact_name_first() {
+        for body in [
+            "<Input><input type='text'></Input>",
+            "<Link><link></Link>",
+            "<p>{{ '<P>' }}</p>",
+            "<b v-for='item,\n i of list' />",
+        ] {
+            let c = parse(&format!("<template>{body}</template>"));
+            assert!(c.errors.is_empty(), "{body}: {:?}", c.errors);
         }
     }
 

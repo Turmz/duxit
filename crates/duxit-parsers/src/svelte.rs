@@ -1,6 +1,6 @@
 //! Svelte markup, including expressions embedded in block headers and props.
 pub use crate::component::Component;
-use crate::template::{Names, find, opening_tag, span};
+use crate::template::{Names, find, opening_tag, scan_name, span, string_end};
 use crate::typescript;
 use biome_html_syntax::{HtmlSyntaxKind as K, HtmlSyntaxNode};
 
@@ -21,19 +21,30 @@ pub(crate) fn mask(src: &str) -> String {
         }
         i
     };
-    for i in 0..b.len() {
+    let mut i = 0;
+    while i < b.len() {
         match b[i] {
+            // Text that is not markup: a mask that starts here could end outside.
+            b'<' if b[i..].starts_with(b"<!--") => {
+                i = find(b, i + 4, b"-->").map_or(b.len(), |e| e + 3);
+                continue;
+            }
+            b'<' => {
+                let end = scan_name(b, i + 1);
+                if let name @ ("script" | "style") = &src[i + 1..end] {
+                    i = find(b, end, format!("</{name}").as_bytes()).unwrap_or(b.len());
+                    continue;
+                }
+            }
             b'{' if b[i..].starts_with(b"{#each ") => mask_type(b, &mut out, i + 1),
             b'{' => {
                 let start = space(i + 1);
                 if b[start..].starts_with(b"/*")
                     && let Some(end) = find(b, start + 2, b"*/")
+                    // Svelte needs an expression after the comment.
+                    && b.get(space(end + 2)) != Some(&b'}')
                 {
-                    for c in &mut out[start..end + 2] {
-                        if !matches!(*c, b'\n' | b'\r') {
-                            *c = b'_';
-                        }
-                    }
+                    blank(&mut out[start..end + 2]);
                 }
             }
             b'!' if i > 0
@@ -44,8 +55,17 @@ pub(crate) fn mask(src: &str) -> String {
             }
             _ => {}
         }
+        i += 1;
     }
     String::from_utf8(out).expect("whole characters were replaced")
+}
+
+fn blank(out: &mut [u8]) {
+    for c in out {
+        if !matches!(*c, b'\n' | b'\r') {
+            *c = b'_';
+        }
+    }
 }
 
 /// Only the last ` as ` of an `{#each}` header names the binding. Those before
@@ -53,21 +73,34 @@ pub(crate) fn mask(src: &str) -> String {
 fn mask_type(b: &[u8], out: &mut [u8], from: usize) {
     let mut depth = 0usize;
     let mut found = Vec::new();
-    for i in from..b.len() {
+    let mut i = from;
+    while i < b.len() {
         match b[i] {
             b'(' | b'[' | b'{' => depth += 1,
             b'}' if depth == 0 => break,
-            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            // Broken: leave it, so the parser reports it.
+            b')' | b']' if depth == 0 => return,
+            b')' | b']' | b'}' => depth -= 1,
+            q @ (b'"' | b'\'' | b'`') => match string_end(b, i + 1, q) {
+                Some(end) => {
+                    // Biome counts brackets in strings too: `split('(')`.
+                    for c in out[i..end].iter_mut().filter(|c| b"()[]{}".contains(c)) {
+                        *c = b'_';
+                    }
+                    i = end;
+                }
+                None => return,
+            },
             b' ' if depth == 0 && b[i..].starts_with(b" as ") => found.push(i),
             _ => {}
         }
+        i += 1;
     }
-    if let [first, .., last] = found[..] {
-        for c in &mut out[first..last] {
-            if !matches!(*c, b'\n' | b'\r') {
-                *c = b'_';
-            }
-        }
+    if let [first, .., last] = found[..]
+        && b.get(first + 4..last)
+            .is_some_and(|ty| !ty.trim_ascii().is_empty())
+    {
+        blank(&mut out[first..last]);
     }
 }
 
@@ -236,8 +269,30 @@ mod tests {
             assert!(texts.iter().any(|t| t.trim() == text), "{text}: {texts:?}");
         }
         // Broken markup is still an error.
-        assert!(!parse("{#each rows as}<b></b>{/each}").errors.is_empty());
-        assert!(!parse("<p>{/if}</p>").errors.is_empty());
+        for bad in [
+            "{#each rows as}<b></b>{/each}",
+            "{#each rows as as row}<b></b>{/each}",
+            "{#each rows as !!! ] as row}<b></b>{/each}",
+            "{/* only a comment */}",
+            "<p>{/if}</p>",
+        ] {
+            assert!(!parse(bad).errors.is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn masking_ignores_comments_scripts_and_styles() {
+        for src in [
+            "<!-- The {#each block lists rows. -->\n<p>known as A</p>\n<b></b>\n<p>sold as B</p>",
+            "<script>\n// The {#each block\n</script>\n<p>known as A</p>\n<b></b>\n<p>sold as B</p>",
+            "<script>const route = '/files{/*path}';</script>\n<b>{route}</b>\n<style>/* x */ b { color: red; }</style>",
+            "<!-- {/* old -->\n<b></b>\n<!-- */} -->",
+            "{#each s.split('(') as string[] as x}<b>{x}</b>{/each}",
+        ] {
+            let c = parse(src);
+            assert!(c.errors.is_empty(), "{src}: {:?}", c.errors);
+            assert!(c.template.elements.iter().any(|e| e.name == "b"), "{src}");
+        }
     }
 
     #[test]

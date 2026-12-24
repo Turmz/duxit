@@ -32,7 +32,7 @@ builtin: hover-needs-fallback
 
 ```pass scss
 .list:active::-webkit-scrollbar-thumb,
-.list:hover::-webkit-scrollbar-thumb { visibility: visible; }
+.list:is(:hover, :focus)::-webkit-scrollbar-thumb { visibility: visible; }
 ```
 
 ```fail scss
