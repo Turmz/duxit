@@ -92,10 +92,10 @@ change when applying it automatically could alter behavior.
 - [x] **Verify MCP with real clients.** Claude Code and Gemini CLI gave the
   CLI's findings for a [saved file and an unsaved draft](docs/mcp.md#real-clients).
   The default server cannot propose rules, and a proposal waits for a person.
-- [ ] **Exercise the editor end to end.** Install a packaged VS Code
-  extension on Ubuntu and macOS. Check diagnostics, a quick fix, fix-all
-  and server restart. Measure edit latency on a larger workspace separately
-  from the existing single-file CLI benchmark.
+- [x] **Exercise the editor end to end.** [CI](editors/vscode/test/run.js)
+  installs the packaged extension in VS Code on Ubuntu, macOS and Windows and
+  checks diagnostics, a quick fix, fix-all and server restart. It also prints the
+  [edit latency](docs/lsp.md#edit-latency) in a workspace of 3,000 files.
 
 | Client | Specific behavior to verify |
 | --- | --- |

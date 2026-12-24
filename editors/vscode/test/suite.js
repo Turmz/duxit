@@ -1,17 +1,10 @@
-// Runs inside VS Code: open a file, wait for duxit's diagnostic, apply its
+// Runs inside VS Code, with the extension installed from its package: open a
+// file, wait for duxit's diagnostic, apply its
 // quick fix, and wait for the diagnostic to go away.
 "use strict";
 const assert = require("node:assert");
 const vscode = require("vscode");
-
-async function until(what, f) {
-  for (let i = 0; i < 150; i++) {
-    const v = f();
-    if (v) return v;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const { installed, ours, until } = require("./util");
 
 // VS Code can cancel a call while it is still starting up ("Canceled"):
 // try again, and name the step if it still fails.
@@ -26,25 +19,23 @@ async function step(name, f) {
   }
 }
 
-const ours = (uri) => vscode.languages.getDiagnostics(uri).filter((d) => d.source === "duxit");
-
 exports.run = async () => {
+  await step("find the installed extension", installed);
   const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, "a.scss");
   await step("open the file", async () =>
     vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri)),
   );
   const [d] = await until("a duxit diagnostic", () => ours(uri).length > 0 && ours(uri));
   assert.strictEqual(typeof d.code === "object" ? d.code.value : d.code, "duxit/no-px");
-  // The server may still be (re)starting: ask until the fix is offered.
-  let fix;
-  for (let i = 0; i < 50 && !fix; i++) {
-    const actions = await step("ask for quick fixes", () =>
-      vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, d.range),
-    );
-    fix = actions.find((a) => a.title.includes("1.5rem"));
-    if (!fix) await new Promise((r) => setTimeout(r, 200));
-  }
-  assert.ok(fix, "no duxit quick fix after 10 s");
+  // Diagnostics can arrive before the server offers their fixes: ask until it does.
+  const offered = (range, kind, matches) =>
+    until("a Duxit code action", async () => {
+      const actions = await step("ask for code actions", () =>
+        vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, range, kind),
+      );
+      return actions.find(matches);
+    });
+  const fix = await offered(d.range, undefined, (a) => a.title.includes("1.5rem"));
   assert.ok(await step("apply the quick fix", () => vscode.workspace.applyEdit(fix.edit)));
   await until("the diagnostic to go away", () => ours(uri).length === 0);
   const text = (await vscode.workspace.openTextDocument(uri)).getText();
@@ -58,11 +49,7 @@ exports.run = async () => {
   assert.ok(await step("type a new problem", () => vscode.workspace.applyEdit(edit)));
   await until("two fixes and a preview after restart", () => ours(uri).length === 3);
   const kind = "source.fixAll.duxit";
-  const actions = await step("ask for Duxit fixes across the file", () =>
-    vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, ours(uri)[0].range, kind),
-  );
-  const all = actions.find((a) => a.kind?.value === kind);
-  assert.ok(all, "missing Duxit fix-all action");
+  const all = await offered(ours(uri)[0].range, kind, (a) => a.kind?.value === kind);
   assert.ok(await step("apply all fixes", () => vscode.workspace.applyEdit(all.edit)));
   const [preview] = await until("only the review suggestion to remain", () =>
     ours(uri).length === 1 && ours(uri),

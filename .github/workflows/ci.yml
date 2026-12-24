@@ -96,17 +96,20 @@ jobs:
       - run: cargo build --release --locked -p duxit-cli
       - name: Pack, install and run like a user
         run: scripts/npm-smoke.sh "target/release/duxit$EXE"
-      # The VS Code extension, in a real VS Code: a diagnostic and its quick fix.
+      # The packaged VS Code extension, installed in a real VS Code: problems,
+      # fixes and restart, then the edit latency in a larger workspace.
       - name: VS Code extension
         working-directory: editors/vscode
         run: |
           npm ci --no-audit --no-fund
           npm run package
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a node test/run.js ../../target/release/duxit
-          else
-            node test/run.js "../../target/release/duxit$EXE"
-          fi
+          for suite in suite latency; do
+            if [ "$RUNNER_OS" = Linux ]; then
+              xvfb-run -a node test/run.js ../../target/release/duxit $suite
+            else
+              node test/run.js "../../target/release/duxit$EXE" $suite
+            fi
+          done
       - name: Check Pages schemas with a fresh project
         if: matrix.os == 'ubuntu-latest'
         run: |
