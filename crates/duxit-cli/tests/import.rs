@@ -174,6 +174,10 @@ fn a_repeated_import_changes_nothing_and_a_conflict_keeps_the_pending_text() {
     assert!(out.contains("differs from the active rule"), "{out}");
     assert_eq!(read(root, file), pending);
     assert!(read(root, CHECKBOX).contains("tested twice"));
+    // Back to the active text, while the other one still waits.
+    let (code, out) = import(root, &same, &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("is pending with other text"), "{out}");
 }
 
 #[test]

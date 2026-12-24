@@ -93,7 +93,7 @@ done
 
 # A release candidate goes to `next`, a release to `latest`. The platform is in
 # the package name, so its dash must not count.
-for version in 1.2.3=latest 1.2.3-rc.1=next; do
+for version in 1.2.3=latest 1.2.3-rc.1=next 1.2.3-beta-test.1=next; do
   for json in "$work"/npm/*/package.json; do
     node -e '
       const fs = require("node:fs");
