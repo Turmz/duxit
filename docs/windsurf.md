@@ -68,3 +68,6 @@ to your workspace rules.
 Use the local npm prefix if needed. Shell matching is heuristic. Keep a
 required `duxit check` in CI. See [shared agent policy](phase-4.md) and
 [Cascade hooks](https://docs.devin.ai/desktop/cascade/hooks).
+
+The tests replay events. See [client evidence](clients.md) for what is still
+to be checked in a live session.

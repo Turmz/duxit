@@ -117,7 +117,7 @@ repo, with the hook JSON Claude Code sends:
 4. `duxit propose` saves a proposal and leaves the rule as it was; `duxit accept` refuses
    without a terminal. After the fix, `Stop` and `git push` pass.
 
-Not yet checked with a real Claude Code session; step "Try it" above does that.
+Checked with a real Claude Code session and a scripted model: see [client evidence](clients.md).
 
 ## Decisions I made (please confirm or change)
 

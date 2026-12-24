@@ -2,7 +2,7 @@
 
 Duxit can check Codex patches and give feedback before the agent finishes.
 Use a Codex client with project hooks, including `apply_patch` events.
-Tested with Codex CLI 0.172.0-alpha.2 on Linux. Other clients and older
+Tested with Codex CLI 0.180.0 on Linux ([evidence](clients.md)). Other clients and older
 versions may expose different events.
 
 ## Setup on Ubuntu and macOS

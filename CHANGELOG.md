@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Client evidence](docs/clients.md) records live sessions of Claude Code,
+  Codex, Gemini CLI, Copilot CLI, OpenCode and Cline CLI, and lists the
+  clients that were only tested with replayed events.
+
 ## 0.6.0
 
 - The [upgrade guide](docs/migration.md) lists what changes from 0.4.2,

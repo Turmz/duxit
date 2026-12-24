@@ -39,4 +39,6 @@ are protected in both modes. In strict mode, recognized shell pushes with
 new errors in outgoing commits are denied. A stop with blocking Git changes
 requests one retry. Earlier work may be included. Shell matching is
 heuristic. Other tools and disabled hooks can bypass these checks.
-Keep [CI enforcement](phase-4.md) enabled. Tests use synthetic events.
+Keep [CI enforcement](phase-4.md) enabled. Copilot CLI
+1.0.129 ran a live session. VS Code and the cloud agent were tested with
+synthetic events ([evidence](clients.md)).
