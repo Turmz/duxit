@@ -3193,6 +3193,34 @@ const ok = 'var(--app-live)';"#
 /// with a JavaScript rule and a baseline that 0.4.2 wrote. Every difference
 /// from the findings 0.4.2 recorded must be listed here and in
 /// docs/migration.md.
+/// The system's default stack overflowed at about 4,000 levels.
+#[test]
+fn deep_nesting_does_not_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: String| std::fs::write(dir.path().join(rel), text).unwrap();
+    write(
+        "duxit.json",
+        r#"{"mode": "strict", "plugins": ["@duxit/angular"],
+            "rules": {"duxit/syntax-error": {"severity": "error"}}}"#
+            .into(),
+    );
+    let nest = |open: &str, close: &str| open.repeat(10_000) + &close.repeat(10_000);
+    write("a.ts", nest("function f(){", "}"));
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    // These parsers stop at their own limit. The rest of the file is not
+    // checked, which this severity turns into a failure.
+    write("a.scss", nest(".a{", "}"));
+    write("a.html", nest("<div>", "</div>"));
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    for file in ["a.scss", "a.html"] {
+        let problems = &json(&out)["problems"];
+        let found = |p: &serde_json::Value| p["path"] == file && p["rule"] == "duxit/syntax-error";
+        assert!(problems.as_array().unwrap().iter().any(found), "{file}");
+    }
+}
+
 /// Rule, path, line, column, severity, blocking, baselined.
 type Row = (String, String, u64, u64, String, bool, bool);
 

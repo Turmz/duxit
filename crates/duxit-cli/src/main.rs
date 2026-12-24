@@ -172,6 +172,20 @@ impl From<PhaseArg> for Phase {
 }
 
 fn main() -> ExitCode {
+    // The parsers use the stack for each nested tag, block or bracket. The
+    // system's default (1 MB on Windows, 8 MB elsewhere) overflows on deeply
+    // nested files, and a crash cannot tell an agent hook to stop a push.
+    // Only the pages that a file needs are used.
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(run)
+        .expect("cannot start a thread")
+        .join()
+        // The panic was printed. 101 is its usual exit code.
+        .unwrap_or(ExitCode::from(101))
+}
+
+fn run() -> ExitCode {
     let cli = Cli::parse();
     let cwd = match std::env::current_dir() {
         Ok(d) => d,

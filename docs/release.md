@@ -107,7 +107,12 @@ A version with a dash, such as `1.0.0-rc.1`, is published under npm's `next` tag
 `npm i @duxit/cli` keeps installing the last stable release. In step 5, tag `v1.0.0-rc.1` and select
 **Set as a pre-release**. Try it in a project with `npm i -D @duxit/cli@next`. For 1.0.0, change the
 version in `Cargo.toml`, `Cargo.lock` and every `npm/{duxit,cli-*}/package.json`, and make a normal
-release.
+release. Then remove the old candidate from `next`, or `@duxit/cli@next` keeps installing it:
+
+```sh
+npm login
+npm dist-tag rm @duxit/cli next
+```
 
 ### Checks for 1.0.0-rc.1
 
@@ -125,9 +130,10 @@ Run on 2026-12-24 with a release build on Linux x64, unless the row says CI.
 
 ### Known limits
 
-- **Very deep nesting.** About 20,000 nested tags, blocks or brackets in one file overflow the
-  parser's stack, and Duxit stops with a crash (exit 134 on Linux). 5,000 work. The check fails and
-  never passes by mistake. Exclude such a generated file with `ignore`.
+- **Very deep nesting is not fully checked.** The parsers stop at about 1,000 nested SCSS or CSS
+  blocks and 1,500 nested HTML tags. Problems below that are missed, and only a
+  `duxit/syntax-error` warning says so. For a hard failure, set
+  `"duxit/syntax-error": { "severity": "error" }` under `rules`.
 - **Clients without a live session.** Cursor, Windsurf, Antigravity, Copilot in VS Code and the
   cloud, and Cline in VS Code were tested only with [replayed events](clients.md).
 - **Experimental features** are outside the [compatibility policy](compatibility.md#experimental-features).

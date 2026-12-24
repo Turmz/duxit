@@ -2,8 +2,10 @@
   "version": "0.6.0",
   "exit": 1,
   "problems": [
+    ["team/view-model-test", "apps/shop/CartViewModel.ts", 1, 1, "error", true, false],
     ["duxit/no-px", "src/new.css", 1, 15, "error", true, false],
     ["duxit/no-legacy-control-flow", "src/new.html", 1, 1, "error", true, false],
+    ["acme/clickable-needs-keyboard", "src/new.html", 2, 6, "error", true, false],
     ["duxit/min-input-font-size", "src/App.tsx", 1, 88, "warning", false, true],
     ["duxit/no-px", "src/Card.svelte", 4, 16, "warning", false, true],
     ["duxit/no-px", "src/Card.vue", 6, 15, "warning", false, true],
