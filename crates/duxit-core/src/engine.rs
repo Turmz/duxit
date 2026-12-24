@@ -928,7 +928,8 @@ pub(crate) fn parse_file(
     let mut sheet = None;
     match extension(rel) {
         ext @ ("ts" | "js" | "mjs" | "cjs" | "jsx" | "tsx") => {
-            let mut m = typescript::module_for_extension(src, ext);
+            let kind = if rel.ends_with(".d.ts") { "d.ts" } else { ext };
+            let mut m = typescript::module_for_extension(src, kind);
             let language = if matches!(ext, "ts" | "tsx") {
                 "TypeScript"
             } else {

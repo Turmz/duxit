@@ -255,6 +255,7 @@ pub fn module_for_extension(src: &str, ext: &str) -> Module {
         "js" => SourceType::unambiguous().with_jsx(true),
         "mjs" => SourceType::mjs().with_jsx(true),
         "cjs" => SourceType::cjs().with_jsx(true),
+        "d.ts" => SourceType::d_ts(),
         _ => SourceType::ts(),
     };
     let alloc = Allocator::default();
@@ -799,6 +800,13 @@ mod tests {
             assert_eq!(&src[span.start..span.end], expected);
         }
         assert!(el.attr("title").unwrap().value.is_none());
+    }
+
+    #[test]
+    fn declaration_files_need_no_initializer() {
+        let src = "export const memory: WebAssembly.Memory;";
+        assert!(module_for_extension(src, "d.ts").syntax_error.is_none());
+        assert!(module_for_extension(src, "ts").syntax_error.is_some());
     }
 
     #[test]

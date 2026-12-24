@@ -12,8 +12,14 @@ pub struct Component {
 }
 
 pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
+    // Same length as `src`, so spans fit. Text is always read from `src`.
+    let masked = if source.is_svelte() {
+        crate::svelte::mask(src)
+    } else {
+        crate::vue::mask(src)
+    };
     let tree =
-        biome_html_parser::parse_html(src, biome_html_parser::HtmlParserOptions::from(&source));
+        biome_html_parser::parse_html(&masked, biome_html_parser::HtmlParserOptions::from(&source));
     let mut out = Component::default();
     out.errors
         .extend(tree.diagnostics().iter().map(|d| SyntaxError {

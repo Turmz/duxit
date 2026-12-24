@@ -10,14 +10,27 @@ use biome_css_syntax::{CssSyntaxKind as K, CssSyntaxNode};
 /// mode rejects Sass such as `@forward 'a' as a-*`. So use it only when it
 /// gives fewer errors than the normal mode.
 pub fn parse(src: &str) -> CssParse {
-    let parse =
-        |options| biome_css_parser::parse_css(src, biome_languages::CssFileSource::scss(), options);
-    let options = biome_css_parser::CssParserOptions::default();
-    let normal = parse(options);
+    let parse = |src: &str, options| {
+        biome_css_parser::parse_css(src, biome_languages::CssFileSource::scss(), options)
+    };
+    let options = biome_css_parser::CssParserOptions {
+        // `:deep()` and `:slotted()` in Vue, `:global()` in Svelte and CSS Modules.
+        css_modules: biome_css_parser::CssModulesKind::Vue,
+        ..Default::default()
+    };
+    let normal = parse(src, options);
     if !normal.has_errors() {
         return normal;
     }
-    let tailwind = parse(options.allow_tailwind_directives());
+    // Vue allows `:deep(> x)`; Biome wants a plain selector there.
+    let src = &src.replace(":deep(>", ":deep( ");
+    let normal = parse(src, options);
+    if !normal.has_errors() {
+        return normal;
+    }
+    // Sass needs `@apply x #{!important}`; Biome reads only the plain form.
+    let plain = src.replace("#{!important}", "  !important ");
+    let tailwind = parse(&plain, options.allow_tailwind_directives());
     if tailwind.diagnostics().len() < normal.diagnostics().len() {
         tailwind
     } else {
@@ -597,6 +610,9 @@ mod tests {
         assert!(
             !super::parse(".a { @apply tw-bg-background tw-p-2; }\n@tailwind base;\n").has_errors()
         );
+        assert!(!super::parse(".a {\n  @apply w-4 #{!important};\n}\n").has_errors());
+        // CSS Modules, Vue and Svelte selectors.
+        assert!(!super::parse(":global(.dark) .a, .b :deep(> p) { gap: 1px; }\n").has_errors());
         assert!(!super::parse("@reference './app.css';\n@source '../lib';\n").has_errors());
         // Tailwind mode would reject this Sass.
         let comment = "// do not use @apply here\n@forward 'typography' as type-*;\n";
