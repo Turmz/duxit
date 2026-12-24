@@ -90,12 +90,13 @@ stops before publishing. A pull request that changes the release files does the 
 | Version | Platform | Built | Release binary run before publishing | Installed from npmjs.com |
 | --- | --- | --- | --- | --- |
 | 0.6.0 | linux-x64 | Natively (musl) | Yes | Yes |
-| 0.6.0 | linux-arm64 | Cross-built (zig) | No | LINUX_ARM |
-| 0.6.0 | darwin-arm64 | Natively | Yes | DARWIN_ARM |
-| 0.6.0 | darwin-x64 | Cross-built | No | DARWIN_X64 |
-| 0.6.0 | win32-x64 | Natively | Yes | WIN_X64 |
-| 0.6.0 | win32-arm64 | Cross-built | No | WIN_ARM |
+| 0.6.0 | linux-arm64 | Cross-built (zig) | No | Yes |
+| 0.6.0 | darwin-arm64 | Natively | Yes | Yes |
+| 0.6.0 | darwin-x64 | Cross-built | No | Yes |
+| 0.6.0 | win32-x64 | Natively | Yes | Yes |
+| 0.6.0 | win32-arm64 | Cross-built | No | Yes |
 
+The last column is [this run](https://github.com/Turmz/duxit/actions/runs/51483895151), on 2026-12-24.
 0.6.0 was the last release that published three binaries without running them. Its
 [release run](https://github.com/Turmz/duxit/actions/runs/51474839634) verified all six binary
 packages on npm before it published the launcher.
