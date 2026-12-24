@@ -182,6 +182,7 @@ pub fn not_fully_checked(o: &Outcome) -> Option<String> {
         n => format!("{n} files were"),
     };
     let can_block = o.mode == crate::config::Mode::Strict
+        && o.phase != Some(crate::policy::Phase::Edit)
         && o.problems.iter().any(|p| {
             p.rule == SYNTAX_ERROR_RULE
                 && !p.baselined
