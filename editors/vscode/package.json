@@ -1,20 +1,45 @@
 {
   "name": "duxit",
-  "displayName": "duxit",
-  "description": "duxit problems as you type in JavaScript, TypeScript, Angular templates and SCSS, with quick fixes.",
+  "displayName": "Duxit",
+  "description": "Frontend rules as you type: problems and safe quick fixes for Angular, React, Vue, Svelte, TypeScript, HTML and CSS.",
   "version": "0.1.0",
   "publisher": "duxit",
   "license": "MIT",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#0a0706",
+    "theme": "dark"
+  },
+  "homepage": "https://duxit.dev",
+  "bugs": {
+    "url": "https://github.com/Turmz/duxit/issues"
+  },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Turmz/duxit"
+    "url": "https://github.com/Turmz/duxit",
+    "directory": "editors/vscode"
   },
   "engines": {
     "vscode": "^1.91.0"
   },
+  "keywords": [
+    "linter",
+    "angular",
+    "accessibility",
+    "scss",
+    "design system",
+    "duxit"
+  ],
   "categories": [
     "Linters"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Duxit runs the project's own duxit binary and rules."
+    },
+    "virtualWorkspaces": false
+  },
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:html",
@@ -46,7 +71,8 @@
     ]
   },
   "scripts": {
-    "package": "vsce package --out duxit.vsix"
+    "package": "vsce package --out duxit.vsix",
+    "check-package": "node test/package.js"
   },
   "dependencies": {
     "vscode-languageclient": "^12.0.0"
@@ -54,6 +80,7 @@
   "devDependencies": {
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
-    "vscode-json-languageservice": "^5.7.2"
+    "vscode-json-languageservice": "^5.7.2",
+    "yauzl": "^3.4.0"
   }
 }

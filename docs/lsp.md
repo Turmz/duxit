@@ -135,8 +135,9 @@ separate, in `crates/duxit-cli/tests/cli.rs`.
 ## Known gaps
 
 - Neovim and Helix setups are written from their documentation; they are not tested.
-- The extension is not on the VS Code Marketplace or Open VSX yet, and it is not bundled
-  (409 files, 850 KB). Publishing needs publisher accounts and tokens (owner).
+- The extension is not on the VS Code Marketplace or Open VSX yet. The listing is ready: see
+  [publish the extension](release.md#publish-the-vs-code-extension-owner). It is not bundled
+  (410 files, 880 KB).
 - Each change checks the whole file again. See [edit latency](#edit-latency).
 - No "ignore this problem" quick fix yet.
 - On Windows the extension runs `node_modules/@duxit/cli-win32-<arch>/duxit.exe` (see

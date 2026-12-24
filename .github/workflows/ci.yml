@@ -103,6 +103,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run package
+          npm run check-package
           for suite in suite latency; do
             if [ "$RUNNER_OS" = Linux ]; then
               xvfb-run -a node test/run.js ../../target/release/duxit $suite

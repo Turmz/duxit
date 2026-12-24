@@ -101,6 +101,31 @@ The last column is [this run](https://github.com/Turmz/duxit/actions/runs/514838
 [release run](https://github.com/Turmz/duxit/actions/runs/51474839634) verified all six binary
 packages on npm before it published the launcher.
 
+## Publish the VS Code extension (owner)
+
+CI checks the package on every pull request (`npm run check-package`): the listing fields, the
+icon, the README links and the files inside. The extension has its own version, in
+`editors/vscode/package.json`. Raise it for each upload.
+
+Merge to `master` first, because the README picture comes from there. Then download the
+`duxit-vscode` artifact from the green CI run on `master` and unzip it to get `duxit.vsix`.
+
+**VS Code Marketplace.** At <https://marketplace.visualstudio.com/manage>, create the publisher
+with the ID `duxit`, then **New extension → Visual Studio Code** and drop the file. This needs
+no token. If the ID is taken, change `publisher` in `package.json` and make a new package.
+
+**Open VSX** (Cursor, Windsurf and VSCodium). At <https://open-vsx.org>, sign in, sign the
+publisher agreement and create an access token. Then, on Ubuntu or macOS:
+
+```sh
+read -rs OVSX_PAT && export OVSX_PAT   # paste the token: it is not shown or saved
+npx ovsx create-namespace duxit
+npx ovsx publish duxit.vsix
+```
+
+Afterwards, change the install steps in `docs/lsp.md`. Keep the `.vsix` steps there: they work
+without a store.
+
 ## Token and Trusted Publishing
 
 The npm token skips two-factor login (CI cannot type a code). npm turns these tokens off in
