@@ -89,9 +89,9 @@ change when applying it automatically could alter behavior.
 - [ ] **Check the clients that need an account or a desktop editor.** Cursor,
   Copilot in VS Code and the cloud, Antigravity, Windsurf and Cline in VS Code
   have replayed events only. The same page lists what to check in each.
-- [ ] **Verify MCP with real clients.** In two clients, compare a saved
-  file and an unsaved draft with the CLI. Check that the default server
-  cannot propose rules and that opt-in proposals still require human approval.
+- [x] **Verify MCP with real clients.** Claude Code and Gemini CLI gave the
+  CLI's findings for a [saved file and an unsaved draft](docs/mcp.md#real-clients).
+  The default server cannot propose rules, and a proposal waits for a person.
 - [ ] **Exercise the editor end to end.** Install a packaged VS Code
   extension on Ubuntu and macOS. Check diagnostics, a quick fix, fix-all
   and server restart. Measure edit latency on a larger workspace separately
