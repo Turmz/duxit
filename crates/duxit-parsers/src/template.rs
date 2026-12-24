@@ -210,6 +210,13 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode, src: &str) -
 
 /// Parse an Angular template.
 pub fn parse(src: &str) -> Template {
+    crate::catch_panic(|| parse_inner(src)).unwrap_or_else(|| Template {
+        errors: vec![crate::parser_stopped()],
+        ..Default::default()
+    })
+}
+
+fn parse_inner(src: &str) -> Template {
     let (masked, blocks, interpolations) = mask(src);
     let mut expressions = interpolations;
     let let_errors = blocks

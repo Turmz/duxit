@@ -3250,6 +3250,31 @@ fn files_not_fully_checked_are_always_counted() {
     assert_eq!(count(), (Some(0), 0.into()));
 }
 
+/// Biome panics on this input. It once ended the whole check with exit code 101.
+#[test]
+fn a_file_that_crashes_the_parser_does_not_stop_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| std::fs::write(dir.path().join(rel), text).unwrap();
+    write("duxit.json", r#"{"plugins": ["@duxit/standard-rules"]}"#);
+    write("a.svelte", "é{#each");
+    write("b.vue", "<template><div#{!important}</template>");
+    write("c.svelte", "<p tabindex=\"5\"></p>");
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(!stderr(&out).contains("panicked"), "{}", stderr(&out));
+    let report = json(&out);
+    assert_eq!(report["summary"]["notFullyChecked"], 2);
+    let problems = report["problems"].as_array().unwrap();
+    let found = |path: &str, rule: &str| {
+        problems
+            .iter()
+            .any(|p| p["path"] == path && p["rule"] == rule)
+    };
+    assert!(found("a.svelte", "duxit/syntax-error"));
+    assert!(found("b.vue", "duxit/syntax-error"));
+    assert!(found("c.svelte", "duxit/no-positive-tabindex"));
+}
+
 /// The system's default stack overflowed at about 4,000 levels.
 #[test]
 fn deep_nesting_does_not_crash() {

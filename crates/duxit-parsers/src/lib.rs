@@ -14,6 +14,37 @@ pub mod template;
 pub mod typescript;
 pub mod vue;
 
+/// Run a parse that uses Biome, which can panic on broken input such as a
+/// half-typed `{#each`. One such file must not stop the check of the others.
+/// `None`: it panicked, and nothing was printed.
+fn catch_panic<T>(parse: impl FnOnce() -> T) -> Option<T> {
+    use std::cell::Cell;
+    use std::panic;
+    thread_local!(static QUIET: Cell<bool> = const { Cell::new(false) });
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let print = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            if !QUIET.get() {
+                print(info);
+            }
+        }));
+    });
+    let outer = QUIET.replace(true);
+    // Safe to assert: a failed parse leaves nothing behind that is used again.
+    let result = panic::catch_unwind(panic::AssertUnwindSafe(parse));
+    QUIET.set(outer);
+    result.ok()
+}
+
+/// The error for a file whose parse panicked.
+fn parser_stopped() -> SyntaxError {
+    SyntaxError {
+        message: "the parser stopped here, so this code was not checked".into(),
+        span: None,
+    }
+}
+
 /// A byte range `start..end` in the source text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Span {

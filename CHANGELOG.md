@@ -18,6 +18,9 @@ list what was run and the known limits.
   a syntax error or very deep nesting. It says so also when the cap, the
   baseline or an ignore comment hides the problem. The JSON report has it as `summary.notFullyChecked`. What blocks
   does not change. See [how to block on it](docs/rules.md#duxitsyntax-error).
+- A broken Vue, Svelte, HTML or CSS file that crashes the parser, such as one
+  that ends in a half-typed `{#each`, no longer stops the whole check. That
+  file gives a `duxit/syntax-error`, and the others are checked.
 - Deeply nested files no longer crash Duxit. Before, about 4,000 nested
   functions or 10,000 nested tags stopped it, and an agent hook then gave no
   answer about a push.

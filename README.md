@@ -113,6 +113,10 @@ a package. If you check dependencies, set `"includeNodeModules": true` at the
 top level of `duxit.json` to restore normal ignore rules. For a one-off check,
 pass the directory or file directly, e.g. `duxit check packages/web/node_modules`.
 
+Folder scans also skip files that `.gitignore` names and folders that start with
+a dot. To check one, such as `.vitepress` or `.storybook`, name it too:
+`duxit check . docs/.vitepress`.
+
 Committed bundles can slow checks and trigger new errors in strict mode. To skip
 minified files and third-party scripts, add these patterns to the top-level
 `ignore` list in `duxit.json`. Adjust `vendor/**` to match your project.

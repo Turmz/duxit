@@ -12,6 +12,13 @@ pub struct Component {
 }
 
 pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
+    crate::catch_panic(|| parse_inner(src, source)).unwrap_or_else(|| Component {
+        errors: vec![crate::parser_stopped()],
+        ..Default::default()
+    })
+}
+
+fn parse_inner(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
     // Same length as `src`, so spans fit. Text is always read from `src`.
     let masked = if source.is_svelte() {
         crate::svelte::mask(src)

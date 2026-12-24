@@ -372,6 +372,13 @@ fn raw_uses(property: &CssSyntaxNode, from: usize, uses: &mut Vec<Named>) {
 
 /// Parse `src` and collect its [`Stylesheet`] facts.
 pub fn stylesheet(src: &str) -> Stylesheet {
+    crate::catch_panic(|| stylesheet_inner(src)).unwrap_or_else(|| Stylesheet {
+        errors: vec![crate::parser_stopped()],
+        ..Default::default()
+    })
+}
+
+fn stylesheet_inner(src: &str) -> Stylesheet {
     let parse = parse(src);
     let mut out = Stylesheet {
         errors: parse
