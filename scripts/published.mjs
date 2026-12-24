@@ -33,7 +33,7 @@ const folder = name => {
 try {
   // An exact version only: this value reaches a shell on Windows.
   const asked = (process.argv[2] || "latest").replace(/^v/, "")
-  assert.match(asked, /^(latest|\d+\.\d+\.\d+(-[\w.]+)?)$/, "not a version")
+  assert.match(asked, /^(latest|\d+\.\d+\.\d+(-[\w.-]+)?)$/, "not a version")
   if (process.argv.includes("--wait")) {
     // Download it: the metadata can appear before the file. Ten minutes at most.
     for (let i = 0; spawn(work, "npm", ["pack", `@duxit/cli@${asked}`]).status !== 0; i++) {

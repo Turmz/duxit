@@ -217,6 +217,7 @@ exit $code
     let output = ""
     // The hook's last reply at each cancelled step.
     const cancelled = new Map()
+    let endsNormally = true
     const replies = () => (fs.existsSync(replyLog) ? fs.readFileSync(replyLog, "utf8") : "")
     // Without `cancels`, one session plays the whole script.
     for (let run = 0; run < (client.cancels ? steps.length : 1) && model.requests.length < steps.length; run++) {
@@ -234,7 +235,10 @@ exit $code
         } catch {}
       }
       for (const s of [child.stdout, child.stderr]) s.on("data", d => (output += d))
-      const timer = setTimeout(stop, 60_000)
+      const timer = setTimeout(() => {
+        endsNormally = false
+        stop()
+      }, 60_000)
       let poll
       if (client.tui) {
         // A TUI does not exit by itself. Wait for the idle check, then some
@@ -245,10 +249,12 @@ exit $code
           setTimeout(stop, 4000)
         }, 200)
       }
-      await new Promise((done, failed) => child.on("close", done).on("error", failed)).finally(() => {
+      const code = await new Promise((done, failed) => child.on("close", done).on("error", failed)).finally(() => {
         clearTimeout(timer)
         clearInterval(poll)
       })
+      // The TUI is stopped above, and a cancelled step is not a success.
+      if (!client.tui && !client.cancels && code !== 0) endsNormally = false
       const last = steps[model.requests.length - 1]?.[0]
       if (client.cancels && /"finishReason":"aborted"/.test(output.slice(from))) cancelled.set(last, replies().trim().split("\n").at(-1))
     }
@@ -261,7 +267,7 @@ exit $code
       return i + 1 < text.length && count(text[i + 1], needle) > count(text[i], needle)
     }
     const denied = (step, needle) => (client.cancels ? Boolean(cancelled.get(step)?.includes(needle)) : heard(step, needle))
-    const base = { client: name, version, os: `${process.platform} ${process.arch}`, turns: `${model.requests.length}/${steps.length}`, setupIsStable }
+    const base = { client: name, version, os: `${process.platform} ${process.arch}`, turns: `${model.requests.length}/${steps.length}`, setupIsStable, endsNormally }
     const plain = output.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, " ").replace(/\s+/g, " ")
     const result = client.tui
       ? {

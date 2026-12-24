@@ -197,8 +197,23 @@ fn hover_needs_fallback(file: &FileCtx, options: &Options) -> Vec<Hit> {
         .filter(|h| {
             let selector = &file.src[h.span.start..h.span.end];
             let mut depth = 0i32;
+            let mut quote = None;
+            // Text in quotes is an attribute value.
+            let unquoted: String = selector
+                .chars()
+                .filter(|&c| match quote {
+                    Some(q) => {
+                        quote = (c != q).then_some(q);
+                        false
+                    }
+                    None => {
+                        quote = matches!(c, '"' | '\'').then_some(c);
+                        quote.is_none()
+                    }
+                })
+                .collect();
             // Not at a comma inside `:is(...)`.
-            let mut parts = selector.split(|c| {
+            let mut parts = unquoted.split(|c| {
                 depth += i32::from(c == '(') - i32::from(c == ')');
                 c == ',' && depth == 0
             });
