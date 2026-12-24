@@ -307,9 +307,7 @@ fn save(root: &Path, id: &str, text: &str) -> Result<Outcome> {
     let active = rule::load_dir(&root.join(RULES_DIR))?
         .into_iter()
         .find(|(_, r)| r.as_ref().is_ok_and(|r| r.id == id));
-    if active.as_ref().is_some_and(|(path, _)| same(path)) {
-        return Ok(Outcome::Unchanged);
-    }
+    // First: accepting other pending text would replace an up-to-date rule.
     let pending = format!("{PROPOSALS_DIR}/{}.md", proposal_id(id));
     if root.join(&pending).exists() {
         if same(&root.join(&pending)) {
@@ -318,6 +316,9 @@ fn save(root: &Path, id: &str, text: &str) -> Result<Outcome> {
         return Err(Error::new(format!(
             "{pending} is pending with other text. Accept it or delete it, then import again"
         )));
+    }
+    if active.as_ref().is_some_and(|(path, _)| same(path)) {
+        return Ok(Outcome::Unchanged);
     }
     let (_, test) = propose_new(root, text, "OpenPurpose section")?;
     if !test.ok() {

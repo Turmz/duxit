@@ -34,6 +34,8 @@ function check() {
   for (const field of ["displayName", "description", "publisher", "license", "icon", "homepage", "bugs", "repository", "keywords"]) {
     assert.ok(p[field], `package.json has no ${field}`);
   }
+  // Exact case: a store installs on systems where `Extension.js` is another file.
+  assert.ok(files.has(path.posix.join("extension", p.main)), `${p.main} is missing`);
   assert.match(p.version, /^\d+\.\d+\.\d+$/, "the Marketplace takes no prerelease suffix");
 
   const icon = files.get(`extension/${p.icon}`);

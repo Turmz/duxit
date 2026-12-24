@@ -60,7 +60,7 @@ export. An export can hold private content, so do not commit it.
 | --- | --- |
 | No `check` block | Counted, not imported. It is guidance for people and agents. |
 | New rule, and its examples pass | Saved in `.duxit/proposals/`. It is not active until a person runs `duxit accept`. |
-| The same text is already active or pending | Unchanged. You can repeat an import. |
+| The same text is already active or pending, and no other text is pending | Unchanged. You can repeat an import. |
 | An active rule has the same ID and other text | Saved as a proposal. Accepting it replaces the active rule, including your local edits. Compare the two first. |
 | A pending proposal has the same ID and other text | Refused. The pending text stays. Accept it or delete it, then import again. |
 | An example is missing or gives the wrong result | Refused, with the reason. |
