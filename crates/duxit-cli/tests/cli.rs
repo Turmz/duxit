@@ -3233,6 +3233,9 @@ fn files_not_fully_checked_are_always_counted() {
         );
         assert!(stdout(&out).contains("To block on this"), "{format}");
     }
+    // Nothing blocks during an edit.
+    let out = duxit(dir.path(), &["check", "--phase", "edit"]);
+    assert!(stdout(&out).contains("2 files were not fully checked."));
     // Only the suppressed one is left: no setting would block on it.
     std::fs::remove_file(dir.path().join("a.css")).unwrap();
     let out = duxit(dir.path(), &["check", "--format", "pretty"]);
