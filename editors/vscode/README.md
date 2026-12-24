@@ -34,7 +34,7 @@ installed, so the editor, your agents and CI give the same answer.
 
 | Setting | Meaning |
 | --- | --- |
-| `duxit.path` | Path to the `duxit` binary. Empty: the project's own install, else `duxit` on PATH. |
+| `duxit.path` | Path to the `duxit` binary. Empty: the project's own install, else `duxit` on PATH. On Windows, PATH must hold `duxit.exe` itself: a global npm install does not put it there. |
 
 Files outside a folder with a `duxit.json` get no problems. The extension is off in
 Restricted Mode, because it runs the binary and rules of the project.

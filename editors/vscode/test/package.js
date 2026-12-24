@@ -1,4 +1,4 @@
-// Checks duxit.vsix as a store would show it. Run `npm run package` first.
+// Checks duxit.vsix as a store would show it. `npm run check-package` makes it first.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -31,8 +31,6 @@ function check() {
     return files.get(found).toString("utf8");
   };
   const p = JSON.parse(text("package.json"));
-  // A package made before the last change would pass the checks below.
-  assert.deepStrictEqual(p, JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8")), "run npm run package again");
   for (const field of ["displayName", "description", "publisher", "license", "icon", "homepage", "bugs", "repository", "keywords"]) {
     assert.ok(p[field], `package.json has no ${field}`);
   }
@@ -43,10 +41,13 @@ function check() {
   assert.strictEqual(icon.toString("latin1", 1, 4), "PNG");
   assert.ok(icon.readUInt32BE(16) >= 128 && icon.readUInt32BE(20) >= 128, "the icon is smaller than 128 x 128");
 
-  // Relative links and http or SVG images break or are refused in a store.
-  for (const [, target] of text("readme.md").matchAll(/\]\(([^)]+)\)/g)) {
+  // http and SVG images are refused in a store, and vsce gives relative links
+  // a wrong address. The packaged README hides that: read the source.
+  const readme = fs.readFileSync(path.join(__dirname, "../README.md"), "utf8");
+  for (const [, target] of readme.matchAll(/\]\(([^)]+)\)/g)) {
     assert.match(target, /^https:\/\/(?!.*\.svg$)/, `README link: ${target}`);
   }
+  text("readme.md");
   text("license.txt");
   const own = [...files.keys()].filter((f) => f.startsWith("extension/") && !f.startsWith("extension/node_modules/"));
   assert.deepStrictEqual(own.map((f) => f.toLowerCase()).sort(), ["extension.js", "icon.png", "license.txt", "package.json", "readme.md"].map((f) => `extension/${f}`), "unexpected files");

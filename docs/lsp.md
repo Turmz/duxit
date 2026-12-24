@@ -39,7 +39,8 @@ The extension is in `editors/vscode`. It is not on the Marketplace yet: install 
    "Install from VSIX...".
 3. Make duxit available. For each workspace folder, the extension runs, in this order: the
    `duxit.path` setting, `node_modules/.bin/duxit` in that folder or a folder above it
-   (`npm i -D @duxit/cli`), else `duxit` on PATH. Each folder of a multi-root window gets its own
+   (`npm i -D @duxit/cli`), else `duxit` on PATH
+   (on Windows, `duxit.exe` itself, which a global npm install does not put there). Each folder of a multi-root window gets its own
    server. Until the first npm release, build it (`cargo build --release` in this
    repo) and set `duxit.path` to `/path/to/duxit/target/release/duxit`.
 

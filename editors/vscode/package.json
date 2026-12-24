@@ -72,7 +72,7 @@
   },
   "scripts": {
     "package": "vsce package --out duxit.vsix",
-    "check-package": "node test/package.js"
+    "check-package": "npm run package && node test/package.js"
   },
   "dependencies": {
     "vscode-languageclient": "^12.0.0"

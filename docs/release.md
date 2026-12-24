@@ -112,13 +112,15 @@ Merge to `master` first, because the README picture comes from there. Then downl
 
 **VS Code Marketplace.** At <https://marketplace.visualstudio.com/manage>, create the publisher
 with the ID `duxit`, then **New extension → Visual Studio Code** and drop the file. This needs
-no token. If the ID is taken, change `publisher` in `package.json` and make a new package.
+no token. If the ID is taken, change `publisher` in `package.json`, make a new package
+with `npm run package`, and use the new ID as the Open VSX namespace below.
 
 **Open VSX** (Cursor, Windsurf and VSCodium). At <https://open-vsx.org>, sign in, sign the
-publisher agreement and create an access token. Then, on Ubuntu or macOS:
+publisher agreement and create an access token. Then, on Ubuntu or macOS, paste
+the token when the first line waits for it (it is not shown or saved):
 
 ```sh
-read -rs OVSX_PAT && export OVSX_PAT   # paste the token: it is not shown or saved
+read -rs OVSX_PAT && export OVSX_PAT
 npx ovsx create-namespace duxit
 npx ovsx publish duxit.vsix
 ```
