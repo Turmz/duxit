@@ -107,7 +107,7 @@ A version with a dash, such as `1.0.0-rc.2`, is published under npm's `next` tag
 `npm i @duxit/cli` keeps installing the last stable release. In step 5, tag `v1.0.0-rc.2` and select
 **Set as a pre-release**. Try it in a project with `npm i -D @duxit/cli@next`. For 1.0.0, change the
 version in `Cargo.toml`, `Cargo.lock` and every `npm/{duxit,cli-*}/package.json`, and make a normal
-release. Then remove the old candidate from `next`, or `@duxit/cli@next` keeps installing it:
+release. Remove the release candidate note under the install command in `docs/index.html`. Then remove the old candidate from `next`, or `@duxit/cli@next` keeps installing it:
 
 ```sh
 npm login

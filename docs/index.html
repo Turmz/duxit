@@ -101,6 +101,8 @@
 npx duxit init
 npx duxit check</code></pre>
 
+  <p class="note">This page describes the 1.0 release candidate. To try it, install <code>@duxit/cli@next</code>. <code>@duxit/cli</code> gives the last stable release, 0.6.0.</p>
+
   <p><code>duxit init</code> links <code>duxit.json</code> to the <a href="/schema/v0.json">config schema</a> for editor suggestions and validation. Writing a rule? See the <a href="/schema/rule.v0.json">rule front matter schema</a>.</p>
 
   <h2>Why not just ESLint and Stylelint?</h2>
@@ -141,6 +143,11 @@ template.element: input[type=checkbox]
 &lt;ui-checkbox [(checked)]="remember" /&gt;
 ```</code></pre>
   <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable the 14 rules of <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a>, such as <code>duxit/no-px</code> (with a fix to <code>rem</code>), <code>duxit/reduced-motion</code>, small input text, hidden keyboard controls and disabled zoom. Angular projects also get the three rules of <code>@duxit/angular</code>. For 36 opt-in design checks and a visual review checklist for agents, add the experimental <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
+  <p><code>duxit/no-px</code> also finds inline styles in scripts, such as <code>el.style.gap = "4px"</code>. To keep px for thin lines only, set <code>allowProperties</code> in <code>duxit.json</code>. To turn a rule off, set it to <code>"off"</code>.</p>
+<pre><code>"rules": {
+  "duxit/no-px": { "allowProperties": ["border", "outline"] },
+  "duxit/no-join-comma": "off"
+}</code></pre>
 
   <p>To find forms without a submit handler, use <code>template.element: form:not([(ngSubmit)])</code>. To flag narrow-screen media queries, try <code>scss.atrule: @media (max-width: *)</code>. See the <a href="https://github.com/Turmz/duxit/blob/master/docs/patterns.md">pattern reference</a> for selectors, script checks and stylesheet examples.</p>
 
@@ -186,7 +193,7 @@ const errorColor = "var(--app-danger)";</code></pre>
       <tr><td>Terminal and CI</td><td><code>duxit check</code>, <code>--changed</code>, <code>--format json</code>, grouped output with hyperlinks and <code>--fix</code></td></tr>
       <tr><td>Existing code</td><td><code>duxit baseline</code> keeps existing findings at warning level in strict mode.</td></tr>
       <tr><td>Editors</td><td><code>duxit lsp</code> and a <a href="https://github.com/Turmz/duxit/blob/master/docs/lsp.md">VS Code extension</a>: problems as you type, quick fixes and fix all</td></tr>
-      <tr><td>AI agents</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/mcp.md"><code>duxit mcp</code></a>: the rules for a file, a rule's text, a check of unsaved text, optional rule proposals</td></tr>
+      <tr><td>AI agents</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/mcp.md"><code>duxit mcp</code></a>: the rules for a file, a rule's text, a check of unsaved text, optional rule proposals. <code>duxit init --mcp</code> sets it up for Claude Code</td></tr>
       <tr><td>GitHub</td><td><a href="https://github.com/Turmz/duxit/blob/master/docs/github-action.md">GitHub Action</a>: problems as notes on the pull request</td></tr>
     </tbody>
   </table>
@@ -241,6 +248,9 @@ const errorColor = "var(--app-danger)";</code></pre>
       <span>Protect writes and pushes. Inspect edit reports in the terminal if the editor hides them.</span>
     </li>
   </ul>
+
+  <h2>What stays the same after 1.0</h2>
+  <p>The <a href="https://github.com/Turmz/duxit/blob/master/docs/compatibility.md">compatibility policy</a> lists what an upgrade can change. Within 1.x, commands, exit codes, JSON output, rule IDs and your settings keep working, and new default rules start as warnings. Features marked experimental, such as <code>@duxit/unslop</code>, can change in any release.</p>
 
   <h2>Project links</h2>
   <p><a href="https://www.npmjs.com/package/@duxit/cli">npm package</a> · <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md">Release notes</a> · <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">Roadmap</a> · <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a></p>
