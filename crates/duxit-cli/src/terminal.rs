@@ -54,10 +54,16 @@ impl<'a> Terminal<'a> {
                 || std::env::var_os("WT_SESSION").is_some()
                 || std::env::var_os("TERM_PROGRAM").is_some());
         let editor = match std::env::var("DUXIT_EDITOR")
-            // Before TERM_PROGRAM, which an IDE started from another terminal inherits.
-            .or_else(|_| match std::env::var("TERMINAL_EMULATOR").as_deref() {
-                Ok("JetBrains-JediTerm") => Ok("jetbrains".into()),
-                _ => std::env::var("TERM_PROGRAM"),
+            // An app started from a terminal inherits its variables. With both VS Code
+            // and JetBrains set, nothing tells which one runs: DUXIT_EDITOR decides.
+            .or_else(|_| {
+                let program = std::env::var("TERM_PROGRAM");
+                match std::env::var("TERMINAL_EMULATOR").as_deref() {
+                    Ok("JetBrains-JediTerm") if program.as_deref() != Ok("vscode") => {
+                        Ok("jetbrains".into())
+                    }
+                    _ => program,
+                }
             })
             .as_deref()
         {

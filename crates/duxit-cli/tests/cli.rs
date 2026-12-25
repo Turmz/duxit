@@ -2326,9 +2326,17 @@ fn interactive_report_respects_editor_and_agent_context() {
     let report = run("", &[]);
     let prefix = &src[..src.find("8px").unwrap()];
     assert!(report.contains("vscode://file"));
-    let jetbrains = run("", &[("TERMINAL_EMULATOR", "JetBrains-JediTerm")]);
-    assert!(jetbrains.contains("a.scss:1\x1b"), "{jetbrains}");
-    assert!(!jetbrains.contains("vscode://file"));
+    let jetbrains = ("TERMINAL_EMULATOR", "JetBrains-JediTerm");
+    for env in [
+        &[jetbrains, ("TERM_PROGRAM", "other")][..],
+        &[("DUXIT_EDITOR", "jetbrains"), ("VSCODE_IPC_HOOK_CLI", "1")],
+    ] {
+        let report = run("", env);
+        assert!(report.contains("a.scss:1\x1b"), "{report}");
+        assert!(!report.contains("vscode://file"));
+    }
+    // VS Code started from a JetBrains terminal inherits its variable.
+    assert!(run("", &[jetbrains]).contains("vscode://file"));
     assert!(
         report.contains(&format!("a.scss:1:{}", prefix.encode_utf16().count() + 1)),
         "{report}"
