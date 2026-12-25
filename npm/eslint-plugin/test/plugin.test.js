@@ -138,4 +138,6 @@ test("a file that Duxit cannot check is an error", async () => {
   // A code block in a Markdown file, as `@eslint/markdown` names it.
   write("README.md", "# Demo\n");
   assert.equal(await check("README.md/0_0.css"), "");
+  assert.equal(await check("not-saved.md/0_0.css"), "");
+  assert.match(await check("not-saved/0_0.css"), /folder does not exist/);
 });
