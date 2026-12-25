@@ -25,8 +25,9 @@ pub const BUILTINS: &[Builtin] = &[
     },
     Builtin {
         id: SYNTAX_ERROR_RULE,
-        why: "duxit could not fully parse this file, so rules may miss problems in it. Fix the \
-              syntax error first. Set the severity or ignore paths with \
+        why: "duxit could not fully parse this file, so rules may miss problems in it. The \
+              cause is a syntax error, text that is not UTF-8, or nesting that is too deep. \
+              Fix it first. Set the severity or ignore paths with \
               `rules.\"duxit/syntax-error\"` in duxit.json.",
         link: "https://github.com/Turmz/duxit/blob/master/docs/rules.md#duxitsyntax-error",
     },

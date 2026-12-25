@@ -3193,6 +3193,63 @@ const ok = 'var(--app-live)';"#
 /// with a JavaScript rule and a baseline that 0.4.2 wrote. Every difference
 /// from the findings 0.4.2 recorded must be listed here and in
 /// docs/migration.md.
+#[test]
+fn files_not_fully_checked_are_always_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| std::fs::write(dir.path().join(rel), text).unwrap();
+    let config = |setting: &str| {
+        let text = format!(
+            r#"{{"mode": "strict", "cap": 1, "plugins": ["@duxit/angular"],
+                "rules": {{"duxit/syntax-error": {setting}}}}}"#
+        );
+        write("duxit.json", &text);
+    };
+    let count = || {
+        let out = duxit(dir.path(), &["check", "--format", "json"]);
+        (
+            out.status.code(),
+            json(&out)["summary"]["notFullyChecked"].clone(),
+        )
+    };
+    config("{}");
+    write("ok.css", ".a { color: red; }\n");
+    assert_eq!(count(), (Some(0), 0.into()));
+    let out = duxit(dir.path(), &["check"]);
+    assert!(!stdout(&out).contains("not fully checked"));
+
+    // Behind the cap of 1, and suppressed: both still count.
+    write("a.css", ".a { color: red;\n");
+    write(
+        "b.css",
+        "/* duxit-ignore duxit/syntax-error: kept for the old build */\n.b { color: red; } }\n",
+    );
+    assert_eq!(count(), (Some(0), 2.into()));
+    for format in ["text", "pretty", "github"] {
+        let out = duxit(dir.path(), &["check", "--format", format]);
+        assert!(
+            stdout(&out).contains("2 files were not fully checked"),
+            "{format}: {}",
+            stdout(&out)
+        );
+        assert!(stdout(&out).contains("To block on this"), "{format}");
+    }
+    // Nothing blocks during an edit.
+    let out = duxit(dir.path(), &["check", "--phase", "edit"]);
+    assert!(stdout(&out).contains("2 files were not fully checked."));
+    // Only the suppressed one is left: no setting would block on it.
+    std::fs::remove_file(dir.path().join("a.css")).unwrap();
+    let out = duxit(dir.path(), &["check", "--format", "pretty"]);
+    assert!(!stdout(&out).contains("Clean"), "{}", stdout(&out));
+    assert!(!stdout(&out).contains("To block"), "{}", stdout(&out));
+
+    // The setting that the note names blocks. `off` is a choice: no count.
+    write("a.css", ".a { color: red;\n");
+    config(r#"{"severity": "error"}"#);
+    assert_eq!(count(), (Some(1), 2.into()));
+    config(r#"{"severity": "off"}"#);
+    assert_eq!(count(), (Some(0), 0.into()));
+}
+
 /// The system's default stack overflowed at about 4,000 levels.
 #[test]
 fn deep_nesting_does_not_crash() {
@@ -3216,7 +3273,12 @@ fn deep_nesting_does_not_crash() {
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     for file in ["a.scss", "a.html"] {
         let problems = &json(&out)["problems"];
-        let found = |p: &serde_json::Value| p["path"] == file && p["rule"] == "duxit/syntax-error";
+        let found = |p: &serde_json::Value| {
+            let message = p["message"].as_str().unwrap();
+            p["path"] == file
+                && p["rule"] == "duxit/syntax-error"
+                && message.contains("is nested too deeply")
+        };
         assert!(problems.as_array().unwrap().iter().any(found), "{file}");
     }
 }

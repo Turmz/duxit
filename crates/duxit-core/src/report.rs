@@ -4,7 +4,7 @@
 //! per rule the "why" (the rule's prose) with a link to the rule. At most
 //! `cap` problems are shown, most severe first, then "and N more".
 
-use crate::builtin;
+use crate::builtin::{self, SYNTAX_ERROR_RULE};
 use crate::engine::{Outcome, Problem, Project};
 use crate::rule::Fix;
 use serde::Serialize;
@@ -173,7 +173,31 @@ pub fn text_with(
     out
 }
 
-/// The last line of the text report: counts, mode and phase.
+/// Why "no problems" may be wrong. Not capped. It names the setting that
+/// blocks on this only where that would block.
+pub fn not_fully_checked(o: &Outcome) -> Option<String> {
+    let files = match o.not_fully_checked() {
+        0 => return None,
+        1 => "1 file was".to_string(),
+        n => format!("{n} files were"),
+    };
+    let can_block = o.mode == crate::config::Mode::Strict
+        && o.phase != Some(crate::policy::Phase::Edit)
+        && o.problems.iter().any(|p| {
+            p.rule == SYNTAX_ERROR_RULE
+                && !p.baselined
+                && p.rule_severity == crate::rule::Severity::Warning
+        });
+    let hint = if can_block {
+        format!(". To block on this, set {SYNTAX_ERROR_RULE} to error in duxit.json")
+    } else {
+        String::new()
+    };
+    Some(format!("{files} not fully checked{hint}"))
+}
+
+/// The end of the text report: files not fully checked, then counts, mode and
+/// phase on the last line.
 pub fn summary_line(o: &Outcome) -> String {
     let files = plural(o.files, "file");
     let mut s = if o.problems.is_empty() {
@@ -206,7 +230,10 @@ pub fn summary_line(o: &Outcome) -> String {
         }
     }
     s.push_str(".\n");
-    s
+    match not_fully_checked(o) {
+        Some(note) => format!("{note}.\n{s}"),
+        None => s,
+    }
 }
 
 #[derive(Serialize)]
@@ -234,6 +261,8 @@ struct Summary {
     blocking: usize,
     baselined: usize,
     suppressed: usize,
+    #[serde(rename = "notFullyChecked")]
+    not_fully_checked: usize,
 }
 
 /// JSON report, for tools, CI and the agent hook. `problems` is capped like
@@ -268,6 +297,7 @@ pub fn json(outcome: &Outcome, rules: &BTreeMap<String, RuleInfo>, cap: usize) -
             blocking: outcome.blocking(),
             baselined: outcome.baselined(),
             suppressed: outcome.suppressed.len(),
+            not_fully_checked: outcome.not_fully_checked(),
         },
     };
     serde_json::to_string_pretty(&report).expect("report serializes") + "\n"
