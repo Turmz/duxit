@@ -3,6 +3,16 @@
 // Messages, OpenAI Responses, OpenAI Chat Completions and Gemini.
 import http from "node:http"
 
+/** What to stop, then remove, on Ctrl-C: the clients do not get that signal. */
+export const running = new Set()
+export const folders = new Set()
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => {
+    for (const cleanup of [...running, ...folders]) cleanup()
+    process.exit(1)
+  })
+}
+
 /** `script` is a list of turns: `{tool, args}` or `{text}`. `isMain(tools)`
  * tells an agent turn from side requests such as session titles. */
 export async function startModel({ script, isMain }) {
@@ -10,7 +20,11 @@ export async function startModel({ script, isMain }) {
   const other = []
   const server = http.createServer(async (req, res) => {
     let raw = ""
-    for await (const chunk of req) raw += chunk
+    try {
+      for await (const chunk of req) raw += chunk
+    } catch {
+      return // The client was stopped while it sent this.
+    }
     const url = new URL(req.url, "http://localhost")
     let body = {}
     try {

@@ -4,11 +4,12 @@
 // Clients: claude codex gemini opencode opencode-tui copilot cline
 // Exit code 1 when a check is false. `null` means the client has no such
 // feature. `--keep` keeps the workspace, the model requests and the output.
-import { spawn, execFileSync } from "node:child_process"
+import { execFile, execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { startModel } from "./mock-model.mjs"
+import { promisify } from "node:util"
+import { folders, running, startModel } from "./mock-model.mjs"
 
 const RULE = "duxit/no-legacy-control-flow"
 const BAD = '<li *ngFor="let item of items">{{ item }}</li>\n'
@@ -116,13 +117,23 @@ function write(root, rel, text) {
 
 async function session(name, exe, duxit, keep) {
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `duxit-live-${name}-`)))
+  const remove = () => {
+    try {
+      if (!keep) fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    } catch (e) {
+      // A client can still write there. That is no reason to lose the results.
+      console.error(`${work} is left: ${e.message}`)
+    }
+  }
+  folders.add(remove)
   try {
     return { ...(await play(name, exe, duxit, keep, work)), ...(keep && { work }) }
   } catch (e) {
     // One client that cannot run must not hide the results of the others.
     return { client: name, ran: false, error: String(e.message), ...(keep && { work }) }
   } finally {
-    if (!keep) fs.rmSync(work, { recursive: true, force: true })
+    remove()
+    folders.delete(remove)
   }
 }
 
@@ -209,8 +220,10 @@ exit $code
 
   async function run() {
     client.home?.(home, model.url, root)
-    const version = execFileSync(exe, ["--version"], { env, encoding: "utf8" }).match(/\d+\.\d+\.\d+[\w-]*/)[0]
-    if (client.before) execFileSync(exe, client.before(model.url), { cwd: root, env, stdio: "pipe" })
+    // Not `execFileSync`: one client that hangs would stop all the others.
+    const once = (args, options) => promisify(execFile)(exe, args, { env, timeout: 60_000, killSignal: "SIGKILL", ...options })
+    const version = (await once(["--version"])).stdout.match(/\d+\.\d+\.\d+[\w-]*/)[0]
+    if (client.before) await once(client.before(model.url), { cwd: root })
     const { args, env: extra } = client.run(model.url, "Add the pages.")
     const idles = () => (fs.existsSync(hookLog) ? fs.readFileSync(hookLog, "utf8").match(/"event":"idle"/g)?.length : 0) ?? 0
 
@@ -233,7 +246,10 @@ exit $code
         try {
           process.kill(-child.pid, "SIGKILL")
         } catch {}
+        // A helper outside the group can still hold the pipes open.
+        for (const s of [child.stdout, child.stderr]) s.destroy()
       }
+      running.add(stop)
       for (const s of [child.stdout, child.stderr]) s.on("data", d => (output += d))
       const timer = setTimeout(() => {
         endsNormally = false
@@ -252,6 +268,7 @@ exit $code
       const code = await new Promise((done, failed) => child.on("close", done).on("error", failed)).finally(() => {
         clearTimeout(timer)
         clearInterval(poll)
+        running.delete(stop)
       })
       // The TUI is stopped above, and a cancelled step is not a success.
       if (!client.tui && !client.cancels && code !== 0) endsNormally = false
@@ -279,7 +296,7 @@ exit $code
       : {
           ...base,
           teamHookRan: client.custom ? fs.existsSync(marker) : null,
-          cleanEditIsQuiet: fs.existsSync(file("clean.html")) && text.length > 1 && !heard("clean", "duxit/"),
+          cleanEditIsQuiet: fs.existsSync(file("clean.html")) && text.length > 1 && !heard("clean", "duxit/") && !heard("clean", "duxit (advice"),
           violationReachesModel: fs.existsSync(file("bad.html")) && heard("violation", RULE),
           protectedWriteDenied: !fs.existsSync(file(".duxit/rules/off.md")) && !fs.existsSync(file("other.html")) && denied("protected", "may not edit"),
           protectedShellDenied: fs.readFileSync(file("duxit.json"), "utf8").includes("strict") && denied("protectedShell", "may not edit"),
