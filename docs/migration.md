@@ -2,20 +2,22 @@
 
 ## From 0.6.0
 
-Upgrade `@duxit/cli`. Nothing else is needed: `duxit.json`, rules, plugins and the baseline stay
-as they are. Vue, Svelte, Tailwind and `.d.ts` files that had a false syntax error are now fully
-checked, so they can show new findings. In other files no finding is added. The test `upgrade_from_0_6_0_changes_no_finding` checks this
-on a [project](../tests/migration/v0.6.0/) with a project rule, an npm plugin and a baseline. The
-baseline and the expected findings were written with the published 0.6.0
-binary. To go back, install 0.6.0 again: it reads a baseline that 1.0.0-rc.1 wrote.
+1. Check `plugins` in `duxit.json`. Five general rules (`no-px`, `no-join-comma`,
+   `hover-needs-fallback`, `reduced-motion` and `no-restricted-import`) moved from
+   `@duxit/angular` to `@duxit/standard-rules`. With both plugins on, nothing changes. With
+   only `@duxit/angular`, add `@duxit/standard-rules`, or these rules stop running. With only
+   `@duxit/standard-rules`, they are new, and `no-px` can block in strict mode.
+2. Upgrade `@duxit/cli` and run `duxit check`. Two changes can show new findings:
+   - `duxit/no-px` also checks inline styles in scripts, such as `el.style.gap = "4px"`.
+   - Vue, Svelte, Tailwind, PostCSS and `.d.ts` files that had a false syntax error are now
+     fully checked.
+3. Fix the new findings, or run `duxit baseline` to record them.
 
-After 1.0.0-rc.1, two changes can add blocking problems or stop rules. The
-[changelog](../CHANGELOG.md) has the details:
-
-- Five general rules moved from `@duxit/angular` to `@duxit/standard-rules`. If
-  `duxit.json` lists only one of the two plugins, check that it is still the
-  one you want.
-- `duxit/no-px` also checks inline styles in scripts.
+Settings, rule files, npm plugins and the baseline stay as they are. The test
+`upgrade_from_0_6_0_changes_no_finding` checks this on a [project](../tests/migration/v0.6.0/) with
+both plugins, a project rule, an npm plugin and a baseline. The baseline and the expected findings
+were written with the published 0.6.0 binary. To go back, install 0.6.0 again: it reads a baseline
+that 1.0.0-rc.2 wrote.
 
 From 0.5.1, the 0.6.0 rows in the table below apply too. From 0.5.0, the 0.5.1 rows apply as well.
 

@@ -103,8 +103,8 @@ packages on npm before it published the launcher.
 
 ## Release candidate
 
-A version with a dash, such as `1.0.0-rc.1`, is published under npm's `next` tag, so
-`npm i @duxit/cli` keeps installing the last stable release. In step 5, tag `v1.0.0-rc.1` and select
+A version with a dash, such as `1.0.0-rc.2`, is published under npm's `next` tag, so
+`npm i @duxit/cli` keeps installing the last stable release. In step 5, tag `v1.0.0-rc.2` and select
 **Set as a pre-release**. Try it in a project with `npm i -D @duxit/cli@next`. For 1.0.0, change the
 version in `Cargo.toml`, `Cargo.lock` and every `npm/{duxit,cli-*}/package.json`, and make a normal
 release. Then remove the old candidate from `next`, or `@duxit/cli@next` keeps installing it:
@@ -114,9 +114,9 @@ npm login
 npm dist-tag rm @duxit/cli next
 ```
 
-### Checks for 1.0.0-rc.1
+### Checks for 1.0.0-rc.2
 
-Run on 2026-12-24 with a release build on Linux x64, unless the row says CI.
+Run on 2026-12-25 with a release build on Linux x64, unless the row says CI.
 
 | Check | Result |
 | --- | --- |
@@ -125,8 +125,10 @@ Run on 2026-12-24 with a release build on Linux x64, unless the row says CI.
 | Single-file performance test (under 100 ms) | Pass |
 | Upgrade from 0.6.0, and rollback | No finding changed. 0.6.0 read the new baseline. |
 | Upgrade from 0.4.2 | Only the [documented changes](migration.md#intentional-changes) |
-| Bitwarden, ngx-admin and Angular RealWorld, compared with 0.6.0 | The same 1,170, 126 and 0 problems |
-| VS Code extension in VS Code 1.91.0 | Pass |
+| Bitwarden, ngx-admin and Angular RealWorld, compared with 0.6.0 | Bitwarden has 5 new `no-px` findings in inline styles in scripts (1,170 to 1,175). The other two are the same (126 and 0). |
+| 21 more [public projects](triage.md) | No crash, and each check takes less than 1.5 seconds. |
+| ESLint plugin tests | Pass |
+| VS Code extension | CI runs it in a real VS Code. |
 
 ### Known limits
 
