@@ -29,7 +29,7 @@ pub fn parse(src: &str) -> CssParse {
         return normal;
     }
     // Sass needs `@apply x #{!important}`; Biome reads only the plain form.
-    let plain = src.replace("#{!important}", "  !important ");
+    let plain = src.replace("#{!important}", "   !important");
     let tailwind = parse(&plain, options.allow_tailwind_directives());
     if tailwind.diagnostics().len() < normal.diagnostics().len() {
         tailwind
@@ -113,6 +113,8 @@ pub struct HoverRule {
     pub span: Span,
     /// Properties declared directly in the rule's block.
     pub properties: Vec<String>,
+    /// Every selector styles a part of a scrollbar.
+    pub scrollbar: bool,
 }
 
 fn span(n: &CssSyntaxNode) -> Span {
@@ -571,11 +573,20 @@ pub fn stylesheet(src: &str) -> Stylesheet {
                             .map(|id| id.text_trimmed().to_string())
                     })
                     .collect();
+                let scrollbar = selector.children().all(|one| {
+                    one.descendants().any(|d| {
+                        d.kind() == K::CSS_PSEUDO_ELEMENT_SELECTOR
+                            && d.text_trimmed()
+                                .to_string()
+                                .starts_with("::-webkit-scrollbar")
+                    })
+                });
                 let s = span(&selector);
                 if out.hover_rules.last().is_none_or(|h| h.span != s) {
                     out.hover_rules.push(HoverRule {
                         span: s,
                         properties,
+                        scrollbar,
                     });
                 }
             }
@@ -611,6 +622,9 @@ mod tests {
             !super::parse(".a { @apply tw-bg-background tw-p-2; }\n@tailwind base;\n").has_errors()
         );
         assert!(!super::parse(".a {\n  @apply w-4 #{!important};\n}\n").has_errors());
+        let src = ".a { color: red #{!important}; }\n.b { @apply w-4; }\n";
+        let span = super::stylesheet(src).declaration_spans[0];
+        assert_eq!(&src[span.start..span.end], "color: red #{!important}");
         // CSS Modules, Vue and Svelte selectors.
         assert!(!super::parse(":global(.dark) .a, .b :deep(> p) { gap: 1px; }\n").has_errors());
         assert!(!super::parse("@reference './app.css';\n@source '../lib';\n").has_errors());
