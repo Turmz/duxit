@@ -2303,6 +2303,7 @@ fn interactive_report_respects_editor_and_agent_context() {
             "VSCODE_REMOTE_NAME",
             "VSCODE_IPC_HOOK_CLI",
             "CURSOR_TRACE_ID",
+            "TERMINAL_EMULATOR",
         ] {
             cmd.env_remove(key);
         }
@@ -2325,6 +2326,9 @@ fn interactive_report_respects_editor_and_agent_context() {
     let report = run("", &[]);
     let prefix = &src[..src.find("8px").unwrap()];
     assert!(report.contains("vscode://file"));
+    let jetbrains = run("", &[("TERMINAL_EMULATOR", "JetBrains-JediTerm")]);
+    assert!(jetbrains.contains("a.scss:1\x1b"), "{jetbrains}");
+    assert!(!jetbrains.contains("vscode://file"));
     assert!(
         report.contains(&format!("a.scss:1:{}", prefix.encode_utf16().count() + 1)),
         "{report}"

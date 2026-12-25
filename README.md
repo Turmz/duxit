@@ -48,7 +48,9 @@ and post-edit hooks show the same preview. Editor Fix All skips it.
 
 In terminals with OSC 8 support, Ctrl-click (Cmd-click on macOS) a file name or
 line and column to open the source. Click a rule ID to open its definition.
-Local VS Code and Cursor links target the exact location. Other terminals use file
+Local VS Code and Cursor links target the exact location. Links in the terminal of a
+JetBrains IDE target the line. The Reworked terminal needs version 2026.2.2 or newer.
+In an older version, select the Classic engine in the terminal settings. Other terminals use file
 links by default and may open at the top. To choose an editor in a standalone
 terminal on Ubuntu or macOS, run one of these commands.
 
