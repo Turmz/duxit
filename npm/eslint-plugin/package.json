@@ -1,0 +1,34 @@
+{
+  "name": "@duxit/eslint-plugin",
+  "version": "0.1.0",
+  "description": "Shows Duxit's findings in ESLint. Experimental.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Turmz/duxit.git",
+    "directory": "npm/eslint-plugin"
+  },
+  "homepage": "https://github.com/Turmz/duxit/blob/master/docs/eslint.md",
+  "keywords": [
+    "eslint",
+    "eslintplugin",
+    "duxit"
+  ],
+  "main": "index.js",
+  "files": [
+    "index.js"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "peerDependencies": {
+    "@duxit/cli": ">=0.6.0",
+    "eslint": ">=9"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0"
+  }
+}

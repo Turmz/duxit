@@ -110,6 +110,12 @@ jobs:
               node test/run.js "../../target/release/duxit$EXE" $suite
             fi
           done
+      # The findings in a real ESLint are those of `duxit check`.
+      - name: ESLint plugin
+        working-directory: npm/eslint-plugin
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
       - name: Check Pages schemas with a fresh project
         if: matrix.os == 'ubuntu-latest'
         run: |
