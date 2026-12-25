@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The VS Code extension has a store listing: an icon, a new README with a
+  picture, and a statement that it is off in Restricted Mode. The README
+  named the wrong npm package. It is `@duxit/cli`.
 - Releases now run all six binaries on their own platform before publishing.
   Before, the arm64 Linux, x64 macOS and arm64 Windows binaries were only
   built. The release can be [rehearsed](docs/release.md#rehearse-a-release)

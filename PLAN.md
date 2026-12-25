@@ -133,9 +133,10 @@ change when applying it automatically could alter behavior.
 These can ship independently. The proposed 1.0.0 criteria above do not
 depend on marketplace approval, a hosted rules service or another linter.
 
-- **VS Code Marketplace and Open VSX.** Prepare the extension listing and
-  packaging checks. Publication needs publisher access. Keep the VSIX
-  installation path documented.
+- **VS Code Marketplace and Open VSX.** The listing is ready and CI
+  [checks the package](editors/vscode/test/package.js). The owner publishes it:
+  see the [steps](docs/release.md#publish-the-vs-code-extension-owner). The
+  [VSIX installation](docs/lsp.md#vs-code-and-cursor) stays documented.
 - **OpenPurpose.** Start with an opt-in import from a synthetic export
   into reviewable Markdown rules. Test repeat imports, conflicts and
   missing fixtures before deciding whether to add an `openPurpose` setting.

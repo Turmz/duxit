@@ -2,6 +2,7 @@
 const assert = require("node:assert");
 const path = require("node:path");
 const vscode = require("vscode");
+const { name, publisher } = require("../package.json");
 
 exports.until = async function until(what, f) {
   for (let i = 0; i < 150; i++) {
@@ -16,7 +17,7 @@ exports.ours = (uri) => vscode.languages.getDiagnostics(uri).filter((d) => d.sou
 
 /** Fails unless the running extension is the one installed from the .vsix. */
 exports.installed = async () => {
-  const ext = vscode.extensions.getExtension("duxit.duxit");
+  const ext = vscode.extensions.getExtension(`${publisher}.${name}`);
   assert.ok(ext, "the extension is not installed");
   const real = require("node:fs").realpathSync.native;
   assert.strictEqual(path.dirname(real(ext.extensionPath)), real(process.env.DUXIT_EXTENSIONS_DIR));
