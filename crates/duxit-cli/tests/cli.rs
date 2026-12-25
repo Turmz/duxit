@@ -1003,6 +1003,60 @@ fn no_px_can_allow_properties() {
 }
 
 #[test]
+fn no_px_reads_inline_styles_in_scripts() {
+    let js = r#"el("div", { style: "margin-top:1px" });
+el("div", { style: { marginTop: "2px", gap: ok ? "0px" : 0 } });
+node.style.paddingTop = "3px"; node.style.cssText = `top:4px;left:${x}px`;
+node.style.setProperty("gap", "5px"); node.setAttribute("style", 'content:"\'";gap:6px');
+node.style = "border: 7px solid; gap: 8px";
+// Not styles:
+el("div", { title: "0px", style: "about 0px wide", "data-style": "gap:0px" });
+const css = "gap:0px"; log("0px"); config.width = "0px"; map.setProperty("gap", "0px");
+"#;
+    let dir = pack_project(
+        &[
+            ("a.js", js),
+            ("a.test.js", "x.style.gap = '0px';\n"),
+            ("b.tsx", "export const a = <b style={{ gap: '9px' }} />;\n"),
+            ("c.vue", "<script>\nx.style.gap = '10px';\n</script>\n"),
+        ],
+        r#"{"plugins": ["@duxit/angular"], "rules": {"duxit/no-px": {"allowProperties": ["border"]}}}"#,
+    );
+    let v = json(&duxit(
+        dir.path(),
+        &["check", "--format", "json", "--cap", "0"],
+    ));
+    let found: Vec<_> = v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            assert!(p["fix"].is_null(), "{p}");
+            let message = p["message"].as_str().unwrap();
+            (
+                p["line"].as_u64().unwrap(),
+                message.split('`').nth(1).unwrap(),
+            )
+        })
+        .collect();
+    let expected = [
+        (1, "1px"),
+        (2, "2px"),
+        (3, "3px"),
+        (3, "4px"),
+        (4, "5px"),
+        (4, "6px"),
+    ];
+    assert_eq!(found[..6], expected);
+    assert_eq!(found[6..], [(5, "8px"), (1, "9px"), (2, "10px")]);
+    let first = &v["problems"][0];
+    assert_eq!(
+        (&first["column"], &first["endColumn"]),
+        (&32.into(), &35.into())
+    );
+}
+
+#[test]
 fn fix_turns_half_a_px_into_rem() {
     let dir = pack_project(
         &[("a.css", ".a { letter-spacing: .5px; margin: -0.5px; }\n")],

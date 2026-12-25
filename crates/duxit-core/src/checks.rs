@@ -145,18 +145,16 @@ fn covers(name: &str, property: &str) -> bool {
 /// only in declarations (not in `@media` queries, where `rem` ignores the
 /// root font size) and only when the `rem` value is exact.
 fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
-    let Some(sheet) = file.sheet else {
-        return Vec::new();
-    };
     let allow: Vec<String> = strings(options, "allow");
     let properties = strings(options, "allowProperties");
     let base = options
         .get("base")
         .and_then(Value::as_f64)
         .filter(|b| *b > 0.0);
+    let sheet = file.sheet.into_iter().flat_map(|s| &s.px);
+    let script = file.module.into_iter().flat_map(|m| &m.style_px);
     sheet
-        .px
-        .iter()
+        .chain(script)
         .filter_map(|px| {
             let text = &file.src[px.span.start..px.span.end];
             let property = px.property.as_deref().unwrap_or_default();

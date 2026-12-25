@@ -1,7 +1,9 @@
 ---
 id: duxit/no-px
 severity: error
-files: ["**/*.scss", "**/*.css", "**/*.vue", "**/*.svelte"]
+files: ["**/*.scss", "**/*.css", "**/*.vue", "**/*.svelte", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx"]
+# Tests assert on px values; they style nothing.
+ignore: ["**/*.spec.*", "**/*.test.*"]
 fix: safe
 options:
   allow: []
@@ -22,7 +24,13 @@ the same thing, and only when the rem value is exact in six decimals. duxit repo
 - in `@media` queries, and in the `font-size` of `html` or `:root`, where `rem` is the
   browser's initial size, not the root size;
 - in Sass arithmetic (`$gap + 8px`), whose units must match;
-- in Sass or unknown functions (`math.div(8px, 2)`, `rem(4px)`).
+- in Sass or unknown functions (`math.div(8px, 2)`, `rem(4px)`);
+- in scripts, which can read the value back as px.
+
+In scripts, only inline styles count: the value of a `style` key or JSX attribute (a string or
+an object), and values set with `el.style.margin = …`, `el.style.cssText = …`,
+`el.style.setProperty(…)` or `el.setAttribute("style", …)`. Other strings with `px`, and
+numbers from variables such as `${size}px`, are not reported.
 
 ```check
 builtin: no-px
@@ -42,4 +50,17 @@ builtin: no-px
 
 ```pass scss
 .card { padding: 1.5rem; border-width: 0.0625rem; }
+```
+
+```fail js
+el("div", { style: "margin-top:12px" });
+```
+
+```fail js
+node.style.marginTop = "12px";
+```
+
+```pass js
+el("div", { style: "margin-top:0.75rem", title: "12px" });
+node.style.width = `${width}px`;
 ```

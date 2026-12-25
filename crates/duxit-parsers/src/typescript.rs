@@ -177,6 +177,8 @@ pub struct Module {
     pub strings: Vec<Span>,
     /// Static styles in Angular component metadata, including delimiters.
     pub component_styles: Vec<Span>,
+    /// `px` values in inline styles, such as `{ style: "margin: 4px" }`.
+    pub style_px: Vec<crate::scss::Px>,
     pub(crate) members: std::collections::BTreeMap<Span, Member>,
     /// oxc reported a syntax error. The facts found are still returned,
     /// but there may be more that oxc could not see.
@@ -418,10 +420,23 @@ impl Finder<'_> {
                 }
             }
         }
-        let args = arguments
+        let args: Vec<_> = arguments
             .iter()
             .map(|a| a.as_expression().and_then(static_string))
             .collect();
+        if let [Some(first), ..] = args.as_slice()
+            && let Some(value) = arguments.get(1).and_then(ast::Argument::as_expression)
+        {
+            if name == "setAttribute" && first.eq_ignore_ascii_case("style") {
+                self.style_text(value, None);
+            } else if name == "setProperty"
+                && receiver
+                    .as_deref()
+                    .is_some_and(|r| r == "style" || r.ends_with(".style"))
+            {
+                self.style_text(value, Some(first));
+            }
+        }
         let identifiers = arguments
             .iter()
             .map(|a| match a.as_expression()? {
@@ -439,6 +454,72 @@ impl Finder<'_> {
             identifiers,
             span: span_of(span),
         });
+    }
+
+    /// The value of a `style`: declarations, or an object of properties.
+    fn style(&mut self, value: &ast::Expression) {
+        let ast::Expression::ObjectExpression(object) = value.get_inner_expression() else {
+            return self.style_text(value, None);
+        };
+        for item in &object.properties {
+            if let ast::ObjectPropertyKind::ObjectProperty(p) = item
+                && let Some(key) = p.key.static_name()
+            {
+                self.style_text(&p.value, key.as_js_str().as_str());
+            }
+        }
+    }
+
+    /// Read a string as CSS: the value of `property`, or declarations.
+    fn style_text(&mut self, value: &ast::Expression, property: Option<&str>) {
+        let value = value.get_inner_expression();
+        if !matches!(
+            value,
+            ast::Expression::StringLiteral(_) | ast::Expression::TemplateLiteral(_)
+        ) {
+            return;
+        }
+        let span = span_of(value.span());
+        let (start, end) = (span.start + 1, span.end - 1);
+        let Some(raw) = self.src.get(start..end) else {
+            return;
+        };
+        let mut raw = raw.to_owned();
+        if !raw.to_ascii_lowercase().contains("px") {
+            return;
+        }
+        if let ast::Expression::TemplateLiteral(t) = value {
+            // `${size}px` becomes a word, so only written numbers count.
+            for pair in t.quasis.windows(2) {
+                let (from, to) = (span_of(pair[0].span).end, span_of(pair[1].span).start);
+                raw.replace_range(from - start..to - start, &"x".repeat(to - from));
+            }
+        }
+        let (text, offsets) = cook(&raw, start);
+        let mut css = String::from("a{");
+        for c in property.unwrap_or_default().chars() {
+            if c.is_ascii_uppercase() {
+                css.push('-');
+            }
+            css.push(c.to_ascii_lowercase());
+        }
+        if property.is_some() {
+            css.push(':');
+        }
+        let head = css.len();
+        css.push_str(&text);
+        css.push('}');
+        let sheet = crate::scss::stylesheet(&css);
+        // Not CSS, so not a style.
+        if !sheet.errors.is_empty() {
+            return;
+        }
+        for mut px in sheet.px {
+            px.span = Span::new(offsets[px.span.start - head], offsets[px.span.end - head]);
+            // The script can read the value back as px (`parseInt`).
+            px.convertible = false;
+            self.out.style_px.push(px);
+        }
     }
 
     fn import(&mut self, s: &ast::StringLiteral, names: Vec<String>) {
@@ -521,6 +602,12 @@ impl<'a> Visit<'a> for Finder<'_> {
                 }
                 _ => None,
             };
+            if let Some(ast::JSXAttributeValue::ExpressionContainer(c)) = &a.value
+                && a.name.span().source_text(self.src) == "style"
+                && let Some(value) = c.expression.as_expression()
+            {
+                self.style(value);
+            }
             let mut boolean = None;
             let (value, value_span) = match &a.value {
                 Some(ast::JSXAttributeValue::StringLiteral(s)) => {
@@ -637,7 +724,29 @@ impl<'a> Visit<'a> for Finder<'_> {
                 PropertyName::Set { dynamic: false },
             );
         }
+        if it
+            .key
+            .static_name()
+            .is_some_and(|key| key.as_js_str().as_str() == Some("style"))
+        {
+            self.style(&it.value);
+        }
         oxc_ast_visit::walk::walk_object_property(self, it);
+    }
+
+    fn visit_assignment_expression(&mut self, it: &ast::AssignmentExpression<'a>) {
+        if let ast::AssignmentTarget::StaticMemberExpression(target) = &it.left {
+            let property = target.property.name.as_str();
+            if property == "style" {
+                self.style(&it.right);
+            } else if matches!(
+                target.object.get_inner_expression(),
+                ast::Expression::StaticMemberExpression(m) if m.property.name == "style"
+            ) {
+                self.style_text(&it.right, (property != "cssText").then_some(property));
+            }
+        }
+        oxc_ast_visit::walk::walk_assignment_expression(self, it);
     }
 
     fn visit_string_literal(&mut self, it: &ast::StringLiteral<'a>) {

@@ -173,6 +173,10 @@ impl Component {
                 .into_iter()
                 .map(|(start, role)| (start + offset, role)),
         );
+        for px in &mut m.style_px {
+            px.span = px.span.shift(offset);
+        }
+        self.script.style_px.extend(m.style_px);
         self.script.imports.extend(m.imports);
         self.script.calls.extend(m.calls);
         self.script

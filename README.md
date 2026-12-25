@@ -82,7 +82,7 @@ DUXIT_EDITOR=cursor npx duxit check
 ## JavaScript
 
 With `@duxit/angular` enabled, duxit checks `.js`, `.mjs` and `.cjs` files for
-`no-join-comma` and configured restricted imports. The existing `ts.call` and
+`no-px` in inline styles, `no-join-comma` and configured restricted imports. The existing `ts.call` and
 `ts.import` patterns work in JavaScript too. If a rule lists `files`, add the
 JavaScript globs you want, for example `["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]`.
 

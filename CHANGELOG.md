@@ -11,6 +11,10 @@
 - A rule in `duxit.json` can be only a severity: `"duxit/no-join-comma": "off"`.
 - `duxit/no-px` has a new option, `allowProperties`, to allow px only in chosen
   properties: `["border", "outline"]`. `allow` works as before.
+- **May find new problems.** `duxit/no-px` also checks inline styles in scripts:
+  `{ style: "margin-top:12px" }`, `el.style.marginTop = "12px"` and JSX
+  `style={{ marginTop: "12px" }}`. In strict mode these block. Fix them, or
+  run `duxit baseline`. Files named `*.spec.*` or `*.test.*` are now skipped.
 
 ## 1.0.0-rc.1
 
