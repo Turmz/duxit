@@ -967,6 +967,19 @@ fn pack_project(files: &[(&str, &str)], config: &str) -> tempfile::TempDir {
 }
 
 #[test]
+fn a_rule_value_can_be_a_severity() {
+    let dir = pack_project(
+        &[("a.css", ".a { gap: 3px; transition: gap 1s; }\n")],
+        r#"{"mode": "strict", "plugins": ["@duxit/angular"],
+            "rules": {"duxit/no-px": "off", "duxit/reduced-motion": "error"}}"#,
+    );
+    let v = json(&duxit(dir.path(), &["check", "--format", "json"]));
+    assert_eq!(v["problems"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["problems"][0]["rule"], "duxit/reduced-motion");
+    assert_eq!(v["problems"][0]["severity"], "error");
+}
+
+#[test]
 fn fix_turns_half_a_px_into_rem() {
     let dir = pack_project(
         &[("a.css", ".a { letter-spacing: .5px; margin: -0.5px; }\n")],

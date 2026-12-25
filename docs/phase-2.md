@@ -111,7 +111,7 @@ exit 0. One entry:
 
 1. **Rule options.** A rule declares options with defaults in its front matter; a project sets
    them in `duxit.json`. Unknown options and wrong JSON types are errors (exit 2), also for a
-   rule with `"severity": "off"`.
+   rule with `"severity": "off"` (or `"off"` for short).
 
    ```yaml
    options:

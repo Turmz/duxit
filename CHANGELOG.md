@@ -8,6 +8,7 @@
   without `as`, with a default or with `satisfies`, a plain `<` in Angular and
   Vue text, an empty `:deep()`, and Sass in `::highlight()`.
 - `duxit check --fix` now converts half pixels: `.5px` becomes `0.03125rem`.
+- A rule in `duxit.json` can be only a severity: `"duxit/no-join-comma": "off"`.
 
 ## 1.0.0-rc.1
 

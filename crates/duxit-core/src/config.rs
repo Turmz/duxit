@@ -80,7 +80,7 @@ pub const INIT_CONFIG: &str = r#"{
 impl Config {
     /// Parse and validate `duxit.json` text. `what` names the file in errors.
     pub fn parse(text: &str, what: &str) -> Result<Self> {
-        let value: serde_json::Value = serde_json::from_str(text)
+        let mut value: serde_json::Value = serde_json::from_str(text)
             .map_err(|e| Error::new(format!("{what}: not valid JSON: {e}")))?;
         if value.get("packs").is_some() {
             return Err(Error::new(format!(
@@ -88,6 +88,12 @@ impl Config {
             )));
         }
         Schema::Config.validate(&value, what)?;
+        // `"off"` is short for `{"severity": "off"}`.
+        if let Some(rules) = value.get_mut("rules").and_then(|r| r.as_object_mut()) {
+            for settings in rules.values_mut().filter(|s| s.is_string()) {
+                *settings = serde_json::json!({ "severity": settings.take() });
+            }
+        }
         serde_json::from_value(value).map_err(|e| Error::new(format!("{what}: {e}")))
     }
 
@@ -133,6 +139,12 @@ mod tests {
         assert!(err.contains("/mode"), "{err}");
         assert!(err.contains("/cap"), "{err}");
         assert!(err.contains("extra"), "{err}");
+        let err = Config::parse(r#"{"rules": {"a/b": "loud", "a/c": 1}}"#, "x").unwrap_err();
+        assert!(
+            err.0.contains("/rules/a~1b: \"loud\" is not one of"),
+            "{err}"
+        );
+        assert!(err.0.contains("/rules/a~1c: 1 is not of type"), "{err}");
         let err = Config::parse(r#"{"packs": []}"#, "duxit.json").unwrap_err();
         assert!(err.0.contains("`packs` is now called `plugins`"), "{err}");
         let err = Config::parse(r#"{"rules": {"NoScope": {}}}"#, "duxit.json").unwrap_err();
