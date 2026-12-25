@@ -1,6 +1,11 @@
 # Release notes
 
-## Unreleased
+## 1.0.0-rc.2
+
+The second release candidate for 1.0.0. Install it with `npm i -D @duxit/cli@next`:
+`@duxit/cli` alone still gives the last stable release. If you come from 0.6.0,
+read [the notes for 1.0.0-rc.1](#100-rc1) too. The [release
+checks](docs/release.md#release-candidate) list what was run and the known limits.
 
 - **Breaking: five general rules moved from `@duxit/angular` to
   `@duxit/standard-rules`:** `no-px`, `no-join-comma`, `hover-needs-fallback`,
