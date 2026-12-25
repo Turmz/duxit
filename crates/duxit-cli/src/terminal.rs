@@ -380,7 +380,7 @@ impl<'a> Terminal<'a> {
 }
 
 // Report content can include source text and paths supplied by a repository.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()

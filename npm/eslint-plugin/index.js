@@ -49,7 +49,9 @@ function check(text, filename) {
   const folder = path.dirname(file);
   // A block that another processor took from a file, such as README.md/0_0.js.
   // `duxit check` does not look inside those files either.
-  if (fs.statSync(folder, { throwIfNoEntry: false })?.isFile()) return [];
+  const parent = fs.statSync(folder, { throwIfNoEntry: false });
+  // Without the file: it is not saved yet.
+  if (parent ? parent.isFile() : path.extname(folder) && /^\d+_/.test(path.basename(file))) return [];
   requireProject(folder);
   const uri = pathToFileURL(file).href;
   // shortcut: one short process per file, keep a server in a worker if a
