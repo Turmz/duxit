@@ -260,6 +260,9 @@ fn notes(scope: &Place, files: &[String]) -> Vec<String> {
             "Its OpenPurpose scope has no paths, so this rule applies to the whole project.".into(),
         );
     }
+    if !scope.stacks.is_empty() && !scope.path_globs.is_empty() {
+        notes.push("This rule covers only the paths of its scope. OpenPurpose also applies it to every file of a project with one of its stacks.".into());
+    }
     for glob in &scope.path_globs {
         // A bad glob is refused with its rule.
         let set = crate::engine::globs(std::slice::from_ref(glob), "scope");
@@ -275,15 +278,22 @@ fn notes(scope: &Place, files: &[String]) -> Vec<String> {
 /// The rule file. The same section always gives the same text.
 fn markdown(rule: &str, globs: &[String], section: &Section) -> Result<String> {
     // OpenPurpose's glob library supports these, and Duxit's reads them as text.
-    if let Some(glob) = globs.iter().find(|g| g.starts_with('!') || g.contains('(')) {
+    if let Some(glob) = globs
+        .iter()
+        .find(|g| g.starts_with('!') || g.contains(['(', '[']))
+    {
         return Err(Error::new(format!(
-            "Duxit cannot use the path pattern `{glob}` of its scope. Write it without `!` and `(`"
+            "Duxit cannot use the path pattern `{glob}` of its scope. Write it without `!`, `(` and `[`. For a folder such as `[slug]`, use `*`"
         )));
     }
     let body = section.body.replace("\r\n", "\n");
-    if section.heading.contains(char::is_control) || body.contains(hides_text) {
+    if section
+        .heading
+        .contains(|c: char| c.is_control() || hides_text(c))
+        || body.contains(hides_text)
+    {
         return Err(Error::new(
-            "it has control characters, which can hide text from the person who reviews it",
+            "it has control or invisible characters, which can hide text from the person who reviews it",
         ));
     }
     // JSON strings and lists are valid YAML, so no value can add a field.

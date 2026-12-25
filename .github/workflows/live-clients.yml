@@ -46,6 +46,7 @@ jobs:
           b="$RUNNER_TEMP/clients/node_modules/.bin"
           node scripts/live/mcp.mjs target/release/duxit "claude=$b/claude" "gemini=$b/gemini"
       - name: Run one session per client
+        if: ${{ !cancelled() }}
         run: |
           b="$RUNNER_TEMP/clients/node_modules/.bin"
           node scripts/live/clients.mjs target/release/duxit \
