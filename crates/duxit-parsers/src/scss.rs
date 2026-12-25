@@ -1,6 +1,7 @@
 //! SCSS, via Biome's CSS parser in SCSS mode, and the facts duxit's rules
 //! read from it ([`Stylesheet`]).
 
+use crate::template::{find, string_end};
 use crate::{Span, SyntaxError};
 pub use biome_css_parser::CssParse;
 pub use biome_css_syntax as syntax;
@@ -10,6 +11,11 @@ use biome_css_syntax::{CssSyntaxKind as K, CssSyntaxNode};
 /// mode rejects Sass such as `@forward 'a' as a-*`. So use it only when it
 /// gives fewer errors than the normal mode.
 pub fn parse(src: &str) -> CssParse {
+    parse_as(src, false)
+}
+
+/// `sass`: the Sass compiler reads it, so PostCSS syntax is an error.
+fn parse_as(src: &str, sass: bool) -> CssParse {
     let parse = |src: &str, options| {
         biome_css_parser::parse_css(src, biome_languages::CssFileSource::scss(), options)
     };
@@ -22,7 +28,7 @@ pub fn parse(src: &str) -> CssParse {
     if !normal.has_errors() {
         return normal;
     }
-    let src = &mask(src);
+    let src = &mask(src, sass);
     let normal = parse(src, options);
     if !normal.has_errors() {
         return normal;
@@ -37,8 +43,9 @@ pub fn parse(src: &str) -> CssParse {
     }
 }
 
-/// Rewrite valid code that Biome rejects, without moving any byte.
-fn mask(src: &str) -> String {
+/// Rewrite valid code that Biome rejects, without moving any byte. Comments
+/// and strings stay, so their ends do not move.
+fn mask(src: &str, sass: bool) -> String {
     let mut out = src
         // Vue. Biome wants a plain selector inside `:deep()`.
         .replace(":deep(>", ":deep( ")
@@ -46,30 +53,48 @@ fn mask(src: &str) -> String {
         // Old browsers.
         .replace("alpha(opacity=", "alpha(opacity ")
         .replace("@-moz-document url-prefix()", "@media all                 ");
-    // PostCSS, as in Mantine: `@mixin smaller-than $size {`.
-    let mut from = 0;
-    while let Some(at) = out[from..].find("@mixin ") {
-        from += at + "@mixin ".len();
-        let header = &out[from..];
-        let header = &header[..header.find(['{', '}', ';', '(']).unwrap_or(header.len())];
-        let name = header.len() - header.trim_start().len();
-        let name = name + header[name..].find(char::is_whitespace).unwrap_or(0);
-        let end = from + header.len();
-        if out[end..].starts_with('{') && header.is_ascii() {
-            out.replace_range(from + name..end, &" ".repeat(header.len() - name));
+    let b = out.as_bytes();
+    let mut edits = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let rest = &out.as_bytes()[i..];
+        if rest.starts_with(b"/*") {
+            i = find(b, i + 2, b"*/").map_or(b.len(), |e| e + 2);
+        } else if rest.starts_with(b"//") {
+            i = find(b, i, b"\n").unwrap_or(b.len());
+        } else if matches!(b[i], b'"' | b'\'') {
+            i = string_end(b, i + 1, b[i]).unwrap_or(i) + 1;
+        } else if !sass && rest.starts_with(b"@mixin ") {
+            // PostCSS, as in Mantine: `@mixin smaller-than $size {`.
+            i += "@mixin ".len();
+            let len = b[i..].iter().position(|c| b"{};(\n\"'/".contains(c));
+            let end = len.map_or(b.len(), |len| i + len);
+            let name = b[i..end].iter().position(|c| *c != b' ').unwrap_or(0);
+            let args = b[i + name..end].iter().position(|c| *c == b' ');
+            if let Some(args) = args
+                && b.get(end) == Some(&b'{')
+            {
+                edits.push((i + name + args..end, " "));
+            }
+            i = end;
+        } else if rest.starts_with(b"::highlight(") {
+            // Sass: `::highlight(syntax-#{$name})`.
+            i += "::highlight(".len();
+            while i < b.len() && !b");{}".contains(&b[i]) {
+                if b[i..].starts_with(b"#{")
+                    && let Some(end) = find(b, i, b"}")
+                {
+                    edits.push((i..end + 1, "_"));
+                    i = end;
+                }
+                i += 1;
+            }
+        } else {
+            i += 1;
         }
     }
-    // Sass: `::highlight(syntax-#{$name})`.
-    from = 0;
-    while let Some(at) = out[from..].find("::highlight(") {
-        from += at + "::highlight(".len();
-        while let Some(start) = out[from..].find("#{").map(|p| from + p)
-            && !out[from..start].contains(')')
-            && let Some(end) = out[start..].find('}').map(|p| start + p + 1)
-        {
-            out.replace_range(start..end, &"_".repeat(end - start));
-            from = end;
-        }
+    for (range, with) in edits {
+        out.replace_range(range.clone(), &with.repeat(range.len()));
     }
     out
 }
@@ -425,14 +450,19 @@ fn raw_uses(property: &CssSyntaxNode, from: usize, uses: &mut Vec<Named>) {
 
 /// Parse `src` and collect its [`Stylesheet`] facts.
 pub fn stylesheet(src: &str) -> Stylesheet {
-    crate::catch_panic(|| stylesheet_inner(src)).unwrap_or_else(|| Stylesheet {
+    stylesheet_as(src, false)
+}
+
+/// [`stylesheet`], for a file (or `lang`) that is CSS or Sass.
+pub fn stylesheet_as(src: &str, sass: bool) -> Stylesheet {
+    crate::catch_panic(|| stylesheet_inner(src, sass)).unwrap_or_else(|| Stylesheet {
         errors: vec![crate::parser_crashed()],
         ..Default::default()
     })
 }
 
-fn stylesheet_inner(src: &str) -> Stylesheet {
-    let parse = parse(src);
+fn stylesheet_inner(src: &str, sass: bool) -> Stylesheet {
+    let parse = parse_as(src, sass);
     let mut out = Stylesheet {
         errors: parse
             .diagnostics()
@@ -712,6 +742,21 @@ mod tests {
             let at = sheet.at_rules.first().map_or("", |s| &src[s.start..s.end]);
             assert_eq!(at, header);
         }
+        // Comments and strings are not code, and a name needs no space after it.
+        for src in [
+            "// See the @mixin below.\n.a { gap: 5px; }\n.b { filter: alpha(opacity=0); }",
+            "/* The @mixin we use */ .a { gap: 5px; }\n.b { filter: alpha(opacity=0); }",
+            ".a { content: '@mixin x y'; gap: 5px; }\n.b { filter: alpha(opacity=0); }",
+            "/* ::highlight(#{ */ .a { gap: 5px; }\n.b { filter: alpha(opacity=0); }",
+            "@mixin foo{gap: 5px}\n.b :deep(){gap:1rem}",
+        ] {
+            let sheet = super::stylesheet(src);
+            assert!(sheet.errors.is_empty(), "{src}: {:?}", sheet.errors);
+            assert_eq!(sheet.px.len(), 1, "{src}");
+        }
+        let sass = "@mixin foo $a { gap: $a; }";
+        assert!(super::stylesheet(sass).errors.is_empty());
+        assert!(!super::stylesheet_as(sass, true).errors.is_empty());
         for bad in [".a { @mixin x $y; } }", ".a { :deep( { gap: 1px; } }"] {
             assert!(super::parse(bad).has_errors(), "{bad}");
         }

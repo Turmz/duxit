@@ -1,7 +1,7 @@
 //! Svelte markup, including expressions embedded in block headers and props.
 pub use crate::component::Component;
 use crate::template::{Names, find, opening_tag, scan_name, span, string_end};
-use crate::typescript;
+use crate::{Span, typescript};
 use biome_html_syntax::{HtmlSyntaxKind as K, HtmlSyntaxNode};
 
 pub fn parse(src: &str) -> Component {
@@ -14,8 +14,10 @@ pub fn parse(src: &str) -> Component {
 /// (`{#each rows as Row[] as row}`), a default in that binding
 /// (`{#each rows as { open = true }}`) and a block without a binding
 /// (`{#each { length: 3 }}`, `{#each rows, i (i)}`).
-pub(crate) fn mask(src: &str) -> String {
+/// Also returns the expressions that this hides from the parser.
+pub(crate) fn mask(src: &str) -> (String, Vec<Span>) {
     let b = src.as_bytes();
+    let mut hidden = Vec::new();
     let mut out = b.to_vec();
     let space = |mut i: usize| {
         while b.get(i).is_some_and(u8::is_ascii_whitespace) {
@@ -43,7 +45,7 @@ pub(crate) fn mask(src: &str) -> String {
             }
             b'{' if b[i..].starts_with(b"{#each ") => {
                 depth += 1;
-                let bare = mask_each(b, &mut out, i + "{#each ".len());
+                let bare = mask_each(b, &mut out, i + "{#each ".len(), &mut hidden);
                 if bare {
                     // The same shape, and the same expression.
                     out[i..i + 7].copy_from_slice(b"{#key  ");
@@ -77,7 +79,7 @@ pub(crate) fn mask(src: &str) -> String {
                     // Svelte needs an expression after the comment.
                     && b.get(space(end + 2)) != Some(&b'}')
                 {
-                    blank(&mut out[start..end + 2]);
+                    blank(&mut out[start..end + 2], b'_');
                 }
             }
             b'}' => depth = depth.saturating_sub(1),
@@ -95,13 +97,14 @@ pub(crate) fn mask(src: &str) -> String {
         }
         i += 1;
     }
-    String::from_utf8(out).expect("whole characters were replaced")
+    let text = String::from_utf8(out).expect("whole characters were replaced");
+    (text, hidden)
 }
 
-fn blank(out: &mut [u8]) {
+fn blank(out: &mut [u8], with: u8) {
     for c in out {
         if !matches!(*c, b'\n' | b'\r') {
-            *c = b'_';
+            *c = with;
         }
     }
 }
@@ -142,7 +145,7 @@ fn literal_end(b: &[u8], i: usize) -> Option<usize> {
 /// Mask the header of an `{#each}`. Only the last ` as ` names the binding:
 /// those before it, and ` satisfies `, are TypeScript. True if the header is
 /// only an expression.
-fn mask_each(b: &[u8], out: &mut [u8], from: usize) -> bool {
+fn mask_each(b: &[u8], out: &mut [u8], from: usize, hidden: &mut Vec<Span>) -> bool {
     let mut depth = 0usize;
     let mut found = Vec::new();
     let mut satisfies = None;
@@ -192,7 +195,9 @@ fn mask_each(b: &[u8], out: &mut [u8], from: usize) -> bool {
         if let Some(comma) = comma
             && let Some(key) = find(&b[..i], comma, b"(")
         {
-            out[key..i].fill(b' ');
+            let end = b[..i].iter().rposition(|c| *c == b')').unwrap_or(key);
+            hidden.extend((key < end).then(|| Span::new(key + 1, end)));
+            blank(&mut out[key..i], b' ');
         }
         return comma.is_none();
     };
@@ -200,16 +205,46 @@ fn mask_each(b: &[u8], out: &mut [u8], from: usize) -> bool {
     let ty = b.get(types + 1..last).unwrap_or_default();
     // More than the word itself.
     if ty.trim_ascii().contains(&b' ') {
-        blank(&mut out[types..last]);
+        blank(&mut out[types..last], b'_');
     }
     let binding = last + " as ".len();
     if matches!(b[binding], b'{' | b'[')
         && let Some(&end) = closed.iter().find(|c| **c > binding)
         && b[binding..end].contains(&b'=')
     {
-        blank(&mut out[binding..=end]);
+        defaults(b, binding, end, hidden);
+        blank(&mut out[binding..=end], b'_');
     }
     false
+}
+
+/// The default values in a binding: `f()` in `{ open = f() }`.
+fn defaults(b: &[u8], from: usize, to: usize, out: &mut Vec<Span>) {
+    let mut depth = 0usize;
+    // Where the current default starts, and how deep.
+    let mut value = None;
+    let mut i = from;
+    while i <= to {
+        match b[i] {
+            b'"' | b'\'' | b'`' | b'/' => {
+                i = literal_end(b, i).unwrap_or(i + 1);
+                continue;
+            }
+            b'=' if value.is_none() => value = Some((i + 1, depth)),
+            b'(' | b'[' | b'{' => depth += 1,
+            b',' | b')' | b']' | b'}' => {
+                if let Some((start, _)) = value.filter(|v| v.1 == depth) {
+                    out.push(Span::new(start, i));
+                    value = None;
+                }
+                if b[i] != b',' {
+                    depth = depth.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
 }
 
 pub(crate) fn collect_template(block: &HtmlSyntaxNode, src: &str, component: &mut Component) {
@@ -367,9 +402,9 @@ mod tests {
 {#each ['é', 'b'] as const as x}<u>{x}</u>{/each}
 {#each split('x as y') as z}<s>{z}</s>{/each}
 {#each tabs satisfies Tab[] as tab, i}<q>{tab}</q>{/each}
-{#each tabs as Tab[] satisfies Tab[] as { open = true, at: [x] = [1] }, i (x)}<q></q>{/each}
+{#each tabs as Tab[] satisfies Tab[] as { open = true, at: [x = g(1, 2)] = [h()], w = () => k(1) }, i (x)}<q></q>{/each}
 {#each { length: count() }}{#if x}<a></a>{:else}<a></a>{/if}{:else}<em></em>{/each}
-{#each { length: 3 }, i (i)}{#each Array(2)}<em></em>{/each}{/each}
+{#each { length: 3 }, i (key(i, "("))}{#each Array(2)}<em></em>{/each}{/each}
 <style>:global(.dark) .a { padding: 8px; }</style>"#;
         let c = parse(src);
         assert!(c.errors.is_empty(), "{:?}", c.errors);
@@ -386,6 +421,11 @@ mod tests {
             "name(row)",
             "{ length: count() }",
             "Array(2)",
+            // Hidden from the parser by a mask.
+            "key(i, \"(\")",
+            "g(1, 2)",
+            "[h()]",
+            "() => k(1)",
         ] {
             assert!(texts.iter().any(|t| t.trim() == text), "{text}: {texts:?}");
         }
