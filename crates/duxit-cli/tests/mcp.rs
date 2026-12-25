@@ -396,3 +396,24 @@ fn proposals_cannot_activate_a_dangling_rule_link() {
     assert_eq!(replies[1]["isError"], false);
     assert_eq!(std::fs::read_to_string(draft).unwrap(), RULE);
 }
+
+/// A person who starts a server by hand sees why it waits. A client does not.
+#[cfg(target_os = "linux")]
+#[test]
+fn servers_say_that_they_wait_only_in_a_terminal() {
+    let exe = env!("CARGO_BIN_EXE_duxit");
+    for server in ["mcp", "lsp"] {
+        let run = |command: &mut Command| {
+            let out = command.stdin(Stdio::null()).output().unwrap();
+            [out.stdout, out.stderr]
+                .map(|b| String::from_utf8(b).unwrap())
+                .concat()
+        };
+        // `script` gives the command a terminal.
+        let terminal =
+            run(Command::new("script").args(["-qec", &format!("'{exe}' {server}"), "/dev/null"]));
+        assert!(terminal.contains("duxit: waiting for"), "{terminal}");
+        let piped = run(Command::new(exe).arg(server));
+        assert!(!piped.contains("waiting for"), "{piped}");
+    }
+}
