@@ -7,6 +7,7 @@
   a parameter, as in Mantine (`@mixin smaller-than $size`), Svelte `{#each}`
   without `as`, with a default or with `satisfies`, a plain `<` in Angular and
   Vue text, an empty `:deep()`, and Sass in `::highlight()`.
+- `duxit check --fix` now converts half pixels: `.5px` becomes `0.03125rem`.
 
 ## 1.0.0-rc.1
 

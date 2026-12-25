@@ -162,7 +162,7 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
 }
 
 /// `12` px at base `16` → `0.75rem`; `None` when the result needs more
-/// than 4 decimals (the fix would change the size).
+/// than 6 decimals (the fix would change the size).
 fn to_rem(number: &str, base: f64) -> Option<String> {
     let n: f64 = number.parse().ok()?;
     if n == 0.0 {
@@ -170,7 +170,7 @@ fn to_rem(number: &str, base: f64) -> Option<String> {
         return Some("0rem".into());
     }
     let rem = n / base;
-    let text = format!("{rem:.4}");
+    let text = format!("{rem:.6}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     let back: f64 = text.parse().ok()?;
     ((back * base - n).abs() < 1e-9).then(|| format!("{text}rem"))
@@ -420,6 +420,10 @@ mod tests {
         assert_eq!(to_rem("16", 16.0).as_deref(), Some("1rem"));
         assert_eq!(to_rem("0", 16.0).as_deref(), Some("0rem"));
         assert_eq!(to_rem("1", 14.0), None);
-        assert_eq!(to_rem("0.5", 16.0), None, "0.03125 needs 5 decimals");
+        assert_eq!(to_rem("0.5", 16.0).as_deref(), Some("0.03125rem"));
+        assert_eq!(to_rem("-.25", 16.0).as_deref(), Some("-0.015625rem"));
+        assert_eq!(to_rem(".1", 16.0).as_deref(), Some("0.00625rem"));
+        assert_eq!(to_rem("0.01", 16.0).as_deref(), Some("0.000625rem"));
+        assert_eq!(to_rem("0.001", 16.0), None, "0.0000625 needs 7 decimals");
     }
 }

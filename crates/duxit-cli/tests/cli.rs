@@ -967,6 +967,19 @@ fn pack_project(files: &[(&str, &str)], config: &str) -> tempfile::TempDir {
 }
 
 #[test]
+fn fix_turns_half_a_px_into_rem() {
+    let dir = pack_project(
+        &[("a.css", ".a { letter-spacing: .5px; margin: -0.5px; }\n")],
+        r#"{"plugins": ["@duxit/angular"]}"#,
+    );
+    duxit(dir.path(), &["check", "--fix"]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.css")).unwrap(),
+        ".a { letter-spacing: 0.03125rem; margin: -0.03125rem; }\n"
+    );
+}
+
+#[test]
 fn fix_turns_px_into_rem_where_it_is_exact() {
     let scss = ".a { padding: 24px 3px; margin: -8px; border: 1px solid; gap: 5px; }\n\
                 @media (min-width: 768px) { .a { top: 0px; } }\n";
