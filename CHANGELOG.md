@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- JavaScript rules run about four times faster: Duxit keeps the engine and the compiled
-  rule between files. The findings are the same.
+- JavaScript rules run about three times faster: Duxit keeps the engine and the compiled
+  rule between files. A rule that changes a built-in object, such as `String.prototype`,
+  can now see that change in a later file.
 - `duxit mcp` and `duxit lsp` print one line when a person starts them in a terminal, to
   say that they are waiting for a client. Agents and editors see no change.
 - On Ubuntu and macOS, the links in `duxit check` open the file at the line of the problem
