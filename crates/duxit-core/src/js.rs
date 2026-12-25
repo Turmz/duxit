@@ -91,11 +91,11 @@ impl Rule {
 }
 
 fn wrapper(code: &str, name: &str) -> String {
-    // The rule's function is passed in as `fn`, so the wrapper's own names
-    // (`hits`, `file`) can never hide it. Globals that a rule adds are
+    // The rule is passed in as `rule`, outside the wrapper, so the names in
+    // the wrapper and in the rule can never clash. Globals that a rule adds are
     // removed after each file.
     format!(
-        "(function(){{\
+        "(function(rule){{\
          const {{parse, stringify}} = JSON, {{ownKeys, deleteProperty}} = Reflect;\
          const globals = ownKeys(globalThis);\
          const call = function(fn, input, options) {{\
@@ -118,10 +118,9 @@ fn wrapper(code: &str, name: &str) -> String {
          const result = stringify(hits);\
          for (const key of ownKeys(globalThis)) if (!globals.includes(key)) deleteProperty(globalThis, key);\
          return result;}};\
-         const rule = RULE;\
-         return (input, options) => call(rule(), input, options);}})()"
+         return (input, options) => call(rule(), input, options);}})\
+         (function(){{\n{code}\n;return {name};}})"
     )
-    .replacen("RULE", &format!("function(){{\n{code}\n;return {name};}}"), 1)
 }
 
 /// A QuickJS engine that stops a call after [`TIME_LIMIT`].
@@ -210,6 +209,9 @@ mod tests {
     fn rule_names_cannot_clash_with_the_wrapper() {
         let code = "function hits(file, report) { report({start: 0, end: 1}, file.options.m); }";
         compile(code, "hits").unwrap();
+        let sees = "function check(f, r) { r({start: 0, end: 0}, typeof parse + typeof call); }";
+        let r = run(sees, "check", "{}", "{}").unwrap();
+        assert_eq!(r[0].message, "undefinedundefined");
         let r = run(code, "hits", "{}", r#"{"m":"hi"}"#).unwrap();
         assert_eq!(r[0].message, "hi");
         // No message: empty, so the engine can use the rule's `message:`.
