@@ -25,8 +25,8 @@ The owner has no Windows machine, so GitHub's `windows-latest` runner does the t
   registry, installed with npm and run like a user. Then it opens a real VS Code 1.91.0 with the
   extension (a diagnostic, its quick fix and a restart), and runs the GitHub Action with a
   `.bin/duxit` shell shim, as npm makes on Windows.
-- **build (win32-arm64)** job: the arm64 release build compiles. There is no Windows arm64
-  runner, so this binary is never run.
+- **build (win32-arm64)** job: the arm64 release build compiles. The release
+  runs that binary on a `windows-11-arm` runner before it publishes.
 - The unit test `windows_uris_and_paths` checks drive letters, encoded colons and network
   shares on every OS.
 
@@ -35,7 +35,6 @@ byte.
 
 ## Known gaps
 
-- The arm64 binary is built but not run.
 - Claude Code hooks on Windows are not tested. `duxit init --agent claude` writes a hook
   command for a POSIX shell (`"$CLAUDE_PROJECT_DIR"/node_modules/.bin/duxit`). Claude Code
   on Windows runs hooks in Git Bash, as far as I know.

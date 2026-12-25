@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Releases now run all six binaries on their own platform before publishing.
+  Before, the arm64 Linux, x64 macOS and arm64 Windows binaries were only
+  built. The release can be [rehearsed](docs/release.md#rehearse-a-release)
+  without publishing, and is ready for npm Trusted Publishing.
 - CI now installs the packaged VS Code extension instead of loading its
   source, and measures [edit latency](docs/lsp.md#edit-latency) in a
   workspace of 3,000 files.

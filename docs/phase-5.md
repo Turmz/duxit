@@ -97,6 +97,4 @@ See `docs/release.md`: repository protection, the `npm` environment and the rele
   `shortcut:` comment in `js.rs` says when to keep one per thread.
 - JS rules do not get SCSS facts or template expressions yet. See
   [not yet supported](rule-api.md#not-yet-supported).
-- `release.yml` has not run yet; the first tag is its first test. linux-arm64 and darwin-x64
-  are cross-built and not run in the release job. The linux-arm64 zig build was checked
-  locally (a static aarch64 binary), but not run.
+- What the release runs on each platform is in the [release record](release.md#record).

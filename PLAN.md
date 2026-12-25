@@ -4,21 +4,17 @@ A team should be able to adopt Duxit on an existing frontend, teach it a
 project rule, and trust the result from the first edit through CI. **1.0.0
 means teams can upgrade without silently changing what blocks a merge.**
 
-**Next PR — rehearse the release.** Follow the [release guide](docs/release.md)
-and record which platforms were run and which were only cross-built.
-
 The milestones below are proposed priorities. Each checkbox describes a
 result we can verify. The order can change as we learn from real projects.
 
-**Release check.** npm listed the [launcher](https://www.npmjs.com/package/@duxit/cli)
-and all six platform packages at 0.4.2. A fresh Linux x64 install passed
-the adoption check. Follow the
-[release guide](docs/release.md) to check publishing credentials and plan
-the move to npm Trusted Publishing before the current token expires.
+**Release check.** npm has the [launcher](https://www.npmjs.com/package/@duxit/cli)
+and all six platform packages at 0.6.0. The [release guide](docs/release.md#record)
+records what ran on each platform, and the one owner step for npm Trusted
+Publishing before the current token expires in January 2027.
 
 ## Where we are
 
-The [0.4.2 source](https://github.com/Turmz/duxit/tree/v0.4.2) includes the
+The [0.6.0 source](https://github.com/Turmz/duxit/tree/v0.6.0) includes the
 following capabilities. See the [changelog](CHANGELOG.md) for release history.
 
 | Area | Implemented |
@@ -123,10 +119,10 @@ change when applying it automatically could alter behavior.
   lists intentional changes, steps and a rollback checked with the 0.4.2
   binary. The schema URLs are unchanged. Add a fixture for each later
   minor release.
-- [ ] **Rehearse the release.** Follow the [release guide](docs/release.md).
-  Verify version alignment and all six binary packages before the launcher.
-  Test fresh-cache `npx` and local installs on Linux, macOS and Windows.
-  Record which architectures were run and which were only cross-built.
+- [x] **Rehearse the release.** The [release workflow](.github/workflows/release.yml)
+  can run without publishing, and runs all six binaries on their own platform.
+  [Published packages](.github/workflows/published.yml) tests fresh-cache `npx`
+  and local installs from npm on the same six. See the [record](docs/release.md#record).
 - [ ] **Cut a release candidate.** Run the full CI matrix, rule fixtures,
   package smoke tests and [single-file performance test](crates/duxit-cli/tests/cli.rs).
   Test a fresh project and an upgrade. Resolve or explicitly document

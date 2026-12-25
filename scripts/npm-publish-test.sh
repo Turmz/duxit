@@ -21,6 +21,7 @@ cat > "$work/bin/npm" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 echo "$1 $2" >> "$LOG"
+[[ "$1" != publish ]] || echo "$*" >> "$LOG.publish"
 case "$1" in
   config) echo "https://registry.invalid/" ;;
   view)
@@ -88,4 +89,20 @@ for scenario in broken empty; do
   fi
   grep -q 'Refusing to publish' "$work/output"
   test "$(grep -c '^publish ./npm/duxit$' "$LOG")" = 0
+done
+
+# A release candidate goes to `next`, a release to `latest`. The platform is in
+# the package name, so its dash must not count.
+for version in 1.2.3=latest 1.2.3-rc.1=next 1.2.3-beta-test.1=next; do
+  for json in "$work"/npm/*/package.json; do
+    node -e '
+      const fs = require("node:fs");
+      const [file, version] = process.argv.slice(1);
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), version }));
+    ' "$json" "${version%=*}"
+  done
+  : > "$LOG"; : > "$LOG.publish"
+  SCENARIO=delayed "$work/scripts/npm-publish.sh" "$work/artifacts" >"$work/output" 2>&1
+  test "$(grep -c -- "--tag ${version#*=}$" "$LOG.publish")" = 7
+  test "$(wc -l < "$LOG.publish")" -eq 7
 done

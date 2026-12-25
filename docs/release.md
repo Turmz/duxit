@@ -59,7 +59,7 @@ release still runs, with the repository secret and no approval step.
    tag on publish**, target `master`, then **Publish release**. This creates the tag, so
    only you can do it.
 3. **Actions → Release** runs: it checks the version, builds the 6 binaries and tests
-   linux-x64, darwin-arm64 and win32-x64 in a local test registry. With the environment from
+   each one on its own platform in a local test registry. With the environment from
    step 4, it waits for your approval, then publishes the six `@duxit/cli-*` packages.
    Before publishing `@duxit/cli`, the job downloads each exact version with a fresh npm
    cache and checks that it contains a nonempty `duxit` or `duxit.exe`. This prevents
@@ -74,15 +74,53 @@ release still runs, with the repository secret and no approval step.
    on npm and verifies all six downloads again before publishing the launcher.
    A retry runs the workflow from the original tag, including its retry limits.
 
-Check: `npm view @duxit/cli version` shows the new version, and `npm i -D @duxit/cli` works in a
-project.
+After a release, **Actions → Published packages** installs the new version from npmjs.com
+on all six platforms: `npx` with an empty cache, then a local install that must find a planted
+problem. To run it for any version, choose **Run workflow**. To check only your own computer
+(Ubuntu or macOS), run `node scripts/published.mjs 0.6.0`.
 
-## Token
+## Rehearse a release
+
+**Actions → Release → Run workflow** on a branch does the checks, builds and tests of step 3, and
+stops before publishing. A pull request that changes `release.yml`, `scripts/npm-*.sh`, `scripts/baseline-adoption.mjs`
+or `npm/` does the same. The `publish` job runs only for a pushed tag.
+
+### Record
+
+| Version | Platform | Built | Release binary run before publishing | Installed from npmjs.com |
+| --- | --- | --- | --- | --- |
+| 0.6.0 | linux-x64 | Natively (musl) | Yes | Yes |
+| 0.6.0 | linux-arm64 | Cross-built (zig) | No | Yes |
+| 0.6.0 | darwin-arm64 | Natively | Yes | Yes |
+| 0.6.0 | darwin-x64 | Cross-built | No | Yes |
+| 0.6.0 | win32-x64 | Natively | Yes | Yes |
+| 0.6.0 | win32-arm64 | Cross-built | No | Yes |
+
+The last column is [this run](https://github.com/Turmz/duxit/actions/runs/51483895151), on 2026-12-24.
+0.6.0 was the last release that published three binaries without running them. Its
+[release run](https://github.com/Turmz/duxit/actions/runs/51474839634) verified all six binary
+packages on npm before it published the launcher.
+
+## Token and Trusted Publishing
 
 The npm token skips two-factor login (CI cannot type a code). npm turns these tokens off in
-January 2027. Before that, move to npm Trusted Publishing: on npmjs.com, each package →
-Settings → Trusted publisher → GitHub Actions, workflow `release.yml`, environment `npm`.
-Then give the publish job `permissions: id-token: write` and remove `NPM_TOKEN`.
+January 2027. The release is ready for its replacement, npm Trusted Publishing, and needs one
+step from the owner:
 
-There is no npm provenance yet: add `--provenance` to `scripts/npm-publish.sh` once the
-repository is public.
+1. On npmjs.com, open each of the seven packages → **Settings → Trusted publisher → GitHub
+   Actions**. Enter user `Turmz`, repository `duxit`, workflow `release.yml` and environment `npm`.
+2. Make the next release as usual. npm uses the trusted publisher where there is one, and
+   `NPM_TOKEN` where there is not. Provenance is added automatically.
+3. Check that npm used the trusted publisher for all seven packages. A wrong or missing one falls
+   back to the token without a warning, and only Trusted Publishing adds provenance here. On Ubuntu
+   or macOS, with the new version, each line must show an `https://` address:
+
+   ```sh
+   for p in cli cli-{linux,darwin,win32}-{x64,arm64}; do
+     echo "$p $(npm view "@duxit/$p@<version>" dist.attestations.url)"
+   done
+   ```
+
+4. Then delete the `NPM_TOKEN` secret, and its line in `release.yml`.
+
+Trusted Publishing itself cannot be rehearsed: it works only for a real publish.

@@ -18,8 +18,11 @@ publish() {
     echo "$id is already published: skipped"
     return
   fi
+  # A release candidate must not become what `npm i @duxit/cli` installs.
+  local tag=latest
+  case "$id" in @*@*-*) tag=next ;; esac
   # Relative paths: `npm publish npm/duxit` would read a GitHub shorthand.
-  npm publish "./$dir" --access public
+  npm publish "./$dir" --access public --tag "$tag"
 }
 
 for dir in npm/cli-*; do

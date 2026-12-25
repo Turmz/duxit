@@ -1,0 +1,54 @@
+name: Published packages
+
+# Installs Duxit from npmjs.com on every supported platform, after a release
+# or by hand. It publishes nothing and has no secrets.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version on npm (default: latest)"
+        required: false
+  pull_request:
+    paths:
+      - "scripts/published.mjs"
+      - ".github/workflows/published.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: npmjs.com (${{ matrix.key }})
+    # After a rehearsal nothing new is on npm.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: linux-x64, os: ubuntu-latest }
+          - { key: linux-arm64, os: ubuntu-24.04-arm }
+          - { key: darwin-arm64, os: macos-latest }
+          - { key: darwin-x64, os: macos-15-intel }
+          - { key: win32-x64, os: windows-latest }
+          - { key: win32-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # After a release, the branch of the run is its tag.
+      VERSION: ${{ inputs.version || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch) || 'latest' }}
+      KEY: ${{ matrix.key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: This runner is the platform it says
+        run: test "$(node -p 'process.platform + "-" + process.arch')" = "$KEY"
+      - run: node scripts/published.mjs "$VERSION" ${{ github.event_name == 'workflow_run' && '--wait' || '' }}

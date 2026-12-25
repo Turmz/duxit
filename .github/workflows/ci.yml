@@ -55,7 +55,7 @@ jobs:
         run: cargo test --release -p duxit-cli --locked -- --ignored
 
   windows-arm64:
-    # No Windows arm64 runner here: check that the release build compiles.
+    # The release runs this binary on arm64. Here, check that it compiles.
     name: build (win32-arm64)
     runs-on: windows-latest
     env:
