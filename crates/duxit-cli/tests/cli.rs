@@ -3221,16 +3221,27 @@ fn deep_nesting_does_not_crash() {
     }
 }
 
-/// The large stack for deep nesting must not be a condition to start.
+/// The large stack for deep nesting must leave memory for the check.
 #[cfg(target_os = "linux")]
 #[test]
-fn starts_with_little_address_space() {
-    let run = format!(
-        "ulimit -v 400000; {} --version",
-        env!("CARGO_BIN_EXE_duxit")
+fn checks_with_little_address_space() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "duxit.json",
+        r#"{"plugins":["@duxit/angular"]}"#,
     );
-    let out = Command::new("sh").args(["-c", &run]).output().unwrap();
-    assert!(out.status.success(), "{}", stderr(&out));
+    for i in 0..300 {
+        let text = format!("export const a{i} = [1, 2].join('-');\n");
+        write(dir.path(), &format!("src/f{i}.ts"), &text);
+    }
+    for kb in [200_000, 400_000, 560_000, 600_000] {
+        let run = format!("ulimit -v {kb}; {} check", env!("CARGO_BIN_EXE_duxit"));
+        let mut sh = Command::new("sh");
+        let out = sh.args(["-c", &run]).current_dir(dir.path()).output();
+        let out = out.unwrap();
+        assert!(out.status.success(), "{kb}: {}", stderr(&out));
+    }
 }
 
 /// Rule, path, line, column, severity, blocking, baselined.
