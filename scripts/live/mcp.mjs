@@ -6,7 +6,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { startModel } from "./mock-model.mjs"
+import { folders, running, startModel } from "./mock-model.mjs"
 
 const SAVED = ".a { padding: 24px; }\n"
 const DRAFT = ".a { padding: 1rem; }\n.b { margin: 8px; gap: 16px; }\n"
@@ -61,6 +61,14 @@ const strings = v => (typeof v === "string" ? [v] : v && typeof v === "object" ?
 async function session(name, exe, duxit, proposals) {
   const client = CLIENTS[name]
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `duxit-mcp-${name}-`)))
+  const remove = () => {
+    try {
+      fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    } catch (e) {
+      console.error(`${work} is left: ${e.message}`)
+    }
+  }
+  folders.add(remove)
   const [root, home, bin, twin] = ["project", "home", "bin", "twin"].map(d => path.join(work, d))
   let model
   try {
@@ -98,8 +106,24 @@ async function session(name, exe, duxit, proposals) {
     const child = spawn(exe, args, { cwd: root, env: { ...env, ...extra }, stdio: ["ignore", "pipe", "pipe"], detached: true })
     let output = ""
     for (const s of [child.stdout, child.stderr]) s.on("data", d => (output += d))
-    const timer = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 60_000)
-    const [code, signal] = await new Promise((done, fail) => child.on("close", (...end) => done(end)).on("error", fail)).finally(() => clearTimeout(timer))
+    const stop = () => {
+      try {
+        process.kill(-child.pid, "SIGKILL")
+      } catch {}
+      // A helper outside the group can still hold the pipes open.
+      for (const s of [child.stdout, child.stderr]) s.destroy()
+    }
+    running.add(stop)
+    let late = false
+    const timer = setTimeout(() => {
+      late = true
+      stop()
+    }, 60_000)
+    const [code, signal] = await new Promise((done, fail) => child.on("close", (...end) => done(end)).on("error", fail)).finally(() => {
+      clearTimeout(timer)
+      running.delete(stop)
+    })
+    assert.ok(!late, `${name} did not end in 60 seconds:\n${output.slice(-2000)}`)
     assert.equal(code, 0, `${name} ended with ${signal ?? `exit code ${code}`}:\n${output.slice(-2000)}`)
 
     const { requests } = model
@@ -110,7 +134,7 @@ async function session(name, exe, duxit, proposals) {
       return strings(requests[i + 1]).filter(s => !seen.has(s)).join("\n")
     }
     const offered = strings(requests[0].tools).filter(s => s.startsWith(client.tool("")))
-    const version = execFileSync(exe, ["--version"], { env, encoding: "utf8" }).match(/\d+\.\d+\.\d+[\w-]*/)[0]
+    const version = execFileSync(exe, ["--version"], { env, encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" }).match(/\d+\.\d+\.\d+[\w-]*/)[0]
     const base = { client: name, version, os: `${process.platform} ${process.arch}`, server: proposals ? "--allow-proposals" : "default" }
     if (!proposals) {
       const same = (i, text, count) => {
@@ -136,7 +160,8 @@ async function session(name, exe, duxit, proposals) {
     }
   } finally {
     model?.close()
-    fs.rmSync(work, { recursive: true, force: true })
+    remove()
+    folders.delete(remove)
   }
 }
 
