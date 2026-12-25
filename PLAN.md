@@ -68,8 +68,9 @@ change when applying it automatically could alter behavior.
 - [x] **Improve rule quality from real findings.** The [triage](docs/triage.md)
   of three public Angular projects fixed false syntax errors for Tailwind
   and CommonJS, removed test files from `no-join-comma` and made it a warning. Each fix has
-  a failing example and a valid counterexample. Repeat the triage for new
-  reports.
+  a failing example and a valid counterexample. A second
+  triage of nine React, Vue and Svelte projects cut the files with a syntax
+  error from 93 to 4. Repeat the triage for new reports.
 - [x] **Set the JavaScript rule API boundary.** The [rule API](docs/rule-api.md)
   documents facts per file type, locations, reporting, fixes and limits.
   A [contract test](crates/duxit-cli/tests/cli.rs) (`js_rule_api_contract`)

@@ -1,11 +1,152 @@
 //! Svelte markup, including expressions embedded in block headers and props.
 pub use crate::component::Component;
-use crate::template::{Names, opening_tag, span};
+use crate::template::{Names, find, opening_tag, scan_name, span, string_end};
 use crate::typescript;
 use biome_html_syntax::{HtmlSyntaxKind as K, HtmlSyntaxNode};
 
 pub fn parse(src: &str) -> Component {
     crate::component::parse(src, biome_languages::html::HtmlFileSource::svelte())
+}
+
+/// Rewrite valid Svelte that Biome rejects, without moving any byte:
+/// a comment that opens an expression (`{/* why */ null}`), a non-null `!`
+/// before a division (`{total! / 2}`) and a type before the binding of a block
+/// (`{#each rows as Row[] as row}`).
+pub(crate) fn mask(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = b.to_vec();
+    let space = |mut i: usize| {
+        while b.get(i).is_some_and(u8::is_ascii_whitespace) {
+            i += 1;
+        }
+        i
+    };
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            // Text that is not markup: a mask that starts here could end outside.
+            b'<' if b[i..].starts_with(b"<!--") => {
+                i = find(b, i + 4, b"-->").map_or(b.len(), |e| e + 3);
+                continue;
+            }
+            b'<' => {
+                let end = scan_name(b, i + 1);
+                if let name @ ("script" | "style") = &src[i + 1..end] {
+                    i = find(b, end, format!("</{name}").as_bytes()).unwrap_or(b.len());
+                    continue;
+                }
+            }
+            b'{' if b[i..].starts_with(b"{#each ") => {
+                depth += 1;
+                mask_type(b, &mut out, i + 1);
+            }
+            b'{' => {
+                depth += 1;
+                let start = space(i + 1);
+                if b[start..].starts_with(b"/*")
+                    && let Some(end) = find(b, start + 2, b"*/")
+                    // Svelte needs an expression after the comment.
+                    && b.get(space(end + 2)) != Some(&b'}')
+                {
+                    blank(&mut out[start..end + 2]);
+                }
+            }
+            b'}' => depth = depth.saturating_sub(1),
+            b'"' | b'\'' | b'`' | b'/' if depth > 0 => {
+                i = literal_end(b, i).unwrap_or(i + 1);
+                continue;
+            }
+            b'!' if i > 0
+                && (b[i - 1].is_ascii_alphanumeric() || b"_$)]".contains(&b[i - 1]))
+                && b.get(space(i + 1)) == Some(&b'/') =>
+            {
+                out[i] = b'_';
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    String::from_utf8(out).expect("whole characters were replaced")
+}
+
+fn blank(out: &mut [u8]) {
+    for c in out {
+        if !matches!(*c, b'\n' | b'\r') {
+            *c = b'_';
+        }
+    }
+}
+
+/// Where the string, comment or regex that starts at `i` in an expression ends.
+/// `None` for a division, or if it does not end.
+fn literal_end(b: &[u8], i: usize) -> Option<usize> {
+    if b[i] != b'/' {
+        return string_end(b, i + 1, b[i]).map(|e| e + 1);
+    }
+    match b.get(i + 1)? {
+        // `{/if}` ends a block.
+        c if c.is_ascii_alphabetic() && i > 0 && b[i - 1] == b'{' => return None,
+        b'*' => return find(b, i + 2, b"*/").map(|e| e + 2),
+        b'/' => return find(b, i + 2, b"\n"),
+        _ => {}
+    }
+    // After a value, `/` divides.
+    let before = b[..i].iter().rfind(|c| !c.is_ascii_whitespace())?;
+    if !b"([{,;:=!&|?+-*%<>~^".contains(before) {
+        return None;
+    }
+    let mut class = false;
+    let mut at = i + 1;
+    loop {
+        match b.get(at)? {
+            b'\n' => return None,
+            b'\\' => at += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            b'/' if !class => return Some(at + 1),
+            _ => {}
+        }
+        at += 1;
+    }
+}
+
+/// Only the last ` as ` of an `{#each}` header names the binding. Those before
+/// it are TypeScript.
+fn mask_type(b: &[u8], out: &mut [u8], from: usize) {
+    let mut depth = 0usize;
+    let mut found = Vec::new();
+    let mut i = from;
+    while i < b.len() {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b'}' if depth == 0 => break,
+            // Broken: leave it, so the parser reports it.
+            b')' | b']' if depth == 0 => return,
+            b')' | b']' | b'}' => depth -= 1,
+            b'"' | b'\'' | b'`' | b'/' => match literal_end(b, i) {
+                Some(end) => {
+                    // Biome counts brackets in strings too: `split('(')`.
+                    for c in out[i..end].iter_mut().filter(|c| b"()[]{}".contains(c)) {
+                        *c = b'_';
+                    }
+                    i = end;
+                    continue;
+                }
+                None if b[i] == b'/' => {}
+                None => return,
+            },
+            b' ' if depth == 0 && b[i..].starts_with(b" as ") => found.push(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    if let [first, .., last] = found[..]
+        && b.get(first + 4..last)
+            .is_some_and(|ty| !ty.trim_ascii().is_empty())
+    {
+        blank(&mut out[first..last]);
+    }
 }
 
 pub(crate) fn collect_template(block: &HtmlSyntaxNode, src: &str, component: &mut Component) {
@@ -152,6 +293,58 @@ mod tests {
             })
             .collect();
         assert_eq!(calls, ["renderName(x)", "row(title)"]);
+    }
+
+    #[test]
+    fn accepts_typescript_and_comments_in_markup() {
+        let src = r#"{/* why: https://example.com */ null}
+<media title={total! / 2} />
+{#each rows as Row[] as row (row.id)}<b>{name(row)}</b>{/each}
+{#each load() as { id: string }[] as { id }, i}<i>{id}</i>{/each}
+{#each ['é', 'b'] as const as x}<u>{x}</u>{/each}
+{#each split('x as y') as z}<s>{z}</s>{/each}
+<style>:global(.dark) .a { padding: 8px; }</style>"#;
+        let c = parse(src);
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        let names: Vec<_> = c.template.elements.iter().map(|e| &e.name[..]).collect();
+        assert_eq!(names, ["media", "b", "i", "u", "s"]);
+        let spans = c.template.expressions.iter();
+        let texts: Vec<_> = spans.map(|s| &src[s.start..s.end]).collect();
+        for text in ["load() as { id: string }[]", "split('x as y')", "name(row)"] {
+            assert!(texts.iter().any(|t| t.trim() == text), "{text}: {texts:?}");
+        }
+        // Broken markup is still an error.
+        for bad in [
+            "{#each rows as}<b></b>{/each}",
+            "{#each rows as as row}<b></b>{/each}",
+            "{#each rows as !!! ] as row}<b></b>{/each}",
+            "{/* only a comment */}",
+            "<p>{/if}</p>",
+        ] {
+            assert!(!parse(bad).errors.is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn masking_ignores_comments_scripts_and_styles() {
+        for src in [
+            "<!-- The {#each block lists rows. -->\n<p>known as A</p>\n<b></b>\n<p>sold as B</p>",
+            "<script>\n// The {#each block\n</script>\n<p>known as A</p>\n<b></b>\n<p>sold as B</p>",
+            "<script>const route = '/files{/*path}';</script>\n<b>{route}</b>\n<style>/* x */ b { color: red; }</style>",
+            "<!-- {/* old -->\n<b></b>\n<!-- */} -->",
+            "{#each s.split('(') as string[] as x}<b>{x}</b>{/each}",
+            "{#each text.split(/[\"]/) as part}<i>{part}</i>{/each}\n<b class=\"x\">{y}</b>",
+            "{#each text.split(/[\"(]/) as string[] as part}<i>{part}</i>{/each}\n<b class=\"x\">{y}</b>",
+            "{#each /* don't */ rows as Row[] as x}<i>{x}</i>{/each}\n<b>it's</b>",
+            "<Route path={'/files{/*path}'} />\n{total! / 2}<b></b>\n<style>\n/* colors */\nb { color: red; }\n</style>",
+            "<p>{'{/* '}</p><b></b>{total! / 2}<p>{'*/ x'}</p>",
+            "{#if a}<i></i>{/if}{total! / 2}<b></b>{#if c}<i></i>{/if}<p>{d! / 2}</p>",
+            "<p>{\"{#each \"}</p>{total! / 2}<b></b><p>x as y as z}</p>",
+        ] {
+            let c = parse(src);
+            assert!(c.errors.is_empty(), "{src}: {:?}", c.errors);
+            assert!(c.template.elements.iter().any(|e| e.name == "b"), "{src}");
+        }
     }
 
     #[test]

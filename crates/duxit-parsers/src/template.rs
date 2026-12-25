@@ -576,7 +576,7 @@ fn scan_while(b: &[u8], from: usize, f: impl Fn(u8) -> bool) -> usize {
     i
 }
 
-fn scan_name(b: &[u8], from: usize) -> usize {
+pub(crate) fn scan_name(b: &[u8], from: usize) -> usize {
     scan_while(b, from, |c| {
         !c.is_ascii_whitespace() && c != b'>' && c != b'/' && c != b'<'
     })
@@ -588,7 +588,7 @@ fn skip_ws(b: &[u8], from: usize) -> usize {
 
 /// End of a tag (after `>`), skipping quoted attribute values and `[...]`
 /// binding names.
-fn tag_end(b: &[u8], from: usize) -> usize {
+pub(crate) fn tag_end(b: &[u8], from: usize) -> usize {
     let mut i = from;
     while i < b.len() {
         match b[i] {
@@ -640,7 +640,7 @@ fn skip_to(b: &[u8], from: usize, target: u8) -> Option<usize> {
 
 /// Index of the quote `q` that ends a string whose text starts at `from`.
 /// A backslash escapes the next byte (`'It\'s'`).
-fn string_end(b: &[u8], from: usize, q: u8) -> Option<usize> {
+pub(crate) fn string_end(b: &[u8], from: usize, q: u8) -> Option<usize> {
     let mut i = from;
     while i < b.len() {
         match b[i] {
@@ -652,7 +652,7 @@ fn string_end(b: &[u8], from: usize, q: u8) -> Option<usize> {
     None
 }
 
-fn find(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+pub(crate) fn find(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
     b.get(from..)?
         .windows(needle.len())
         .position(|w| w == needle)

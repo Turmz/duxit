@@ -3,7 +3,8 @@
 ## From 0.6.0
 
 Upgrade `@duxit/cli`. Nothing else is needed: `duxit.json`, rules, plugins and the baseline stay
-as they are, and no finding changes. The test `upgrade_from_0_6_0_changes_no_finding` checks this
+as they are. Vue, Svelte, Tailwind and `.d.ts` files that had a false syntax error are now fully
+checked, so they can show new findings. In other files no finding is added. The test `upgrade_from_0_6_0_changes_no_finding` checks this
 on a [project](../tests/migration/v0.6.0/) with a project rule, an npm plugin and a baseline. The
 baseline and the expected findings were written with the published 0.6.0
 binary. To go back, install 0.6.0 again: it reads a baseline that 1.0.0-rc.1 wrote.

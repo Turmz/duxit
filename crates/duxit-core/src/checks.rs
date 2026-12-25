@@ -193,6 +193,8 @@ fn hover_needs_fallback(file: &FileCtx, options: &Options) -> Vec<Hit> {
     sheet
         .hover_rules
         .iter()
+        // Touch screens show no scrollbar that a pointer can hover.
+        .filter(|h| !h.scrollbar)
         .filter_map(|h| {
             let p = h.properties.iter().find(|p| reveal.contains(p))?;
             Some(Hit::new(
@@ -208,7 +210,7 @@ fn hover_needs_fallback(file: &FileCtx, options: &Options) -> Vec<Hit> {
 
 /// A file with `transition` or `animation` must have a
 /// `@media (prefers-reduced-motion ...)` query. Reported once, at the
-/// first one. `transition: none` does not count.
+/// first one. `none` and `animation-play-state: paused` stop motion.
 fn reduced_motion(file: &FileCtx) -> Vec<Hit> {
     let Some(sheet) = file.sheet else {
         return Vec::new();
@@ -218,8 +220,8 @@ fn reduced_motion(file: &FileCtx) -> Vec<Hit> {
     }
     let first = sheet.motion.iter().find(|m| {
         let text = &file.src[m.span.start..m.span.end];
-        let value = text.split_once(':').map_or("", |(_, v)| v).trim();
-        value != "none"
+        let value = text.split_once(':').map_or("", |(_, v)| v);
+        !matches!(value.trim(), "none" | "paused")
     });
     first
         .map(|m| {

@@ -25,3 +25,11 @@ builtin: reduced-motion
 ```pass scss
 .drawer { transition: none; }
 ```
+
+```pass scss
+.spinner--idle { animation-play-state: paused !important; }
+```
+
+```fail scss
+.spinner { animation-play-state: running; }
+```

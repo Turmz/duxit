@@ -29,3 +29,23 @@ builtin: hover-needs-fallback
 ```pass scss
 .link:hover { text-decoration: underline; }
 ```
+
+```pass scss
+.list:active::-webkit-scrollbar-thumb,
+.list:is(:hover, :focus)::-webkit-scrollbar-thumb { visibility: visible; }
+```
+
+```fail scss
+.list:hover::-webkit-scrollbar-thumb,
+.list:hover .actions { visibility: visible; }
+```
+
+```fail scss
+[data-example="::-webkit-scrollbar"]:hover .actions { visibility: visible; }
+```
+
+```fail scss
+.list:hover::-webkit-scrollbar-thumb,
+/* Same as ::-webkit-scrollbar above */
+.list:hover .actions { visibility: visible; }
+```

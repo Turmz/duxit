@@ -5,9 +5,15 @@
 The release candidate for 1.0.0. Install it with `npm i -D @duxit/cli@next`:
 `@duxit/cli` alone still gives the last stable release. From 0.6.0, no
 finding changes in the [upgrade test](docs/migration.md#from-060) or on three
-public projects. The [release checks](docs/release.md#release-candidate)
+public Angular projects. The [release checks](docs/release.md#release-candidate)
 list what was run and the known limits.
 
+- Fewer false syntax errors in Vue, Svelte, CSS Modules, Sass with Tailwind and
+  `.d.ts` files, found on [nine public
+  projects](docs/triage.md#react-vue-and-svelte-december-2026). Such files are
+  now fully checked, so they can show new findings.
+- `duxit/hover-needs-fallback` skips scrollbar styles, and
+  `duxit/reduced-motion` accepts `animation-play-state: paused`.
 - Every report now says how many files were not fully checked, because of
   a syntax error or very deep nesting. It says so also when the cap, the
   baseline or an ignore comment hides the problem. The JSON report has it as `summary.notFullyChecked`. What blocks
