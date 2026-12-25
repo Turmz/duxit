@@ -141,7 +141,7 @@ jobs:
           else
             ln -s "$PWD/target/release/duxit" "$demo/node_modules/.bin/duxit"
           fi
-          echo '{"plugins": ["@duxit/angular"]}' > "$demo/app/duxit.json"
+          echo '{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}' > "$demo/app/duxit.json"
           echo '.a { padding: 24px; }' > "$demo/app/a.scss"
       - name: GitHub Action
         uses: ./

@@ -592,17 +592,28 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     Ok(0)
 }
 
+/// Does a `package.json` here, or above for a workspace, list `@angular/core`?
+fn uses_angular(cwd: &Path) -> bool {
+    cwd.ancestors().any(|dir| {
+        let package = std::fs::read_to_string(dir.join("package.json")).unwrap_or_default();
+        let package: serde_json::Value = serde_json::from_str(&package).unwrap_or_default();
+        ["dependencies", "devDependencies", "peerDependencies"]
+            .iter()
+            .any(|kind| !package[kind]["@angular/core"].is_null())
+    })
+}
+
 fn create_project(cwd: &Path) -> Result<(), Error> {
     let config = cwd.join(CONFIG_FILE);
     if config.exists() {
         return Err(Error::new(format!("{} already exists", config.display())));
     }
     // Check our own template before writing it.
-    config::Config::parse(config::INIT_CONFIG, CONFIG_FILE)?;
+    let text = config::init_config(uses_angular(cwd));
+    config::Config::parse(&text, CONFIG_FILE)?;
     let rules = cwd.join(RULES_DIR);
     std::fs::create_dir_all(&rules).map_err(|e| Error::new(format!("{}: {e}", rules.display())))?;
-    std::fs::write(&config, config::INIT_CONFIG)
-        .map_err(|e| Error::new(format!("{}: {e}", config.display())))?;
+    std::fs::write(&config, text).map_err(|e| Error::new(format!("{}: {e}", config.display())))?;
     println!("Created {CONFIG_FILE} and {RULES_DIR}/.");
     Ok(())
 }

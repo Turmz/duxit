@@ -79,7 +79,7 @@ async function session(name, exe, duxit, proposals) {
       HOME: home, TMPDIR: work, TERM: "dumb", CI: "1",
       NO_PROXY: "127.0.0.1,localhost", HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9",
     }
-    fs.writeFileSync(path.join(root, "duxit.json"), '{ "mode": "strict", "plugins": ["@duxit/angular"] }\n')
+    fs.writeFileSync(path.join(root, "duxit.json"), '{ "mode": "strict", "plugins": ["@duxit/standard-rules", "@duxit/angular"] }\n')
     fs.writeFileSync(path.join(root, "a.scss"), SAVED)
     execFileSync("duxit", ["init", "--mcp"], { cwd: root, env })
     const file = path.join(root, ".mcp.json")

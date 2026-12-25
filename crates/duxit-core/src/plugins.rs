@@ -21,23 +21,23 @@ macro_rules! rule {
 
 /// `(plugin, file name, text)` of every built-in rule.
 pub const RULES: &[(&str, &str, &str)] = &[
-    rule!("angular", "hover-needs-fallback.md"),
     rule!("angular", "i18n-id-exists.md"),
-    rule!("angular", "no-join-comma.md"),
     rule!("angular", "no-legacy-control-flow.md"),
     rule!("angular", "no-menu-role-without-keys.md"),
-    rule!("angular", "no-px.md"),
-    rule!("angular", "no-restricted-import.md"),
-    rule!("angular", "reduced-motion.md"),
+    rule!("standard-rules", "hover-needs-fallback.md"),
     rule!("standard-rules", "i18n-attribute-exists.md"),
     rule!("standard-rules", "min-input-font-size.md"),
     rule!("standard-rules", "no-hidden-tabstop.md"),
     rule!("standard-rules", "no-javascript-url.md"),
+    rule!("standard-rules", "no-join-comma.md"),
     rule!("standard-rules", "no-legacy-animations.md"),
     rule!("standard-rules", "no-nested-light-dark.md"),
     rule!("standard-rules", "no-obsolete-html.md"),
     rule!("standard-rules", "no-positive-tabindex.md"),
+    rule!("standard-rules", "no-px.md"),
+    rule!("standard-rules", "no-restricted-import.md"),
     rule!("standard-rules", "no-zoom-lock.md"),
+    rule!("standard-rules", "reduced-motion.md"),
     rule!("unslop", "no-gradient-text.md"),
     rule!("unslop", "no-heavy-type.md"),
     rule!("unslop", "no-tracked-uppercase.md"),
@@ -241,19 +241,19 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), RULES.len(), "built-in rule IDs must be unique");
-        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 9);
-        assert_eq!(url("@duxit/standard-rules/no-px.md"), None);
+        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 14);
+        assert_eq!(url("@duxit/standard-rules/i18n-id-exists.md"), None);
         assert!(
             url("@duxit/standard-rules/no-zoom-lock.md")
                 .unwrap()
                 .ends_with("/plugins/standard-rules/no-zoom-lock.md")
         );
-        assert_eq!(rules(&["@duxit/angular".into()]).unwrap().len(), 8);
+        assert_eq!(rules(&["@duxit/angular".into()]).unwrap().len(), 3);
         assert!(rules(&["@acme/x".into()]).unwrap().is_empty());
         assert!(
-            url("@duxit/angular/no-px.md")
+            url("@duxit/angular/i18n-id-exists.md")
                 .unwrap()
-                .ends_with("/plugins/angular/no-px.md")
+                .ends_with("/plugins/angular/i18n-id-exists.md")
         );
         assert_eq!(url("@duxit/angular/nope.md"), None);
     }

@@ -68,14 +68,19 @@ pub enum SeverityOverride {
 }
 
 /// What `duxit init` writes.
-pub const INIT_CONFIG: &str = r#"{
+pub fn init_config(angular: bool) -> String {
+    let angular = if angular { r#", "@duxit/angular""# } else { "" };
+    format!(
+        r#"{{
   "$schema": "https://duxit.dev/schema/v0.json",
   "mode": "advisory",
   "cap": 5,
-  "plugins": ["@duxit/standard-rules", "@duxit/angular"],
-  "rules": {}
+  "plugins": ["@duxit/standard-rules"{angular}],
+  "rules": {{}}
+}}
+"#
+    )
 }
-"#;
 
 impl Config {
     /// Parse and validate `duxit.json` text. `what` names the file in errors.
@@ -110,7 +115,9 @@ mod tests {
 
     #[test]
     fn init_config_is_valid() {
-        let c = Config::parse(INIT_CONFIG, "duxit.json").unwrap();
+        let c = Config::parse(&init_config(false), "duxit.json").unwrap();
+        assert_eq!(c.plugins, ["@duxit/standard-rules"]);
+        let c = Config::parse(&init_config(true), "duxit.json").unwrap();
         assert_eq!(c.mode, Mode::Advisory);
         assert_eq!(c.cap, 5);
         assert_eq!(c.plugins, ["@duxit/standard-rules", "@duxit/angular"]);

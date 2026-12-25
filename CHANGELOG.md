@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Breaking: five general rules moved from `@duxit/angular` to
+  `@duxit/standard-rules`:** `no-px`, `no-join-comma`, `hover-needs-fallback`,
+  `reduced-motion` and `no-restricted-import`. Their IDs, settings, baselines and
+  ignore comments stay the same.
+  - With both plugins on, as `duxit init` wrote before, nothing changes.
+  - With only `@duxit/angular`, add `@duxit/standard-rules`. Otherwise these rules
+    stop running.
+  - With only `@duxit/standard-rules`, the five rules are new, and `no-px` blocks in
+    strict mode. To turn one off, set `"duxit/no-px": "off"`.
+- `duxit init` adds `@duxit/angular` only if a `package.json` in the folder or
+  above it lists `@angular/core`.
 - Fewer false syntax errors, found on [12 more public
   projects](docs/triage.md#twelve-new-projects-december-2026): PostCSS mixins with
   a parameter, as in Mantine (`@mixin smaller-than $size`), Svelte `{#each}`
