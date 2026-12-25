@@ -57,6 +57,7 @@ Schema: `crates/duxit-core/schema/config.v0.json` (`$id` `https://duxit.dev/sche
 ```
 
 - `rules.<id>.severity`: `off`, `warning` or `error` (overrides the rule file).
+  With no other settings, `"<id>": "off"` is the short form.
 - `rules.<id>.ignore`: extra globs, added to the rule's own `ignore`.
 - Other keys in `rules.<id>` are rule options (for example `allow`), stored for Phase 3.
 - `rules."duxit/syntax-error"`: `severity` (`off`, `warning`, `error`) and `ignore` for the

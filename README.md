@@ -81,8 +81,8 @@ DUXIT_EDITOR=cursor npx duxit check
 
 ## JavaScript
 
-With `@duxit/angular` enabled, duxit checks `.js`, `.mjs` and `.cjs` files for
-`no-join-comma` and configured restricted imports. The existing `ts.call` and
+With `@duxit/standard-rules` enabled, duxit checks `.js`, `.mjs` and `.cjs` files for
+`no-px` in inline styles, `no-join-comma` and configured restricted imports. The existing `ts.call` and
 `ts.import` patterns work in JavaScript too. If a rule lists `files`, add the
 JavaScript globs you want, for example `["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]`.
 
@@ -204,9 +204,10 @@ recording a baseline in CI. See the [tested token rule](docs/examples/generated-
 
 ## Built in
 
-New projects start in advisory mode with 17 rules across two built-in plugins.
-No extra npm packages are needed. To add the new checks to an existing project,
-keep your other plugins and add `@duxit/standard-rules` to `duxit.json`.
+New projects start in advisory mode with the 14 rules of `@duxit/standard-rules`.
+`duxit init` also adds the 3 rules of `@duxit/angular` if a `package.json` in the folder
+or above it lists `@angular/core`. No extra npm packages are needed. In an existing
+project, set the plugins in `duxit.json`.
 
 ```json
 {
@@ -214,14 +215,15 @@ keep your other plugins and add `@duxit/standard-rules` to `duxit.json`.
 }
 ```
 
-`@duxit/standard-rules` adds nine warnings for keyboard navigation, small input text, page zoom,
-obsolete markup, JavaScript links, theme colors, translation markers and legacy animations.
+`@duxit/standard-rules` covers sizes in px (`duxit/no-px`, with a fix to `rem`), hover on touch
+screens, reduced motion, lists for people, keyboard navigation, small input text, page zoom,
+obsolete markup, JavaScript links, theme colors, translation markers, legacy animations and
+[restricted imports](docs/rules.md#standard-rules).
 For example, `<button aria-hidden="true">Save</button>` is still reachable by keyboard
 but hidden from screen readers. Remove `aria-hidden` to expose the control.
 
-`@duxit/angular` has eight rules, including
-`duxit/no-px` (with a fix to `rem`), `duxit/i18n-id-exists`, `duxit/no-legacy-control-flow`,
-`duxit/hover-needs-fallback` and `duxit/reduced-motion`. See [docs/rules.md](docs/rules.md).
+`@duxit/angular` has three rules: `duxit/i18n-id-exists`, `duxit/no-legacy-control-flow`
+and `duxit/no-menu-role-without-keys`. See [docs/rules.md](docs/rules.md).
 
 For 36 opt-in design checks and a visual review checklist for agents, add
 [`@duxit/unslop`](docs/unslop.md) to your plugins.

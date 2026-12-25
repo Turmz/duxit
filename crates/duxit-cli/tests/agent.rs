@@ -658,7 +658,11 @@ fn changed_compares_with_the_pull_request_base_branch() {
 fn javascript_edit_gets_advice() {
     let dir = demo();
     let root = dir.path();
-    write(root, "duxit.json", r#"{"plugins":["@duxit/angular"]}"#);
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/standard-rules", "@duxit/angular"]}"#,
+    );
     write(
         root,
         "src/list.cjs",
@@ -2025,7 +2029,7 @@ fn push_uses_committed_translation_ids_even_with_a_warm_cache() {
     write(
         root,
         "duxit.json",
-        r#"{"mode":"strict","plugins":["@duxit/angular"]}"#,
+        r#"{"mode":"strict","plugins":["@duxit/standard-rules", "@duxit/angular"]}"#,
     );
     write(root, xlf, missing);
     git(root, &["add", "-A"]);
@@ -2143,7 +2147,7 @@ fn check_menu_component(template: &str) {
     write(
         root,
         "duxit.json",
-        r#"{"mode":"strict","plugins":["@duxit/angular"],
+        r#"{"mode":"strict","plugins":["@duxit/standard-rules", "@duxit/angular"],
         "rules":{"duxit/no-menu-role-without-keys":{"severity":"error"}}}"#,
     );
     write(root, template, r#"<div role="menu"></div>"#);

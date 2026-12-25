@@ -2,11 +2,30 @@
 
 ## Unreleased
 
+- **Breaking: five general rules moved from `@duxit/angular` to
+  `@duxit/standard-rules`:** `no-px`, `no-join-comma`, `hover-needs-fallback`,
+  `reduced-motion` and `no-restricted-import`. Their IDs, settings, baselines and
+  ignore comments stay the same.
+  - With both plugins on, as `duxit init` wrote before, nothing changes.
+  - With only `@duxit/angular`, add `@duxit/standard-rules`. Otherwise these rules
+    stop running.
+  - With only `@duxit/standard-rules`, the five rules are new, and `no-px` blocks in
+    strict mode. To turn one off, set `"duxit/no-px": "off"`.
+- `duxit init` adds `@duxit/angular` only if a `package.json` in the folder or
+  above it lists `@angular/core`.
 - Fewer false syntax errors, found on [12 more public
   projects](docs/triage.md#twelve-new-projects-december-2026): PostCSS mixins with
   a parameter, as in Mantine (`@mixin smaller-than $size`), Svelte `{#each}`
   without `as`, with a default or with `satisfies`, a plain `<` in Angular and
   Vue text, an empty `:deep()`, and Sass in `::highlight()`.
+- `duxit check --fix` now converts half pixels: `.5px` becomes `0.03125rem`.
+- A rule in `duxit.json` can be only a severity: `"duxit/no-join-comma": "off"`.
+- `duxit/no-px` has a new option, `allowProperties`, to allow px only in chosen
+  properties: `["border", "outline"]`. `allow` works as before.
+- **May find new problems.** `duxit/no-px` also checks inline styles in scripts:
+  `{ style: "margin-top:12px" }`, `el.style.marginTop = "12px"` and JSX
+  `style={{ marginTop: "12px" }}`. In strict mode these block. Fix them, or
+  run `duxit baseline`. Files named `*.spec.*` or `*.test.*` are now skipped.
 
 ## 1.0.0-rc.1
 

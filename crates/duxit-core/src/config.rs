@@ -68,19 +68,24 @@ pub enum SeverityOverride {
 }
 
 /// What `duxit init` writes.
-pub const INIT_CONFIG: &str = r#"{
+pub fn init_config(angular: bool) -> String {
+    let angular = if angular { r#", "@duxit/angular""# } else { "" };
+    format!(
+        r#"{{
   "$schema": "https://duxit.dev/schema/v0.json",
   "mode": "advisory",
   "cap": 5,
-  "plugins": ["@duxit/standard-rules", "@duxit/angular"],
-  "rules": {}
+  "plugins": ["@duxit/standard-rules"{angular}],
+  "rules": {{}}
+}}
+"#
+    )
 }
-"#;
 
 impl Config {
     /// Parse and validate `duxit.json` text. `what` names the file in errors.
     pub fn parse(text: &str, what: &str) -> Result<Self> {
-        let value: serde_json::Value = serde_json::from_str(text)
+        let mut value: serde_json::Value = serde_json::from_str(text)
             .map_err(|e| Error::new(format!("{what}: not valid JSON: {e}")))?;
         if value.get("packs").is_some() {
             return Err(Error::new(format!(
@@ -88,6 +93,12 @@ impl Config {
             )));
         }
         Schema::Config.validate(&value, what)?;
+        // `"off"` is short for `{"severity": "off"}`.
+        if let Some(rules) = value.get_mut("rules").and_then(|r| r.as_object_mut()) {
+            for settings in rules.values_mut().filter(|s| s.is_string()) {
+                *settings = serde_json::json!({ "severity": settings.take() });
+            }
+        }
         serde_json::from_value(value).map_err(|e| Error::new(format!("{what}: {e}")))
     }
 
@@ -104,7 +115,9 @@ mod tests {
 
     #[test]
     fn init_config_is_valid() {
-        let c = Config::parse(INIT_CONFIG, "duxit.json").unwrap();
+        let c = Config::parse(&init_config(false), "duxit.json").unwrap();
+        assert_eq!(c.plugins, ["@duxit/standard-rules"]);
+        let c = Config::parse(&init_config(true), "duxit.json").unwrap();
         assert_eq!(c.mode, Mode::Advisory);
         assert_eq!(c.cap, 5);
         assert_eq!(c.plugins, ["@duxit/standard-rules", "@duxit/angular"]);
@@ -133,6 +146,12 @@ mod tests {
         assert!(err.contains("/mode"), "{err}");
         assert!(err.contains("/cap"), "{err}");
         assert!(err.contains("extra"), "{err}");
+        let err = Config::parse(r#"{"rules": {"a/b": "loud", "a/c": 1}}"#, "x").unwrap_err();
+        assert!(
+            err.0.contains("/rules/a~1b: \"loud\" is not one of"),
+            "{err}"
+        );
+        assert!(err.0.contains("/rules/a~1c: 1 is not of type"), "{err}");
         let err = Config::parse(r#"{"packs": []}"#, "duxit.json").unwrap_err();
         assert!(err.0.contains("`packs` is now called `plugins`"), "{err}");
         let err = Config::parse(r#"{"rules": {"NoScope": {}}}"#, "duxit.json").unwrap_err();

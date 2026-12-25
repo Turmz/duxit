@@ -1611,7 +1611,11 @@ mod tests {
     fn fixes_skip_a_file_that_changed_after_the_check() {
         let dir = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(dir.path()).unwrap();
-        std::fs::write(root.join(CONFIG_FILE), r#"{"plugins": ["@duxit/angular"]}"#).unwrap();
+        std::fs::write(
+            root.join(CONFIG_FILE),
+            r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+        )
+        .unwrap();
         std::fs::write(root.join("a.scss"), ".a { margin: 8px; }\n").unwrap();
         std::fs::write(root.join("b.scss"), ".b { margin: 8px; }\n").unwrap();
         let project = Project::load(&root).unwrap();

@@ -45,11 +45,13 @@
       }
     },
     "rules": {
-      "description": "Per-rule settings, keyed by rule id: severity, ignore, and the options the rule declares. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",
+      "description": "Per-rule settings, keyed by rule id: a severity alone, or an object with severity, ignore, and the options the rule declares. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",
       "type": "object",
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$" },
       "additionalProperties": {
-        "type": "object",
+        "type": ["object", "string"],
+        "if": { "type": "string" },
+        "then": { "enum": ["off", "warning", "error"] },
         "properties": {
           "severity": { "enum": ["off", "warning", "error"] },
           "ignore": { "type": "array", "items": { "type": "string", "minLength": 1 } }

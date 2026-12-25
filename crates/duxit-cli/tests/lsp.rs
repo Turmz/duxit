@@ -139,7 +139,7 @@ fn diagnostics_while_typing_and_quick_fixes() {
     write(
         &root,
         "duxit.json",
-        r#"{"plugins": ["@duxit/angular"], "ignore": ["gen/**"]}"#,
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "ignore": ["gen/**"]}"#,
     );
     // Non-ASCII before the problem: UTF-16 and byte columns differ.
     let text = "/* é😀 */ .a { padding: 24px; }\n";
@@ -164,7 +164,7 @@ fn diagnostics_while_typing_and_quick_fixes() {
         d["codeDescription"]["href"]
             .as_str()
             .unwrap()
-            .ends_with("/plugins/angular/no-px.md"),
+            .ends_with("/plugins/standard-rules/no-px.md"),
         "{d}"
     );
 
@@ -255,7 +255,11 @@ fn diagnostics_while_typing_and_quick_fixes() {
 fn watches_rule_files_and_versions_its_edits() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    write(&root, "duxit.json", r#"{"plugins": ["@duxit/angular"]}"#);
+    write(
+        &root,
+        "duxit.json",
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+    );
     let text = ".a {\r  padding: 24px;\r}\r";
     let uri = url(&root, "a.scss");
     let caps = json!({"workspace": {
@@ -326,7 +330,11 @@ fn watches_rule_files_and_versions_its_edits() {
 fn javascript_diagnostics() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    write(&root, "duxit.json", r#"{"plugins":["@duxit/angular"]}"#);
+    write(
+        &root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/standard-rules", "@duxit/angular"]}"#,
+    );
     let mut c = Client::start(&root, json!({}));
     for (name, language, text) in [
         (

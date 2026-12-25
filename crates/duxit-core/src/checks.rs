@@ -125,25 +125,63 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
     }
 }
 
-/// `px` values. Options: `allow` (values kept, such as `1px`) and `base`
+/// Is `property` the `name` that a project allows, or a longhand of it?
+/// `border` and `border-width` cover `border-top-width`. `border-radius` is
+/// no part of `border`.
+fn covers(name: &str, property: &str) -> bool {
+    // Variables are case-sensitive, and `--line-height` is no part of `--line`.
+    if name.starts_with("--") || name.starts_with('$') {
+        return name == property;
+    }
+    let (name, property) = (name.to_ascii_lowercase(), property.to_ascii_lowercase());
+    // Longhands that do not start with the name of their shorthand.
+    let others: &[&str] = match name.as_str() {
+        "columns" => &["column-width"],
+        "contain-intrinsic-size" => &[
+            "contain-intrinsic-width",
+            "contain-intrinsic-height",
+            "contain-intrinsic-inline-size",
+            "contain-intrinsic-block-size",
+        ],
+        "font" => &["line-height"],
+        "gap" => &["row-gap", "column-gap"],
+        "inset" => &["top", "right", "bottom", "left"],
+        _ => &[],
+    };
+    if name == property || others.contains(&property.as_str()) {
+        return true;
+    }
+    let mut words = property.split('-');
+    let mut wanted = name.split('-');
+    words.next() == wanted.next()
+        && wanted.all(|w| words.any(|word| word == w))
+        && ["radius", "spacing", "offset", "border-image"]
+            .iter()
+            .all(|w| name.contains(w) || !property.contains(w))
+}
+
+/// `px` values. Options: `allow` (values kept, such as `1px`),
+/// `allowProperties` (properties that keep any px value) and `base`
 /// (the root font size in px, for the fix to `rem`). The fix is offered
 /// only in declarations (not in `@media` queries, where `rem` ignores the
 /// root font size) and only when the `rem` value is exact.
 fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
-    let Some(sheet) = file.sheet else {
-        return Vec::new();
-    };
     let allow: Vec<String> = strings(options, "allow");
+    let properties = strings(options, "allowProperties");
     let base = options
         .get("base")
         .and_then(Value::as_f64)
         .filter(|b| *b > 0.0);
+    let sheet = file.sheet.into_iter().flat_map(|s| &s.px);
+    let script = file.module.into_iter().flat_map(|m| &m.style_px);
     sheet
-        .px
-        .iter()
+        .chain(script)
         .filter_map(|px| {
             let text = &file.src[px.span.start..px.span.end];
-            if allow.iter().any(|a| a.eq_ignore_ascii_case(text)) {
+            let property = px.property.as_deref().unwrap_or_default();
+            if allow.iter().any(|a| a.eq_ignore_ascii_case(text))
+                || properties.iter().any(|p| covers(p, property))
+            {
                 return None;
             }
             let rem = base
@@ -153,8 +191,11 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
                 Some(r) => format!("`{text}` uses px; use `{r}`"),
                 None => format!("`{text}` uses px; use rem"),
             };
+            // `1px.5px` is two values: keep them apart.
+            let touches = file.src[..px.span.start]
+                .ends_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
             Some(Hit {
-                edit: rem.map(Edit::Safe),
+                edit: rem.map(|r| Edit::Safe(if touches { format!(" {r}") } else { r })),
                 ..Hit::new(px.span.start, px.span.end, message)
             })
         })
@@ -162,7 +203,7 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
 }
 
 /// `12` px at base `16` → `0.75rem`; `None` when the result needs more
-/// than 4 decimals (the fix would change the size).
+/// than 6 decimals (the fix would change the size).
 fn to_rem(number: &str, base: f64) -> Option<String> {
     let n: f64 = number.parse().ok()?;
     if n == 0.0 {
@@ -170,7 +211,7 @@ fn to_rem(number: &str, base: f64) -> Option<String> {
         return Some("0rem".into());
     }
     let rem = n / base;
-    let text = format!("{rem:.4}");
+    let text = format!("{rem:.6}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     let back: f64 = text.parse().ok()?;
     ((back * base - n).abs() < 1e-9).then(|| format!("{text}rem"))
@@ -411,7 +452,42 @@ fn restricted_import(file: &FileCtx, options: &Options) -> Vec<Hit> {
 
 #[cfg(test)]
 mod tests {
-    use super::to_rem;
+    use super::{covers, to_rem};
+
+    #[test]
+    fn shorthands_cover_their_longhands() {
+        for (name, property) in [
+            ("border", "border-top-width"),
+            ("border-width", "border-top-width"),
+            ("border-radius", "border-top-left-radius"),
+            ("gap", "row-gap"),
+            ("inset", "left"),
+            ("font", "font-size"),
+            ("font", "line-height"),
+            ("columns", "column-width"),
+            ("background", "background-image"),
+            ("mask", "mask-image"),
+            ("contain-intrinsic-size", "contain-intrinsic-height"),
+            ("margin", "MARGIN-INLINE-START"),
+            ("--line", "--line"),
+        ] {
+            assert!(covers(name, property), "{name} {property}");
+        }
+        for (name, property) in [
+            ("border", "border-top-left-radius"),
+            ("border", "border-image-width"),
+            ("border-width", "border-radius"),
+            ("outline", "outline-offset"),
+            ("margin", "scroll-margin"),
+            ("width", "max-width"),
+            ("--line", "--line-height"),
+            ("--space", "--Space"),
+            ("$space", "$Space"),
+            ("columns", "column-gap"),
+        ] {
+            assert!(!covers(name, property), "{name} {property}");
+        }
+    }
 
     #[test]
     fn rem_fix_is_exact_or_none() {
@@ -420,6 +496,10 @@ mod tests {
         assert_eq!(to_rem("16", 16.0).as_deref(), Some("1rem"));
         assert_eq!(to_rem("0", 16.0).as_deref(), Some("0rem"));
         assert_eq!(to_rem("1", 14.0), None);
-        assert_eq!(to_rem("0.5", 16.0), None, "0.03125 needs 5 decimals");
+        assert_eq!(to_rem("0.5", 16.0).as_deref(), Some("0.03125rem"));
+        assert_eq!(to_rem("-.25", 16.0).as_deref(), Some("-0.015625rem"));
+        assert_eq!(to_rem(".1", 16.0).as_deref(), Some("0.00625rem"));
+        assert_eq!(to_rem("0.01", 16.0).as_deref(), Some("0.000625rem"));
+        assert_eq!(to_rem("0.001", 16.0), None, "0.0000625 needs 7 decimals");
     }
 }

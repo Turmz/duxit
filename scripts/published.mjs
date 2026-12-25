@@ -68,7 +68,7 @@ try {
   const duxit = (args, status) => run(project, "npx", ["--offline", "--no-install", "duxit", ...args], status)
   assert.equal(duxit(["--version"]), `duxit ${version}`)
   duxit(["init"])
-  fs.writeFileSync(path.join(project, "duxit.json"), '{ "mode": "strict", "plugins": ["@duxit/angular"] }')
+  fs.writeFileSync(path.join(project, "duxit.json"), '{ "mode": "strict", "plugins": ["@duxit/standard-rules", "@duxit/angular"] }')
   fs.writeFileSync(path.join(project, "ok.html"), "<p>Fine</p>\n")
   duxit(["check"])
   fs.writeFileSync(path.join(project, "bad.html"), '<li *ngFor="let item of items">{{ item }}</li>\n')
