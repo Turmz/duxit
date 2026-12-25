@@ -22,8 +22,7 @@ pub fn parse(src: &str) -> CssParse {
     if !normal.has_errors() {
         return normal;
     }
-    // Vue allows `:deep(> x)`; Biome wants a plain selector there.
-    let src = &src.replace(":deep(>", ":deep( ");
+    let src = &mask(src);
     let normal = parse(src, options);
     if !normal.has_errors() {
         return normal;
@@ -36,6 +35,43 @@ pub fn parse(src: &str) -> CssParse {
     } else {
         normal
     }
+}
+
+/// Rewrite valid code that Biome rejects, without moving any byte.
+fn mask(src: &str) -> String {
+    let mut out = src
+        // Vue. Biome wants a plain selector inside `:deep()`.
+        .replace(":deep(>", ":deep( ")
+        .replace(":deep()", ":empty ")
+        // Old browsers.
+        .replace("alpha(opacity=", "alpha(opacity ")
+        .replace("@-moz-document url-prefix()", "@media all                 ");
+    // PostCSS, as in Mantine: `@mixin smaller-than $size {`.
+    let mut from = 0;
+    while let Some(at) = out[from..].find("@mixin ") {
+        from += at + "@mixin ".len();
+        let header = &out[from..];
+        let header = &header[..header.find(['{', '}', ';', '(']).unwrap_or(header.len())];
+        let name = header.len() - header.trim_start().len();
+        let name = name + header[name..].find(char::is_whitespace).unwrap_or(0);
+        let end = from + header.len();
+        if out[end..].starts_with('{') && header.is_ascii() {
+            out.replace_range(from + name..end, &" ".repeat(header.len() - name));
+        }
+    }
+    // Sass: `::highlight(syntax-#{$name})`.
+    from = 0;
+    while let Some(at) = out[from..].find("::highlight(") {
+        from += at + "::highlight(".len();
+        while let Some(start) = out[from..].find("#{").map(|p| from + p)
+            && !out[from..start].contains(')')
+            && let Some(end) = out[start..].find('}').map(|p| start + p + 1)
+        {
+            out.replace_range(start..end, &"_".repeat(end - start));
+            from = end;
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -634,6 +670,35 @@ mod tests {
         assert_eq!(&src[span.start..span.end], "color: red #{!important}");
         // CSS Modules, Vue and Svelte selectors.
         assert!(!super::parse(":global(.dark) .a, .b :deep(> p) { gap: 1px; }\n").has_errors());
+        for (src, header) in [
+            (
+                ".a { @mixin smaller-than $size { gap: 1px; } }",
+                "@mixin smaller-than $size",
+            ),
+            (
+                ".a { @mixin larger-than 500px { gap: 1px; } }",
+                "@mixin larger-than 500px",
+            ),
+            (".a { :deep() { gap: 1px; } }", ""),
+            (".a { filter: alpha(opacity=0); gap: 1px; }", ""),
+            (
+                ".a { @-moz-document url-prefix() { gap: 1px; } }",
+                "@-moz-document url-prefix()",
+            ),
+            (
+                ".a::highlight(x-#{$n}), .b::highlight(#{$n}-y) { gap: 1px; }",
+                "",
+            ),
+        ] {
+            let sheet = super::stylesheet(src);
+            assert!(sheet.errors.is_empty(), "{src}: {:?}", sheet.errors);
+            assert_eq!(sheet.px.len(), 1, "{src}");
+            let at = sheet.at_rules.first().map_or("", |s| &src[s.start..s.end]);
+            assert_eq!(at, header);
+        }
+        for bad in [".a { @mixin x $y; } }", ".a { :deep( { gap: 1px; } }"] {
+            assert!(super::parse(bad).has_errors(), "{bad}");
+        }
         assert!(!super::parse("@reference './app.css';\n@source '../lib';\n").has_errors());
         // Tailwind mode would reject this Sass.
         let comment = "// do not use @apply here\n@forward 'typography' as type-*;\n";

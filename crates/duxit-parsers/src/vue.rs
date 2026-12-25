@@ -1,6 +1,6 @@
 //! Vue-specific template directives and expressions.
 pub use crate::component::Component;
-use crate::template::{Template, find, opening_tag, scan_name, span, tag_end};
+use crate::template::{Template, find, is_text, opening_tag, scan_name, span, tag_end};
 use crate::typescript;
 use biome_html_syntax::{HtmlSyntaxKind as K, HtmlSyntaxNode};
 
@@ -11,7 +11,7 @@ pub fn parse(src: &str) -> Component {
 /// Rewrite valid Vue that Biome rejects, without moving any byte:
 /// `v-for="item, i of list"` (Biome needs parentheses) and attribute names
 /// with a dot, as UnoCSS uses (`<div gap-0.5>`), and a closing tag in another
-/// case than its opening tag (`<Transition></transition>`).
+/// case than its opening tag (`<Transition></transition>`), and a `<` in text.
 pub(crate) fn mask(src: &str) -> String {
     let b = src.as_bytes();
     let mut out = b.to_vec();
@@ -45,6 +45,9 @@ pub(crate) fn mask(src: &str) -> String {
             }
             i = end;
         } else {
+            if is_text(b, i) {
+                out[i] = b'_';
+            }
             i += 1;
         }
     }
@@ -259,7 +262,7 @@ mod tests {
     fn accepts_unocss_v_for_and_deep() {
         let src = r#"<template><div gap-0.5 mx-1.25rem :title="a.b" @click.stop="go()">
 <b v-for="é, i of list.map(f)" :key="i" /><i v-for="(x, i) in xs" />
-<Transition><Input /></transition></div></template>
+<Transition><Input /></transition> Safari < 18</div></template>
 <style>.a :deep(> *), :slotted(p) { margin: 8px; }</style>"#;
         let c = parse(src);
         assert!(c.errors.is_empty(), "{:?}", c.errors);

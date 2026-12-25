@@ -10,8 +10,10 @@ pub fn parse(src: &str) -> Component {
 
 /// Rewrite valid Svelte that Biome rejects, without moving any byte:
 /// a comment that opens an expression (`{/* why */ null}`), a non-null `!`
-/// before a division (`{total! / 2}`) and a type before the binding of a block
-/// (`{#each rows as Row[] as row}`).
+/// before a division (`{total! / 2}`), a type before the binding of a block
+/// (`{#each rows as Row[] as row}`), a default in that binding
+/// (`{#each rows as { open = true }}`) and a block without a binding
+/// (`{#each { length: 3 }}`, `{#each rows, i (i)}`).
 pub(crate) fn mask(src: &str) -> String {
     let b = src.as_bytes();
     let mut out = b.to_vec();
@@ -22,6 +24,8 @@ pub(crate) fn mask(src: &str) -> String {
         i
     };
     let mut depth = 0usize;
+    // For each open block: is it an `{#each}` that became a `{#key}`?
+    let mut blocks = Vec::new();
     let mut i = 0;
     while i < b.len() {
         match b[i] {
@@ -39,9 +43,33 @@ pub(crate) fn mask(src: &str) -> String {
             }
             b'{' if b[i..].starts_with(b"{#each ") => {
                 depth += 1;
-                mask_type(b, &mut out, i + 1);
+                let bare = mask_each(b, &mut out, i + "{#each ".len());
+                if bare {
+                    // The same shape, and the same expression.
+                    out[i..i + 7].copy_from_slice(b"{#key  ");
+                }
+                blocks.push(bare);
+            }
+            b'{' if b[i..].starts_with(b"{/each}") => {
+                if blocks.pop() == Some(true) {
+                    out[i..i + 7].copy_from_slice(b"{/key} ");
+                }
+                i += 7;
+                continue;
+            }
+            b'{' if b[i..].starts_with(b"{:else}") && blocks.last() == Some(&true) => {
+                out[i..i + 7].fill(b' ');
+                i += 7;
+                continue;
             }
             b'{' => {
+                match b.get(i + 1) {
+                    Some(b'#') => blocks.push(false),
+                    Some(b'/') if b.get(i + 2).is_some_and(u8::is_ascii_alphabetic) => {
+                        blocks.pop();
+                    }
+                    _ => {}
+                }
                 depth += 1;
                 let start = space(i + 1);
                 if b[start..].starts_with(b"/*")
@@ -111,19 +139,29 @@ fn literal_end(b: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// Only the last ` as ` of an `{#each}` header names the binding. Those before
-/// it are TypeScript.
-fn mask_type(b: &[u8], out: &mut [u8], from: usize) {
+/// Mask the header of an `{#each}`. Only the last ` as ` names the binding:
+/// those before it, and ` satisfies `, are TypeScript. True if the header is
+/// only an expression.
+fn mask_each(b: &[u8], out: &mut [u8], from: usize) -> bool {
     let mut depth = 0usize;
     let mut found = Vec::new();
+    let mut satisfies = None;
+    let mut comma = None;
+    // Where each bracket outside others closes.
+    let mut closed = Vec::new();
     let mut i = from;
     while i < b.len() {
         match b[i] {
             b'(' | b'[' | b'{' => depth += 1,
             b'}' if depth == 0 => break,
             // Broken: leave it, so the parser reports it.
-            b')' | b']' if depth == 0 => return,
-            b')' | b']' | b'}' => depth -= 1,
+            b')' | b']' if depth == 0 => return false,
+            b')' | b']' | b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    closed.push(i);
+                }
+            }
             b'"' | b'\'' | b'`' | b'/' => match literal_end(b, i) {
                 Some(end) => {
                     // Biome counts brackets in strings too: `split('(')`.
@@ -134,19 +172,44 @@ fn mask_type(b: &[u8], out: &mut [u8], from: usize) {
                     continue;
                 }
                 None if b[i] == b'/' => {}
-                None => return,
+                None => return false,
             },
             b' ' if depth == 0 && b[i..].starts_with(b" as ") => found.push(i),
+            b' ' if depth == 0 && b[i..].starts_with(b" satisfies ") => {
+                satisfies = satisfies.or(Some(i));
+            }
+            b',' if depth == 0 => comma = Some(i),
             _ => {}
         }
         i += 1;
     }
-    if let [first, .., last] = found[..]
-        && b.get(first + 4..last)
-            .is_some_and(|ty| !ty.trim_ascii().is_empty())
-    {
-        blank(&mut out[first..last]);
+    let header = b[from..i].trim_ascii();
+    if i == b.len() || header.is_empty() || header.ends_with(b" as") {
+        return false;
     }
+    let Some(&last) = found.last() else {
+        // Biome does not know a key here: `{#each rows, i (i)}`.
+        if let Some(comma) = comma
+            && let Some(key) = find(&b[..i], comma, b"(")
+        {
+            out[key..i].fill(b' ');
+        }
+        return comma.is_none();
+    };
+    let types = found[0].min(satisfies.unwrap_or(last));
+    let ty = b.get(types + 1..last).unwrap_or_default();
+    // More than the word itself.
+    if ty.trim_ascii().contains(&b' ') {
+        blank(&mut out[types..last]);
+    }
+    let binding = last + " as ".len();
+    if matches!(b[binding], b'{' | b'[')
+        && let Some(&end) = closed.iter().find(|c| **c > binding)
+        && b[binding..end].contains(&b'=')
+    {
+        blank(&mut out[binding..=end]);
+    }
+    false
 }
 
 pub(crate) fn collect_template(block: &HtmlSyntaxNode, src: &str, component: &mut Component) {
@@ -303,14 +366,27 @@ mod tests {
 {#each load() as { id: string }[] as { id }, i}<i>{id}</i>{/each}
 {#each ['é', 'b'] as const as x}<u>{x}</u>{/each}
 {#each split('x as y') as z}<s>{z}</s>{/each}
+{#each tabs satisfies Tab[] as tab, i}<q>{tab}</q>{/each}
+{#each tabs as Tab[] satisfies Tab[] as { open = true, at: [x] = [1] }, i (x)}<q></q>{/each}
+{#each { length: count() }}{#if x}<a></a>{:else}<a></a>{/if}{:else}<em></em>{/each}
+{#each { length: 3 }, i (i)}{#each Array(2)}<em></em>{/each}{/each}
 <style>:global(.dark) .a { padding: 8px; }</style>"#;
         let c = parse(src);
         assert!(c.errors.is_empty(), "{:?}", c.errors);
         let names: Vec<_> = c.template.elements.iter().map(|e| &e.name[..]).collect();
-        assert_eq!(names, ["media", "b", "i", "u", "s"]);
+        assert_eq!(
+            names,
+            ["media", "b", "i", "u", "s", "q", "q", "a", "a", "em", "em"]
+        );
         let spans = c.template.expressions.iter();
         let texts: Vec<_> = spans.map(|s| &src[s.start..s.end]).collect();
-        for text in ["load() as { id: string }[]", "split('x as y')", "name(row)"] {
+        for text in [
+            "load() as { id: string }[]",
+            "split('x as y')",
+            "name(row)",
+            "{ length: count() }",
+            "Array(2)",
+        ] {
             assert!(texts.iter().any(|t| t.trim() == text), "{text}: {texts:?}");
         }
         // Broken markup is still an error.
@@ -319,6 +395,10 @@ mod tests {
             "{#each rows as as row}<b></b>{/each}",
             "{#each rows as !!! ] as row}<b></b>{/each}",
             "{/* only a comment */}",
+            "{#each }<b></b>{/each}",
+            "{#each rows}<b></b>",
+            "{#each rows}<b></b>{/if}",
+            "<p>a < b</p>",
             "<p>{/if}</p>",
         ] {
             assert!(!parse(bad).errors.is_empty(), "{bad}");
