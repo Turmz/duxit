@@ -129,20 +129,27 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
 /// `border` and `border-width` cover `border-top-width`. `border-radius` is
 /// no part of `border`.
 fn covers(name: &str, property: &str) -> bool {
+    // Variables are case-sensitive, and `--line-height` is no part of `--line`.
+    if name.starts_with("--") || name.starts_with('$') {
+        return name == property;
+    }
     let (name, property) = (name.to_ascii_lowercase(), property.to_ascii_lowercase());
-    if name == property {
+    // Longhands that do not start with the name of their shorthand.
+    let others: &[&str] = match name.as_str() {
+        "columns" => &["column-width"],
+        "contain-intrinsic-size" => &[
+            "contain-intrinsic-width",
+            "contain-intrinsic-height",
+            "contain-intrinsic-inline-size",
+            "contain-intrinsic-block-size",
+        ],
+        "font" => &["line-height"],
+        "gap" => &["row-gap", "column-gap"],
+        "inset" => &["top", "right", "bottom", "left"],
+        _ => &[],
+    };
+    if name == property || others.contains(&property.as_str()) {
         return true;
-    }
-    // `--line` and `--line-height` are unrelated.
-    if name.starts_with(['-', '$']) {
-        return false;
-    }
-    match name.as_str() {
-        "gap" => return matches!(property.as_str(), "row-gap" | "column-gap"),
-        "inset" if matches!(property.as_str(), "top" | "right" | "bottom" | "left") => {
-            return true;
-        }
-        _ => {}
     }
     let mut words = property.split('-');
     let mut wanted = name.split('-');
@@ -455,6 +462,10 @@ mod tests {
             ("border-radius", "border-top-left-radius"),
             ("gap", "row-gap"),
             ("inset", "left"),
+            ("font", "font-size"),
+            ("font", "line-height"),
+            ("columns", "column-width"),
+            ("contain-intrinsic-size", "contain-intrinsic-height"),
             ("margin", "MARGIN-INLINE-START"),
             ("--line", "--line"),
         ] {
@@ -467,6 +478,9 @@ mod tests {
             ("margin", "scroll-margin"),
             ("width", "max-width"),
             ("--line", "--line-height"),
+            ("--space", "--Space"),
+            ("$space", "$Space"),
+            ("columns", "column-gap"),
         ] {
             assert!(!covers(name, property), "{name} {property}");
         }

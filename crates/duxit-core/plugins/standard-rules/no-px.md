@@ -16,7 +16,7 @@ text and spacing grow together when someone zooms text for readability.
 Options: `allow` lists values that may stay in px everywhere (for example `["1px"]`).
 `allowProperties` lists properties that may use any px value: with `["border", "outline"]`,
 `border: 2px solid` passes and `gap: 2px` does not. A shorthand covers its longhands: `border` and
-`border-width` cover `border-top-width`, and `gap` covers `row-gap`. `border` does not cover
+`border-width` cover `border-top-width`, `gap` covers `row-gap`, and `font` covers `line-height`. `border` does not cover
 `border-radius`, `border-spacing` or `border-image`, and `outline` does not cover
 `outline-offset`. Name those to allow them. `base` is the root font size in px; the safe fix (`duxit check --fix`) turns
 `24px` into `1.5rem` (and `0px` into `0rem`) with it. The fix runs only where `rem` means
