@@ -6,9 +6,10 @@
 //! `duxit/invalid-ignore` is never recorded or matched: a broken exception
 //! must be fixed, not baselined.
 
-use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE};
+use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE, SYNTAX_ERROR_RULE};
 use crate::engine::Problem;
 use crate::{Error, Result};
+use duxit_parsers::PARSER_CRASHED;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -126,10 +127,13 @@ impl Baseline {
 }
 
 fn baselinable(p: &Problem) -> bool {
-    !matches!(
-        p.rule.as_str(),
-        INVALID_IGNORE_RULE | RULE_ERROR_RULE | crate::builtin::MISSING_INPUT_RULE
-    )
+    // A crash has no place to recognize it by, and it hides other problems.
+    let crashed = p.rule == SYNTAX_ERROR_RULE && p.message.contains(PARSER_CRASHED);
+    !crashed
+        && !matches!(
+            p.rule.as_str(),
+            INVALID_IGNORE_RULE | RULE_ERROR_RULE | crate::builtin::MISSING_INPUT_RULE
+        )
 }
 
 /// A stable 64-bit FNV-1a hash, as 16 hex digits. Stable across platforms

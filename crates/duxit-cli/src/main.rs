@@ -172,6 +172,13 @@ impl From<PhaseArg> for Phase {
 }
 
 fn main() -> ExitCode {
+    // Before any other thread starts, so nothing can race with this.
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !duxit_core::panic_is_caught() {
+            print(info);
+        }
+    }));
     // The parsers use the stack for each nested tag, block or bracket. The
     // system's default (1 MB on Windows, 8 MB elsewhere) overflows on deeply
     // nested files, and a crash cannot tell an agent hook to stop a push.
@@ -381,6 +388,12 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
         return Err(Error::new(
             "baseline unchanged because required inputs are missing",
         ));
+    }
+    if !outcome.crashed.is_empty() {
+        return Err(Error::new(format!(
+            "baseline unchanged because the parser crashed on {}: fix that code first",
+            outcome.crashed.join(", ")
+        )));
     }
     let b = Baseline::from_problems(&outcome.problems);
     b.write(&project.root)?;

@@ -1,6 +1,8 @@
 //! duxit core: project config (`duxit.json`), rule files
 //! (`.duxit/rules/*.md`), the pattern engine, checks and reports.
 
+pub use duxit_parsers::panic_is_caught;
+
 pub mod baseline;
 pub mod builtin;
 pub mod checks;

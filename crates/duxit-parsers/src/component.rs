@@ -12,6 +12,13 @@ pub struct Component {
 }
 
 pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
+    crate::catch_panic(|| parse_inner(src, source)).unwrap_or_else(|| Component {
+        errors: vec![crate::parser_crashed()],
+        ..Default::default()
+    })
+}
+
+fn parse_inner(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
     let parse = |src: &str| {
         biome_html_parser::parse_html(src, biome_html_parser::HtmlParserOptions::from(&source))
     };

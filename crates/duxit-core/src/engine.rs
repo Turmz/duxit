@@ -6,14 +6,14 @@ use crate::baseline::{Baseline, fingerprint};
 use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE, SYNTAX_ERROR_RULE};
 use crate::checks::{self, Edit, Hit};
 use crate::config::{Config, Mode, SeverityOverride};
-use crate::index::Index;
+use crate::index::{self, Index};
 use crate::lines::LineIndex;
 use crate::pattern::Pattern;
 use crate::policy::{Phase, classify};
 use crate::rule::{self, Fix, Rule, Severity};
 use crate::{CONFIG_FILE, Error, RULES_DIR, Result};
 use crate::{builtin, directives};
-use duxit_parsers::{scss, template, typescript};
+use duxit_parsers::{PARSER_CRASHED, SyntaxError, scss, template, typescript};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -144,6 +144,8 @@ pub struct Suppressed {
 /// The problems of one file.
 #[derive(Debug, Default)]
 pub struct FileResult {
+    /// The parser crashed: rules did not see all of the file.
+    pub crashed: bool,
     pub problems: Vec<Problem>,
     pub suppressed: Vec<Suppressed>,
 }
@@ -227,9 +229,34 @@ impl ActiveRule {
         missing
     }
 
-    fn input_problem(&self, project: &Project) -> Option<Problem> {
+    /// Token files that Duxit could not read. Without them, every token that
+    /// they define looks unknown.
+    fn crashed_inputs(&self, index: &Index) -> Vec<String> {
+        let tokens =
+            |p: &Pattern| matches!(p, Pattern::Builtin(n) if n == "custom-property-defined");
+        if !self.rule.check.patterns.iter().any(tokens) {
+            return Vec::new();
+        }
+        let globs = ["sources", "readers"].map(|name| checks::strings(&self.options, name));
+        let files = index.files(&globs.concat());
+        let crashed = files.iter().flat_map(|f| {
+            let facts = index.facts(f).unwrap_or_default();
+            index.crashed(f, &facts)
+        });
+        crashed.collect::<BTreeSet<_>>().into_iter().collect()
+    }
+
+    /// `files` are the texts to check, which can differ from those on disk.
+    fn input_problem(&self, project: &Project, files: &[(PathBuf, Vec<u8>)]) -> Option<Problem> {
         let missing = self.missing_inputs(&project.index);
-        if missing.is_empty() {
+        let mut crashed = self.crashed_inputs(&project.index);
+        crashed.retain(|rel| {
+            let given = files.iter().find(|(path, _)| project.rel(path) == *rel);
+            given.is_none_or(|(path, bytes)| {
+                std::str::from_utf8(bytes).map_or(true, |src| index::facts_of(path, src).crashed)
+            })
+        });
+        if missing.is_empty() && crashed.is_empty() {
             return None;
         }
         let mut message = format!("`{}` did not run:", self.rule.id);
@@ -240,6 +267,10 @@ impl ActiveRule {
                 let command = command.replace(char::is_control, " ");
                 message.push_str(&format!(" Run `{command}`, then check again."));
             }
+        }
+        if !crashed.is_empty() {
+            let files = crashed.join(", ");
+            message.push_str(&format!(" the parser crashed on {files}. Fix that code."));
         }
         let source = self
             .rule
@@ -323,6 +354,8 @@ pub struct Project {
 /// The result of a check run.
 #[derive(Debug, Default)]
 pub struct Outcome {
+    /// Files on which the parser crashed, so their rules saw nothing or less.
+    pub crashed: Vec<String>,
     /// Most severe first: blocking, then errors, then warnings; then by
     /// path and position.
     pub problems: Vec<Problem>,
@@ -641,7 +674,7 @@ impl Project {
                 }
                 applicable = true;
                 if *ready.get_or_insert_with(|| {
-                    if let Some(problem) = rule.input_problem(self) {
+                    if let Some(problem) = rule.input_problem(self, files) {
                         outcome.problems.push(problem);
                         return false;
                     }
@@ -664,6 +697,9 @@ impl Project {
                     let r = check_source(&rules, &self.known, &self.index, &rel, &src, syntax);
                     outcome.problems.extend(r.problems);
                     outcome.suppressed.extend(r.suppressed);
+                    if r.crashed {
+                        outcome.crashed.push(rel);
+                    }
                 }
                 // One bad file must not hide the report for the others.
                 Err(_) => {
@@ -905,6 +941,8 @@ pub struct FileCtx<'a> {
     pub(crate) design: std::cell::OnceCell<Vec<checks::unslop::Scope>>,
     /// The JS rules' `file` object, built on first use.
     pub js: std::cell::OnceCell<(String, Utf16)>,
+    /// Files that a check needs and that crashed the parser: it did not run.
+    pub unread: std::cell::RefCell<Vec<String>>,
 }
 
 fn extension(rel: &str) -> &str {
@@ -969,7 +1007,7 @@ pub(crate) fn parse_file(
             } else {
                 ("Vue", duxit_parsers::vue::parse(src))
             };
-            if let Some(error) = component.errors.first() {
+            if let Some(error) = reported(&component.errors) {
                 let span = error.span.unwrap_or_default();
                 errors.push((
                     span.start,
@@ -990,7 +1028,7 @@ pub(crate) fn parse_file(
         }),
         "scss" | "css" => {
             let s = scss::stylesheet(src);
-            if let Some(first) = s.errors.first() {
+            if let Some(first) = reported(&s.errors) {
                 let span = first.span.unwrap_or_default();
                 errors.push((
                     span.start,
@@ -1003,7 +1041,7 @@ pub(crate) fn parse_file(
         _ => {}
     }
     for p in &templates {
-        if let Some(first) = p.template.errors.first() {
+        if let Some(first) = reported(&p.template.errors) {
             let span = first.span.unwrap_or_default();
             errors.push((
                 p.pos(span.start),
@@ -1015,10 +1053,19 @@ pub(crate) fn parse_file(
     (templates, module, sheet)
 }
 
-/// The message for the first of `count` errors. Biome reports its depth limit
+/// The error to report for a file: a crash if there is one, else the first.
+fn reported(errors: &[SyntaxError]) -> Option<&SyntaxError> {
+    let crash = errors.iter().find(|e| e.message == PARSER_CRASHED);
+    crash.or_else(|| errors.first())
+}
+
+/// The message for the reported one of `count` errors. Biome reports its depth limit
 /// as a syntax error, but such a file can be valid.
 fn describe(language: &str, message: &str, count: usize) -> String {
     let more = more(count);
+    if message == PARSER_CRASHED {
+        return format!("the {language} {PARSER_CRASHED}{more}");
+    }
     if message.starts_with("Syntax nesting exceeds maximum depth") {
         return format!("{language} is nested too deeply; the deepest code was not checked{more}");
     }
@@ -1317,15 +1364,19 @@ fn run_rules(
     src: &str,
     lines: &LineIndex,
     syntax: Option<Severity>,
-) -> Vec<Problem> {
+) -> (Vec<Problem>, bool) {
     let mut problems = Vec::new();
     if rules.is_empty() && syntax.is_none() {
-        return problems;
+        return (problems, false);
     }
     let mut errors = Vec::new();
     let (templates, module, sheet) = parse_file(rel, src, &mut errors);
+    let crashed = errors.iter().any(|e| e.2.contains(PARSER_CRASHED));
     if let Some(severity) = syntax {
         for (start, end, message) in errors {
+            // Biome can point inside a character.
+            let start = src.floor_char_boundary(start);
+            let end = src.floor_char_boundary(end).max(start);
             // Not the message: its wording can change with a parser update.
             let text = context(src, start, end);
             problems.push(Problem::new(
@@ -1340,6 +1391,10 @@ fn run_rules(
             ));
         }
     }
+    // What is left of the file would give false problems.
+    if crashed {
+        return (problems, true);
+    }
     let file = FileCtx {
         rel,
         path: index.root().join(rel),
@@ -1349,6 +1404,7 @@ fn run_rules(
         sheet: sheet.as_ref(),
         design: std::cell::OnceCell::new(),
         js: std::cell::OnceCell::new(),
+        unread: Default::default(),
     };
     for r in rules {
         // One problem per rule and range, even if several patterns match.
@@ -1376,6 +1432,24 @@ fn run_rules(
                 },
                 _ => pattern_hits(pattern, r, &file, index),
             };
+            let unread = file.unread.take();
+            if !unread.is_empty() {
+                let message = format!(
+                    "`{}` did not run on this file: the parser crashed on {}. Fix that code.",
+                    r.rule.id,
+                    unread.join(", ")
+                );
+                problems.push(Problem::new(
+                    builtin::MISSING_INPUT_RULE,
+                    r.severity,
+                    rel,
+                    lines,
+                    0,
+                    0,
+                    message,
+                    &r.rule.id,
+                ));
+            }
             for h in hits {
                 if !seen.insert((h.start, h.end)) {
                     continue;
@@ -1404,7 +1478,7 @@ fn run_rules(
             }
         }
     }
-    problems
+    (problems, false)
 }
 
 /// The source a syntax error points at, for its fingerprint: the whole
@@ -1432,8 +1506,11 @@ pub fn check_source(
     syntax: Option<Severity>,
 ) -> FileResult {
     let lines = LineIndex::new(src);
-    let problems = run_rules(rules, index, rel, src, &lines, syntax);
-    apply_directives(problems, known, rel, src, &lines)
+    let (problems, crashed) = run_rules(rules, index, rel, src, &lines, syntax);
+    FileResult {
+        crashed,
+        ..apply_directives(problems, known, rel, src, &lines)
+    }
 }
 
 /// Hide problems named by a valid `duxit-ignore` on their line. A directive

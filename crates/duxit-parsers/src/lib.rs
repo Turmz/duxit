@@ -14,6 +14,36 @@ pub mod template;
 pub mod typescript;
 pub mod vue;
 
+thread_local!(static PARSING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// This thread is in a parse whose panic is caught. A program's panic hook can
+/// stay silent then: the panic becomes a [`SyntaxError`].
+pub fn panic_is_caught() -> bool {
+    PARSING.get()
+}
+
+/// Run a parse that uses Biome, which can panic on broken input such as a
+/// half-typed `{#each`. One such file must not stop the check of the others.
+/// `None`: it panicked.
+fn catch_panic<T>(parse: impl FnOnce() -> T) -> Option<T> {
+    let outer = PARSING.replace(true);
+    // Safe to assert: a failed parse leaves nothing behind that is used again.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse));
+    PARSING.set(outer);
+    result.ok()
+}
+
+/// The [`SyntaxError`] message for code whose parse panicked. Nothing in it
+/// was read, and the place is unknown.
+pub const PARSER_CRASHED: &str = "parser crashed on this code, so it was not checked";
+
+fn parser_crashed() -> SyntaxError {
+    SyntaxError {
+        message: PARSER_CRASHED.into(),
+        span: None,
+    }
+}
+
 /// A byte range `start..end` in the source text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Span {
