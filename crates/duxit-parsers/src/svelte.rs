@@ -43,7 +43,9 @@ pub(crate) fn mask(src: &str) -> (String, Vec<Span>) {
                     continue;
                 }
             }
-            b'{' if b[i..].starts_with(b"{#each ") => {
+            b'{' if b[i..].starts_with(b"{#each")
+                && b.get(i + 6).is_some_and(u8::is_ascii_whitespace) =>
+            {
                 depth += 1;
                 let bare = mask_each(b, &mut out, i + "{#each ".len(), &mut hidden);
                 if bare {
@@ -177,8 +179,8 @@ fn mask_each(b: &[u8], out: &mut [u8], from: usize, hidden: &mut Vec<Span>) -> b
                 None if b[i] == b'/' => {}
                 None => return false,
             },
-            b' ' if depth == 0 && b[i..].starts_with(b" as ") => found.push(i),
-            b' ' if depth == 0 && b[i..].starts_with(b" satisfies ") => {
+            _ if depth == 0 && word(b, i, b"as") => found.push(i),
+            _ if depth == 0 && word(b, i, b"satisfies") => {
                 satisfies = satisfies.or(Some(i));
             }
             b',' if depth == 0 => comma = Some(i),
@@ -187,35 +189,59 @@ fn mask_each(b: &[u8], out: &mut [u8], from: usize, hidden: &mut Vec<Span>) -> b
         i += 1;
     }
     let header = b[from..i].trim_ascii();
-    if i == b.len() || header.is_empty() || header.ends_with(b" as") {
+    let last_word = header.rsplit(u8::is_ascii_whitespace).next();
+    if i == b.len() || header.is_empty() || last_word == Some(b"as") {
         return false;
     }
+    // Hide only valid code: an error in it must still be found.
+    let valid = |before: &str, from: usize, to: usize, after: &str| {
+        str::from_utf8(&b[from..to]).is_ok_and(|code| {
+            let code = format!("{before}{code}{after}");
+            typescript::module(&code).syntax_error.is_none()
+        })
+    };
     let Some(&last) = found.last() else {
         // Biome does not know a key here: `{#each rows, i (i)}`.
         if let Some(comma) = comma
             && let Some(key) = find(&b[..i], comma, b"(")
         {
             let end = b[..i].iter().rposition(|c| *c == b')').unwrap_or(key);
-            hidden.extend((key < end).then(|| Span::new(key + 1, end)));
-            blank(&mut out[key..i], b' ');
+            if key < end && valid("", key, i, ";") {
+                hidden.push(Span::new(key + 1, end));
+                blank(&mut out[key..i], b' ');
+            }
         }
         return comma.is_none();
     };
     let types = found[0].min(satisfies.unwrap_or(last));
     let ty = b.get(types + 1..last).unwrap_or_default();
     // More than the word itself.
-    if ty.trim_ascii().contains(&b' ') {
+    if ty.trim_ascii().iter().any(u8::is_ascii_whitespace) && valid("(", from, last, ");") {
         blank(&mut out[types..last], b'_');
     }
-    let binding = last + " as ".len();
+    let binding = last + " as".len();
+    let binding = binding
+        + b[binding..]
+            .iter()
+            .take_while(|c| c.is_ascii_whitespace())
+            .count();
     if matches!(b[binding], b'{' | b'[')
         && let Some(&end) = closed.iter().find(|c| **c > binding)
         && b[binding..end].contains(&b'=')
+        && valid("let ", binding, end + 1, " = 0;")
     {
         defaults(b, binding, end, hidden);
         blank(&mut out[binding..=end], b'_');
     }
     false
+}
+
+/// Is there whitespace at `i`, then `word`, then whitespace?
+fn word(b: &[u8], i: usize, word: &[u8]) -> bool {
+    b[i].is_ascii_whitespace()
+        && b[i + 1..].starts_with(word)
+        && b.get(i + 1 + word.len())
+            .is_some_and(u8::is_ascii_whitespace)
 }
 
 /// The default values in a binding: `f()` in `{ open = f() }`.
@@ -403,6 +429,10 @@ mod tests {
 {#each split('x as y') as z}<s>{z}</s>{/each}
 {#each tabs satisfies Tab[] as tab, i}<q>{tab}</q>{/each}
 {#each tabs as Tab[] satisfies Tab[] as { open = true, at: [x = g(1, 2)] = [h()], w = () => k(1) }, i (x)}<q></q>{/each}
+{#each tabs as  { open = o(1) }}{/each}{#each tabs as
+  { open = o(2) }}{/each}{#each
+  tabs as Tab[]
+  as [open = o(3)], i (open)}{/each}
 {#each { length: count() }}{#if x}<a></a>{:else}<a></a>{/if}{:else}<em></em>{/each}
 {#each { length: 3 }, i (key(i, "("))}{#each Array(2)}<em></em>{/each}{/each}
 <style>:global(.dark) .a { padding: 8px; }</style>"#;
@@ -424,6 +454,9 @@ mod tests {
             // Hidden from the parser by a mask.
             "key(i, \"(\")",
             "g(1, 2)",
+            "o(1)",
+            "o(2)",
+            "o(3)",
             "[h()]",
             "() => k(1)",
         ] {
@@ -436,6 +469,10 @@ mod tests {
             "{#each rows as !!! ] as row}<b></b>{/each}",
             "{/* only a comment */}",
             "{#each }<b></b>{/each}",
+            "{#each rows as { ...rest, open = true }}<b />{/each}",
+            "{#each rows as { open = }}<b />{/each}",
+            "{#each rows, i (a b)}<b />{/each}",
+            "{#each rows as Row[[] as row}<b />{/each}",
             "{#each rows}<b></b>",
             "{#each rows}<b></b>{/if}",
             "<p>a < b</p>",
