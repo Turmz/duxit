@@ -672,23 +672,26 @@ fn import(cwd: &Path, file: &Path, project: Option<String>) -> Result<u8, Error>
         }
         project => project,
     };
-    let import = openpurpose(&root, &read(&cwd.join(file))?, project.as_deref())?;
+    let import = openpurpose(&root, &read(&cwd.join(file))?, project.as_deref())
+        .map_err(|e| Error::new(terminal::clean(&proposal::visible(&e.to_string()))))?;
     let (mut saved, mut refused) = (0, 0);
     for r in &import.rules {
-        let review = format!("Review: duxit accept {}", proposal::proposal_id(&r.rule));
+        // The export can hold escape codes and new lines.
+        let show = |text: &str| terminal::clean(&proposal::visible(text));
+        let rule = show(&r.rule);
+        let review = format!("Review: duxit accept {}", proposal::proposal_id(&rule));
         match &r.outcome {
-            Outcome::Proposed => println!("{}: proposed. {review}", r.rule),
+            Outcome::Proposed => println!("{rule}: proposed. {review}"),
             Outcome::Update => println!(
-                "{}: proposed. It differs from the active rule, and accepting it replaces that rule. {review}",
-                r.rule
+                "{rule}: proposed. It differs from the active rule, and accepting it replaces that rule. {review}"
             ),
-            Outcome::Unchanged => println!("{}: unchanged", r.rule),
-            Outcome::Refused(why) => println!("{}: not imported: {why}", r.rule),
+            Outcome::Unchanged => println!("{rule}: unchanged"),
+            Outcome::Refused(why) => println!("{rule}: not imported: {}", show(why)),
         }
         if matches!(r.outcome, Outcome::Proposed | Outcome::Update) {
             saved += 1;
             for note in &r.notes {
-                println!("  {note}");
+                println!("  {}", show(note));
             }
         }
         refused += usize::from(matches!(r.outcome, Outcome::Refused(_)));

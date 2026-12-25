@@ -34,22 +34,25 @@ try {
   // An exact version only: this value reaches a shell on Windows.
   const asked = (process.argv[2] || "latest").replace(/^v/, "")
   assert.match(asked, /^(latest|\d+\.\d+\.\d+(-[\w.-]+)?)$/, "not a version")
-  if (process.argv.includes("--wait")) {
-    // Download it: the metadata can appear before the file. Ten minutes at most.
-    for (let i = 0; spawn(work, "npm", ["pack", `@duxit/cli@${asked}`]).status !== 0; i++) {
-      assert.ok(i < 20, `npm does not serve @duxit/cli@${asked}`)
-      console.log(`Waiting for @duxit/cli@${asked}`)
+  let tries = process.argv.includes("--wait") ? 20 : 0 // Ten minutes at most.
+  const npm = async (...args) => {
+    for (; tries > 0 && spawn(work, "npm", args).status !== 0; tries--) {
+      console.log(`Waiting for npm ${args.join(" ")}`)
       await new Promise(done => setTimeout(done, 30_000))
     }
+    return run(work, "npm", args)
   }
-  const view = id => JSON.parse(run(work, "npm", ["view", id, "--json"]))
-  const main = view(`@duxit/cli@${asked}`)
+  // npm caches the file, the short metadata (`pack`) and the full metadata
+  // (`view`) separately, so wait for each.
+  await npm("pack", `@duxit/cli@${asked}`)
+  const view = async id => JSON.parse(await npm("view", id, "--json"))
+  const main = await view(`@duxit/cli@${asked}`)
   const { version } = main
   const platforms = Object.entries(main.optionalDependencies)
   assert.equal(platforms.length, 6)
   for (const [name, wanted] of platforms) {
     assert.equal(wanted, version, `${name} in the launcher`)
-    const p = view(`${name}@${version}`)
+    const p = await view(`${name}@${version}`)
     assert.equal(`${p.os}-${p.cpu}`, name.replace("@duxit/cli-", ""))
     // The unpacked size of a package without its binary is about 1 KB.
     assert.ok(p.dist.unpackedSize > 1_000_000, `${name} has no binary`)

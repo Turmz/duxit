@@ -33,7 +33,7 @@ template.element: marquee
 | --- | --- |
 | Section heading | `message`, and the ID: "No marquee" in organization `acme` is `acme/no-marquee` |
 | Section text | The text of the rule, its check and its examples |
-| Path patterns of the scope | `files`. Paths start at the folder of `duxit.json`, and upper and lower case must match. Patterns with `!` at the start or `(` are refused |
+| Path patterns of the scope | `files`. Paths start at the folder of `duxit.json`, and upper and lower case must match. Patterns with `!` at the start, `(` or `[` are refused |
 | (none) | `severity: warning`. Raise it in `duxit.json` |
 
 ## Import
@@ -64,11 +64,11 @@ export. An export can hold private content, so do not commit it.
 | An active rule has the same ID and other text | Saved as a proposal. Accepting it replaces the active rule, including your local edits. Compare the two first. |
 | A pending proposal has the same ID and other text | Refused. The pending text stays. Accept it or delete it, then import again. |
 | An example is missing or gives the wrong result | Refused, with the reason. |
-| The scope is limited to some repositories or stacks | Imported with a note, because a rule file cannot say this. |
+| The scope is limited to some repositories or stacks | Imported with a note, because a rule file cannot say this. With paths and stacks, the rule covers only the paths. OpenPurpose applies it to those paths and to every project with that stack. |
 | The scope has no paths, repositories or stacks | Imported with a note: the rule applies to the whole project. In OpenPurpose, such a scope applies only on request. |
 | A path pattern matches no file here | Imported with a note, because the rule would check nothing. |
 | Two sections give the same ID | Both refused. Rename the headings. |
-| The section has control characters | Refused, because they can hide text from the reviewer. |
+| The section has control or invisible characters | Refused, because they can hide text from the reviewer. |
 | Archived section or scope, disabled document | Left out. |
 
 One refused rule does not stop the others. The exit code is 0 when every rule was imported or
