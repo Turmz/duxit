@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- CI now installs the packaged VS Code extension instead of loading its
+  source, and measures [edit latency](docs/lsp.md#edit-latency) in a
+  workspace of 3,000 files.
 - `duxit mcp` was [checked in Claude Code and Gemini CLI](docs/mcp.md#real-clients)
   against the CLI's findings.
 - [Client evidence](docs/clients.md) records live sessions of Claude Code,
