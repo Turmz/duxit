@@ -71,3 +71,39 @@ const a = <Card onClick={open}>Open</Card>;
 ```pass jsx
 const a = <div {...props} onClick={open}>Open</div>;
 ```
+
+```pass jsx
+const a = <div onClick={(e) => e.stopPropagation()}>x</div>;
+```
+
+```pass html
+<div (click)="$event.preventDefault(); $event.stopPropagation()">x</div>
+```
+
+```fail jsx
+const a = <div onClick={(e) => { e.stopPropagation(); open(); }}>x</div>;
+```
+
+```fail jsx
+const a = <div onClick={() => set({ ...s, open: true })}>x</div>;
+```
+
+```pass vue
+<template><li @click="open"><NuxtLink to="/x">Item</NuxtLink></li></template>
+```
+
+```pass jsx
+const a = <tr onClick={toggle}><td><Checkbox /></td></tr>;
+```
+
+```fail html
+<div [class.active]="overlayOpen" (click)="open()">x</div>
+```
+
+```fail jsx
+const a = <div className="hover:bg-overlay [mask-image:none] mask-input" onClick={open}>x</div>;
+```
+
+```pass jsx
+const a = <div className={cn("modalOverlay", x)} onClick={close} />;
+```

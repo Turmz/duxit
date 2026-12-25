@@ -1,5 +1,6 @@
 //! Static design checks. Each literal class list and each CSS declaration
 //! block is independent. Never combine unrelated selectors or runtime states.
+use super::standard::{bound, written};
 use super::{FileCtx, Hit, Options};
 use duxit_parsers::Span;
 use std::collections::{BTreeMap, BTreeSet};
@@ -173,14 +174,24 @@ fn scopes(file: &FileCtx) -> Vec<Scope> {
             if matches!(
                 s.tag.as_str(),
                 "a" | "button" | "input" | "select" | "textarea"
-            ) && attr("tabindex").or_else(|| attr("tabIndex")) != Some("-1")
-                && let Some(list) = class.and_then(|a| a.value.as_deref())
+            ) && !bound(el, "tabindex").is_some_and(|a| matches!(written(a, src), "-1" | "{-1}"))
+                && let Some(class) = class
+                && let Some(list) = class.value.as_deref()
+                && !list.contains("{{")
             {
                 let removes = |c: &str| {
-                    let c = c.trim_matches('!');
-                    c.ends_with("outline-none") || c.ends_with("outline-hidden")
+                    let (variant, c) = c.rsplit_once(':').unwrap_or(("focus", c));
+                    matches!(c.trim_matches('!'), "outline-none" | "outline-hidden")
+                        && variant.contains("focus")
                 };
-                s.focus_hidden = list.split_ascii_whitespace().any(removes)
+                // `:class`, `[ngClass]` and `class:focus-ring` can add the style.
+                let elsewhere = el.attrs.iter().any(|a| {
+                    a.span != class.span
+                        && a.name.to_ascii_lowercase().contains("class")
+                        && src[a.span.start..a.span.end].contains("focus")
+                });
+                s.focus_hidden = !elsewhere
+                    && list.split_ascii_whitespace().any(removes)
                     && !list
                         .split_ascii_whitespace()
                         .any(|c| c.contains("focus") && !removes(c));

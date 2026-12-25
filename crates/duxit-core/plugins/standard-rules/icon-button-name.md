@@ -62,3 +62,48 @@ const a = <button><XIcon aria-label="Close" /></button>;
 ```fail svelte
 <button onclick={close}><Icon icon={mdiClose} /></button>
 ```
+
+```pass html
+<button><i>Save</i></button>
+```
+
+```fail html
+<button><i class="material-icons">close</i></button>
+```
+
+```pass html
+<button><mat-icon><span class="sr-only">Close</span></mat-icon></button>
+```
+
+```fail html
+<button><mat-icon>{{ icon }}</mat-icon></button>
+```
+
+```pass jsx
+const a = <button><Icon>{label}</Icon></button>;
+```
+
+```pass jsx
+const a = <button><IconWithText text="Save" /></button>;
+```
+
+```pass jsx
+const a = <button><LexiconEntry /></button>;
+```
+
+```fail jsx
+const a = <button style={{ ...s }}><XIcon /></button>;
+```
+
+```pass html
+<button><svg><svg></svg></svg> Close</button>
+```
+
+```fail html
+<button><mat-icon>close</mat-icon
+></button>
+```
+
+```pass html
+<button [ariaLabel]="label"><mat-icon>close</mat-icon></button>
+```
