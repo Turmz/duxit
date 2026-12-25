@@ -30,8 +30,8 @@ Add it to `eslint.config.mjs`:
 import duxit from "@duxit/eslint-plugin";
 
 export default [
-  // Duxit skips what .gitignore names. ESLint does not: list your build output.
-  { ignores: ["dist/**", "coverage/**"] },
+  // Duxit skips hidden folders and what .gitignore names. ESLint does not: list your build output.
+  { ignores: ["**/.*/**", "dist/**", "coverage/**"] },
   // Files that ESLint checks too: its findings and Duxit's.
   { files: ["**/*.{js,mjs,cjs,jsx,ts,tsx}"], plugins: { duxit }, processor: "duxit/check" },
   // JSX is off in ESLint by default.

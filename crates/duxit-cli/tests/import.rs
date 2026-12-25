@@ -225,10 +225,18 @@ fn a_scope_that_a_rule_cannot_express_is_refused_or_noted() {
     assert!(!out.contains("`frontend/**` matches no file"), "{out}");
     let (_, out) = scoped(|s| s["path_globs"] = json!([]));
     assert!(out.contains("applies to the whole project"), "{out}");
-    for glob in ["!backend/**", "!(backend)/**", "(a|b)/**"] {
+    for glob in ["!backend/**", "!(backend)/**", "(a|b)/**", "app/[slug]/**"] {
         let (code, out) = scoped(|s| s["path_globs"] = json!([glob]));
         assert_eq!(code, 1, "{out}");
         assert!(out.contains(glob), "{out}");
+    }
+    let (_, out) = scoped(|s| s["stacks"] = json!(["angular"]));
+    assert!(out.contains("covers only the paths"), "{out}");
+    // A pattern must not control the terminal or fake a line of output.
+    for glob in ["(\u{1b}[2J\nx: proposed", "\u{1b}[2J\nx: proposed"] {
+        let (_, out) = scoped(|s| s["path_globs"] = json!([glob]));
+        assert!(out.contains("u{1b}") && !out.contains('\u{1b}'), "{out}");
+        assert!(!out.lines().any(|l| l.starts_with("x:")), "{out}");
     }
 }
 
@@ -264,12 +272,19 @@ fn a_section_cannot_hide_text_from_the_reviewer() {
         "\u{1b}[8mhidden\u{1b}[0m",
         "shown\rhidden",
         "\u{202e}hidden",
+        "\u{e0069}\u{e0067}",
+        "zero\u{200b}width",
     ] {
         let dir = project();
         let (code, out) = import(dir.path(), &replace("that we tested", hidden), &[]);
         assert_eq!(code, 1, "{out}");
-        assert!(out.contains("control characters"), "{out}");
+        assert!(out.contains("invisible characters"), "{out}");
     }
+    let export = checkbox(|s| s["heading"] = json!("Use \u{202e}evil checkbox"));
+    let (code, out) = import(project().path(), &export, &[]);
+    assert_eq!(code, 1, "{out}");
+    let export = replace("that we tested", "that 👩‍💻 tested");
+    assert_eq!(import(project().path(), &export, &[]).0, 0);
     assert_eq!(
         duxit_core::proposal::visible("a\u{1b}[8m\r\n\tb\rc"),
         "a\\u{1b}[8m\n\tb\\u{d}c"
