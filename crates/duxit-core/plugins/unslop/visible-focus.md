@@ -33,3 +33,27 @@ const a = <input className="border focus:outline-none" />;
 ```pass html
 <button tabindex="-1" class="outline-none">Save</button>
 ```
+
+```pass jsx
+const a = <button tabIndex={-1} className="outline-none">x</button>;
+```
+
+```pass vue
+<template><button :tabindex="-1" class="outline-none">x</button></template>
+```
+
+```pass html
+<button [attr.tabindex]="-1" class="outline-none">x</button>
+```
+
+```pass html
+<button class="disabled:outline-none hover:outline-none">x</button>
+```
+
+```pass html
+<button class="outline-none {{ ring }}">x</button>
+```
+
+```pass vue
+<template><button class="outline-none" :class="{ 'focus-visible:ring-2': on }">x</button></template>
+```

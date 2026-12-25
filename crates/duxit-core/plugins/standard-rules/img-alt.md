@@ -46,3 +46,11 @@ const a = <img src={photo} className="round" />;
 ```pass jsx
 const a = <Img src={photo} />;
 ```
+
+```fail jsx
+const a = <img src={x} style={{ ...s, width: 2 }} />;
+```
+
+```pass html
+<img src="a.png" [ariaLabel]="label">
+```

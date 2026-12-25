@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 /// A rule function may run this long per file before it is stopped.
 const TIME_LIMIT: Duration = Duration::from_secs(1);
 const MEMORY_LIMIT: usize = 64 << 20;
+/// An engine that ran a larger input than this is not kept, to free its
+/// memory: a new one costs little next to such a file.
+const KEEP_LIMIT: usize = 128 << 10;
 
 /// One `report(node, message, fix)` call.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -49,32 +52,39 @@ pub fn run(code: &str, name: &str, input: &str, options: &str) -> Result<Vec<Rep
     let key = (code.to_owned(), name.to_owned());
     // Taken out while it runs: a rule that fails does not go back, so what
     // it left behind cannot reach the next file.
-    let rule = match RULES.with_borrow_mut(|r| r.remove(&key)) {
-        Some(rule) => rule,
-        None => Rule::new(code, name)?,
-    };
-    // Elements point at each other, so only a collection frees them. Do not
-    // let earlier files count towards the limit of a large one.
-    if input.len() > 1 << 20 {
-        rule.engine.runtime.run_gc();
-    }
-    let out: String = rule
-        .engine
-        .with(|ctx| rule.function.clone().restore(ctx)?.call((input, options)))?;
-    RULES.with_borrow_mut(|r| {
-        // An editor session sees a new rule for each edit of a rule file.
-        if r.len() >= 256 {
-            r.clear();
+    let mut kept = RULES.with_borrow_mut(|r| r.remove(&key));
+    let (rule, out) = loop {
+        let reused = kept.is_some();
+        let rule = match kept.take() {
+            Some(rule) => rule,
+            None => Rule::new(code, name)?,
+        };
+        match rule.call(input, options) {
+            // Earlier files may be the cause, so a new engine decides.
+            Err(_) if reused && !rule.engine.timed_out() => {}
+            out => break (rule, out?),
         }
-        r.insert(key, rule);
-    });
-    serde_json::from_str(&out).map_err(|e| format!("bad reports: {e}"))
+    };
+    let (clean, reports): (bool, Vec<Report>) =
+        serde_json::from_str(&out).map_err(|e| format!("bad reports: {e}"))?;
+    // Duxit never runs promise jobs, so they would stay for good.
+    if clean && !rule.engine.runtime.is_job_pending() && input.len() < KEEP_LIMIT {
+        RULES.with_borrow_mut(|r| {
+            // An editor session sees a new rule for each edit of a rule file.
+            if r.len() >= 256 {
+                r.clear();
+            }
+            r.insert(key, rule);
+        });
+    }
+    Ok(reports)
 }
 
 /// A compiled rule. The fields drop in this order: QuickJS needs the
 /// function gone before its engine.
 struct Rule {
-    /// Takes `input` and `options`, returns the reports as JSON.
+    /// Takes `input` and `options`. Returns JSON: could all added globals be
+    /// removed, and the reports.
     function: Persistent<Function<'static>>,
     engine: Engine,
 }
@@ -87,6 +97,11 @@ impl Rule {
             Ok(Persistent::save(ctx, function))
         })?;
         Ok(Self { function, engine })
+    }
+
+    fn call(&self, input: &str, options: &str) -> Result<String, String> {
+        self.engine
+            .with(|ctx| self.function.clone().restore(ctx)?.call((input, options)))
     }
 }
 
@@ -115,9 +130,9 @@ fn wrapper(code: &str, name: &str) -> String {
          }});\
          if (out != null && typeof out.then === 'function')\
            throw new TypeError('the rule function must not be async: duxit reads its reports when it returns');\
-         const result = stringify(hits);\
-         for (const key of ownKeys(globalThis)) if (!globals.includes(key)) deleteProperty(globalThis, key);\
-         return result;}};\
+         let clean = true;\
+         for (const key of ownKeys(globalThis)) if (!globals.includes(key)) clean = deleteProperty(globalThis, key) && clean;\
+         return '[' + clean + ',' + stringify(hits) + ']';}};\
          return (input, options) => call(rule(), input, options);}})\
          (function(){{\n{code}\n;return {name};}})"
     )
@@ -145,13 +160,18 @@ impl Engine {
         })
     }
 
+    /// Is the time of the last call over?
+    fn timed_out(&self) -> bool {
+        Instant::now() > self.deadline.get()
+    }
+
     /// Run `f`; a JS error becomes its message.
     fn with<T>(&self, f: impl FnOnce(&Ctx) -> rquickjs::Result<T>) -> Result<T, String> {
         self.deadline.set(Instant::now() + TIME_LIMIT);
         self.context.with(|ctx| {
             f(&ctx).catch(&ctx).map_err(|e| match e {
                 CaughtError::Exception(x) => x.message().unwrap_or_else(|| "exception".into()),
-                CaughtError::Value(_) if Instant::now() > self.deadline.get() => {
+                CaughtError::Value(_) if self.timed_out() => {
                     format!("stopped after {} s", TIME_LIMIT.as_secs())
                 }
                 CaughtError::Value(v) => format!("{v:?}"),
@@ -245,6 +265,25 @@ mod tests {
         let slow = "function check() { const t = Date.now(); while (Date.now() - t < 400); }";
         for _ in 0..4 {
             run(slow, "check", "{}", "{}").unwrap();
+        }
+    }
+
+    #[test]
+    fn memory_and_leftovers_do_not_reach_the_next_file() {
+        let rules = [
+            // Cyclic garbage: two files together are over the memory limit.
+            "function check() { const a = []; for (let i = 0; i < 4e5; i++) { const o = {}; o.o = o; a.push(o); } }",
+            // A promise job that keeps the file.
+            "function check(f) { const a = new Array(3e6).fill(1); Promise.resolve().then(() => a); }",
+            // A global that cannot be removed.
+            "function check() { if (globalThis.x) throw 1; Object.defineProperty(globalThis, 'x', {value: 1}); }",
+            // A built-in that breaks the next file.
+            "if (Array.prototype.x) throw 1; Array.prototype.x = 1; function check() {}",
+        ];
+        for code in rules {
+            for file in 0..4 {
+                assert_eq!(run(code, "check", "{}", "{}"), Ok(vec![]), "{file}: {code}");
+            }
         }
     }
 }
