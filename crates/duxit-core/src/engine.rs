@@ -1027,7 +1027,7 @@ pub(crate) fn parse_file(
             template: template::parse(src),
         }),
         "scss" | "css" => {
-            let s = scss::stylesheet(src);
+            let s = scss::stylesheet_as(src, extension(rel) == "scss");
             if let Some(first) = reported(&s.errors) {
                 let span = first.span.unwrap_or_default();
                 errors.push((

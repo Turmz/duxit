@@ -23,18 +23,20 @@ fn parse_inner(src: &str, source: biome_languages::html::HtmlFileSource) -> Comp
         biome_html_parser::parse_html(src, biome_html_parser::HtmlParserOptions::from(&source))
     };
     let mut tree = parse(src);
+    let mut out = Component::default();
     if tree.has_errors() {
         // Same length as `src`, so spans fit. Text is always read from `src`.
-        let masked = parse(&if source.is_svelte() {
+        let (text, hidden) = if source.is_svelte() {
             crate::svelte::mask(src)
         } else {
-            crate::vue::mask(src)
-        });
+            (crate::vue::mask(src), Vec::new())
+        };
+        let masked = parse(&text);
         if masked.diagnostics().len() < tree.diagnostics().len() {
             tree = masked;
+            out.template.expressions = hidden;
         }
     }
-    let mut out = Component::default();
     out.errors
         .extend(tree.diagnostics().iter().map(|d| SyntaxError {
             message: d.message.to_string(),
@@ -85,7 +87,7 @@ fn parse_inner(src: &str, source: biome_languages::html::HtmlFileSource) -> Comp
                 out.add_script(module, range.start);
             }
             ("style", "" | "css" | "scss") => {
-                let sheet = scss::stylesheet(&src[range.start..range.end]);
+                let sheet = scss::stylesheet_as(&src[range.start..range.end], lang == "scss");
                 out.add_style(sheet, range.start);
             }
             // Custom blocks can contain JSON, Markdown or other non-HTML text.

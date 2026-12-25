@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- Fewer false syntax errors, found on [12 more public
+  projects](docs/triage.md#twelve-new-projects-december-2026): PostCSS mixins with
+  a parameter, as in Mantine (`@mixin smaller-than $size`), Svelte `{#each}`
+  without `as`, with a default or with `satisfies`, a plain `<` in Angular and
+  Vue text, an empty `:deep()`, and Sass in `::highlight()`.
+
 ## 1.0.0-rc.1
 
 The release candidate for 1.0.0. Install it with `npm i -D @duxit/cli@next`:

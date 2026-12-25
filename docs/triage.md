@@ -85,3 +85,18 @@ a string, and 4 are in files that Duxit skips (hidden folders and `.gitignore`).
 Known limit: `animation: name 0s 0.4s forwards`, which waits but does not move,
 still counts as motion. `@duxit/unslop` ran on all nine projects without a
 failure, but its findings were not reviewed.
+
+## Twelve new projects, December 2026
+
+`1.0.0-rc.1` on projects that no rule or parser fix was made for: Bits UI, Appwrite Console,
+Carbon Components Svelte, Directus, Element Plus, Slidev, Mantine, Outline, Documenso, Angular
+Components, Ghostfolio and Taiga UI.
+
+| | 1.0.0-rc.1 | After the fixes |
+| --- | --- | --- |
+| Files not fully checked | 60 | 12 |
+| Other findings | | No change |
+
+The Angular, Svelte, Vue or Sass compiler, or Mantine's PostCSS preset, accepts each form that is
+now allowed. The 12 files left are in Angular Components: six Angular templates with a tag that is
+not closed, and six Nunjucks templates, which Duxit does not support.

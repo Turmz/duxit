@@ -454,6 +454,9 @@ fn mask(src: &str) -> (String, Vec<Block>, Vec<Span>) {
                 svg_depth = svg_depth.saturating_sub(1);
             }
             i = tag_end(b, name_end);
+        } else if is_text(b, i) {
+            out[i] = b'_';
+            i += 1;
         } else if b[i..].starts_with(b"{{") {
             match find(b, i + 2, b"}}") {
                 Some(e) => {
@@ -565,6 +568,14 @@ fn binding_name_end(b: &[u8], open: usize) -> Option<usize> {
 
 fn is_ident(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'$'
+}
+
+/// A `<` that starts no tag, as in `Safari < 18`. Browsers, Angular and Vue
+/// show it as text.
+pub(crate) fn is_text(b: &[u8], i: usize) -> bool {
+    b[i] == b'<'
+        && b.get(i + 1)
+            .is_some_and(|c| !c.is_ascii_alphabetic() && !b"/!?".contains(c))
 }
 
 fn blank(out: &mut [u8], from: usize, to: usize) {
@@ -755,6 +766,19 @@ mod tests {
         assert!(names(&t).contains(&"i"), "{:?}", names(&t));
         // A self-closing slash is not part of a name.
         assert!(parse("<input [value]=\"v\"/>").errors.is_empty());
+    }
+
+    #[test]
+    fn a_lone_lt_is_text() {
+        let src = "@if (a < b) {<p>Safari < 18, <3 or <{{ id }}> {{ a < b }}</p>}<b></b>";
+        let t = parse(src);
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        assert_eq!(t.elements.len(), 2);
+        let texts: Vec<_> = t.expressions.iter().map(|s| &src[s.start..s.end]).collect();
+        assert_eq!(texts, ["a < b", "id", "a < b"]);
+        for bad in ["<p", "<p></i>", "<p>a <"] {
+            assert!(!parse(bad).errors.is_empty(), "{bad}");
+        }
     }
 
     #[test]
