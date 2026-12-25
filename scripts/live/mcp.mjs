@@ -98,8 +98,24 @@ async function session(name, exe, duxit, proposals) {
     const child = spawn(exe, args, { cwd: root, env: { ...env, ...extra }, stdio: ["ignore", "pipe", "pipe"], detached: true })
     let output = ""
     for (const s of [child.stdout, child.stderr]) s.on("data", d => (output += d))
-    const timer = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 60_000)
-    const [code, signal] = await new Promise((done, fail) => child.on("close", (...end) => done(end)).on("error", fail)).finally(() => clearTimeout(timer))
+    const stop = () => {
+      try {
+        process.kill(-child.pid, "SIGKILL")
+      } catch {}
+      // A helper outside the group can still hold the pipes open.
+      for (const s of [child.stdout, child.stderr]) s.destroy()
+    }
+    running.add(stop)
+    let late = false
+    const timer = setTimeout(() => {
+      late = true
+      stop()
+    }, 60_000)
+    const [code, signal] = await new Promise((done, fail) => child.on("close", (...end) => done(end)).on("error", fail)).finally(() => {
+      clearTimeout(timer)
+      running.delete(stop)
+    })
+    assert.ok(!late, `${name} did not end in 60 seconds:\n${output.slice(-2000)}`)
     assert.equal(code, 0, `${name} ended with ${signal ?? `exit code ${code}`}:\n${output.slice(-2000)}`)
 
     const { requests } = model
