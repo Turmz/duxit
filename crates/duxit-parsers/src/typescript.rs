@@ -424,6 +424,15 @@ impl Finder<'_> {
             .iter()
             .map(|a| a.as_expression().and_then(static_string))
             .collect();
+        if name == "assign"
+            && receiver.as_deref() == Some("Object")
+            && let [target, sources @ ..] = arguments
+            && target.as_expression().is_some_and(is_style)
+        {
+            for source in sources.iter().filter_map(ast::Argument::as_expression) {
+                self.style(source);
+            }
+        }
         if let [Some(first), ..] = args.as_slice()
             && let Some(value) = arguments.get(1).and_then(ast::Argument::as_expression)
         {

@@ -30,7 +30,7 @@ the same thing, and only when the rem value is exact in six decimals. duxit repo
 
 In scripts, only inline styles count: the value of a `style` key or JSX attribute (a string or
 an object), and values set with `el.style.margin = …`, `el.style.cssText = …`,
-`el.style.setProperty(…)` or `el.setAttribute("style", …)`. Both
+`el.style.setProperty(…)`, `Object.assign(el.style, …)` or `el.setAttribute("style", …)`. Both
 sides of a condition (`ok ? "4px" : "8px"`) count. Other strings with `px`, keys that take no
 length in CSS, and numbers from variables such as `${size}px`, are not reported.
 

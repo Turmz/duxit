@@ -1010,7 +1010,8 @@ fn a_rule_value_can_be_a_severity() {
 fn no_px_can_allow_properties() {
     let css = ".a { border: 2px solid; BORDER-TOP-WIDTH: 3px; outline: 2px solid; --line: 4px;\n\
                gap: 2px; border-radius: 5px; outline-offset: 6px; --line-gap: 7px; top: 1px; }\n\
-               @media (min-width: 8px) { .b { border: calc(1px + 2px) solid; } }\n";
+               @media (min-width: 8px) { .b { border: calc(1px + 2px) solid; } }\n\
+               .c { border: { width: 2px; top: { width: 3px; } radius: 9px; } a:hover { border: 2px; } }\n";
     let dir = pack_project(
         &[("a.scss", css)],
         r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px":
@@ -1026,7 +1027,7 @@ fn no_px_can_allow_properties() {
         .iter()
         .map(|p| p["message"].as_str().unwrap()[1..4].to_string())
         .collect();
-    assert_eq!(found, ["2px", "5px", "6px", "7px", "8px"]);
+    assert_eq!(found, ["2px", "5px", "6px", "7px", "8px", "9px"]);
 }
 
 #[test]
@@ -1038,6 +1039,7 @@ node.style.setProperty("gap", "5px"); node.setAttribute("style", 'content:"\'";g
 node.style = "border: 7px solid; gap: 8px";
 document.querySelector(".a").style.setProperty("margin", "11px"); els[0]?.style.setProperty("--myVar", "12px");
 el("div", { style: `${a} margin: 13px; ${b} ${c}; ${d}: 1rem; width: ${w}px; ${e}` }); a.style["margin-top"] = "14px";
+Object.assign(el.style, { left: "15px" }, ok && { top: "16px" }); Object.assign(style2, { left: "0px" });
 // Not styles:
 x.style.setProperty("a:1px;b", "0px"); t({ style: { small: "Small (0px)", description: "Width, 0px" } });
 el("div", { title: "0px", style: "about 0px wide", "data-style": "gap:0px" });
@@ -1084,6 +1086,8 @@ const css = "gap:0px"; log("0px"); config.width = "0px"; map.setProperty("gap", 
         (6, "11px"),
         (7, "13px"),
         (7, "14px"),
+        (8, "15px"),
+        (8, "16px"),
         (1, "9px"),
         (1, "9.5px"),
         (2, "10px"),

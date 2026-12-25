@@ -20,7 +20,7 @@ Rules 1, 3, 6, 7 and 8 are now in `@duxit/standard-rules`. The others are still 
 
 | # | Rule | Where | How | Default severity |
 |---|---|---|---|---|
-| 1 | `duxit/no-px` | plugin `@duxit/standard-rules` | `builtin: no-px`; options `allow`, `base` (16); safe fix | error |
+| 1 | `duxit/no-px` | plugin `@duxit/standard-rules` | `builtin: no-px`; options `allow`, `allowProperties`, `base` (16); safe fix | error |
 | 2 | `duxit/no-legacy-control-flow` | plugin `@duxit/angular` | `template.element: *[*ngIf], *[*ngFor], ...` | error |
 | 3 | `duxit/no-join-comma` | plugin `@duxit/standard-rules` | `ts.call: *.join(", ")`, in TS and template expressions | warning (error in 0.5.1 and earlier) |
 | 4 | `duxit/i18n-id-exists` | plugin `@duxit/angular` | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |

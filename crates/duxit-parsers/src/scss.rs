@@ -224,17 +224,24 @@ const LENGTH_FUNCTIONS: &[&str] = &[
 ];
 const MATH_FUNCTIONS: &[&str] = &["calc", "min", "max", "clamp"];
 
-/// The name in the declaration around a value.
+/// The name in the declaration around a value. Sass can nest it:
+/// `border: { width: 1px }` is `border-width`.
 fn property(n: &CssSyntaxNode) -> Option<String> {
-    n.ancestors()
-        .find(|a| {
+    let mut names: Vec<_> = n
+        .ancestors()
+        .filter(|a| {
             matches!(
                 a.kind(),
-                K::CSS_GENERIC_PROPERTY | K::SCSS_VARIABLE_DECLARATION
+                K::CSS_GENERIC_PROPERTY
+                    | K::SCSS_VARIABLE_DECLARATION
+                    | K::SCSS_NESTING_DECLARATION
             )
         })
-        .and_then(|d| d.children().next())
+        .filter_map(|d| d.children().next())
         .map(|name| name.text_trimmed().to_string())
+        .collect();
+    names.reverse();
+    (!names.is_empty()).then(|| names.join("-"))
 }
 
 /// Can the `px` dimension `n` become `rem` without changing the result?

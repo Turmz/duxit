@@ -155,7 +155,7 @@ fn covers(name: &str, property: &str) -> bool {
     let mut wanted = name.split('-');
     words.next() == wanted.next()
         && wanted.all(|w| words.any(|word| word == w))
-        && ["radius", "spacing", "offset", "image"]
+        && ["radius", "spacing", "offset", "border-image"]
             .iter()
             .all(|w| name.contains(w) || !property.contains(w))
 }
@@ -465,6 +465,8 @@ mod tests {
             ("font", "font-size"),
             ("font", "line-height"),
             ("columns", "column-width"),
+            ("background", "background-image"),
+            ("mask", "mask-image"),
             ("contain-intrinsic-size", "contain-intrinsic-height"),
             ("margin", "MARGIN-INLINE-START"),
             ("--line", "--line"),
@@ -473,6 +475,7 @@ mod tests {
         }
         for (name, property) in [
             ("border", "border-top-left-radius"),
+            ("border", "border-image-width"),
             ("border-width", "border-radius"),
             ("outline", "outline-offset"),
             ("margin", "scroll-margin"),
