@@ -23,6 +23,9 @@ path (`rules_for_file`, `check`). Relative paths are relative to the folder it s
 
 ## Set up
 
+Your agent starts the server itself. If you run `duxit mcp` in a terminal, it prints one
+line and waits for a client. Press Ctrl-C to stop it.
+
 ### Claude Code
 
 On Ubuntu and macOS, run these commands from the project directory with a

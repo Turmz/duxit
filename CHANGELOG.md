@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased
+
+- `duxit mcp` and `duxit lsp` print one line when a person starts them in a terminal, to
+  say that they are waiting for a client. Agents and editors see no change.
+
 ## 1.0.0-rc.2
 
 The second release candidate for 1.0.0. Install it with `npm i -D @duxit/cli@next`:

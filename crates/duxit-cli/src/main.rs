@@ -248,12 +248,29 @@ fn run() -> ExitCode {
         Command::Accept { id } => accept(&cwd, id.as_deref()),
         Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
-        Command::Lsp => lsp::run().map(|()| 0),
-        Command::Mcp { allow_proposals } => mcp::run(allow_proposals).map(|()| 0),
+        Command::Lsp => {
+            waiting("an editor", "Your editor starts this command itself.");
+            lsp::run().map(|()| 0)
+        }
+        Command::Mcp { allow_proposals } => {
+            waiting(
+                "an MCP client",
+                "Your agent starts this command itself. For Claude Code, run `duxit init --mcp`.",
+            );
+            mcp::run(allow_proposals).map(|()| 0)
+        }
     };
     match result {
         Ok(code) => ExitCode::from(code),
         Err(e) => fail(e),
+    }
+}
+
+/// Tells a person who starts a server by hand why it looks stuck. Clients
+/// use a pipe, so they never see it.
+fn waiting(client: &str, hint: &str) {
+    if std::io::stdin().is_terminal() {
+        eprintln!("duxit: waiting for {client}. {hint} Press Ctrl-C to stop.");
     }
 }
 
