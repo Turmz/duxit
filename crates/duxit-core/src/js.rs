@@ -271,10 +271,11 @@ mod tests {
     #[test]
     fn memory_and_leftovers_do_not_reach_the_next_file() {
         let rules = [
-            // Cyclic garbage: two files together are over the memory limit.
-            "function check() { const a = []; for (let i = 0; i < 4e5; i++) { const o = {}; o.o = o; a.push(o); } }",
+            // Cyclic garbage: two files together are over the memory limit. The
+            // last object starts a collection, which puts off the next one.
+            "function check() { const o = {b: new ArrayBuffer(45 << 20)}; o.o = o; o.p = {}; }",
             // A promise job that keeps the file.
-            "function check(f) { const a = new Array(3e6).fill(1); Promise.resolve().then(() => a); }",
+            "function check(f) { const a = new ArrayBuffer(40 << 20); Promise.resolve().then(() => a); }",
             // A global that cannot be removed.
             "function check() { if (globalThis.x) throw 1; Object.defineProperty(globalThis, 'x', {value: 1}); }",
             // A built-in that breaks the next file.
