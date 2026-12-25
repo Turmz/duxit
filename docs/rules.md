@@ -157,7 +157,8 @@ option names freely and declare file dependencies with `requires`.
 Duxit lists a glob shared with `requires` only once.
 
 `custom-property-defined` also reports this problem if a file in `sources` or
-`readers` crashes the parser. Without that file, correct tokens would look unknown.
+`readers`, a stylesheet that the checked file imports, or CSS inside the checked file crashes the
+parser. Without that code, correct tokens would look unknown.
 
 The rule's configured severity applies. Advisory mode warns. Strict
 errors block at `done`, `push` and `ci` and allow editing. Neither
@@ -180,7 +181,7 @@ Default severity: `warning`. Change it, or skip paths, in `duxit.json`:
 `"severity": "off"` turns it off. It can be baselined and ignored inline like any rule.
 
 Some broken code crashes the parser. Then the message says "parser crashed on this code", and the
-position is the start of that code. This error is never baselined, and `duxit baseline` exits 2
+position is the start of that code. No rule runs on that file. This error is never baselined, and `duxit baseline` exits 2
 without writing, because the known problems of that file would be lost.
 
 The end of every report counts these files, also when the cap, the baseline or a `duxit-ignore`

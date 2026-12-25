@@ -3,7 +3,7 @@
 use crate::engine::{FileCtx, Parsed};
 use crate::index::{self, Index, SassImport};
 use duxit_parsers::{
-    Span, scss,
+    PARSER_CRASHED, Span, scss,
     template::Names,
     typescript::{InlineTemplate, Module, PropertyName, cook},
 };
@@ -36,6 +36,8 @@ pub(crate) struct Properties {
     /// Defined in a stylesheet or a `<style>` tag.
     pub defines: Vec<String>,
     pub imports: Vec<SassImport>,
+    /// The parser crashed on a `<style>` tag or component styles.
+    pub crashed: bool,
 }
 
 pub(crate) fn collect(
@@ -155,6 +157,10 @@ impl Properties {
         base: usize,
         pos: &dyn Fn(usize) -> usize,
     ) {
+        self.crashed |= sheet
+            .errors
+            .iter()
+            .any(|e| e.message.contains(PARSER_CRASHED));
         self.defines
             .extend(sheet.defines.iter().map(|d| d.name.clone()));
         self.imports
@@ -318,11 +324,13 @@ pub(super) fn defined(file: &FileCtx, options: &Options, index: &Index) -> Vec<H
     let own = index::Facts {
         defines: found.defines,
         imports: found.imports,
+        crashed: found.crashed,
         ..Default::default()
     };
-    // An import that Duxit could not read may define any of these. That file
-    // has its own problem.
-    if !index.crashed(&file.path, &own).is_empty() {
+    // Code that Duxit could not read may define any of these.
+    let crashed = index.crashed(&file.path, &own);
+    if !crashed.is_empty() {
+        file.unread.replace(crashed);
         return Vec::new();
     }
     // Resolve declared generated sources before following any Sass imports.

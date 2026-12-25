@@ -96,6 +96,28 @@ fn agents_ask_for_rules_explanations_and_checks() {
     );
     assert_eq!(r["isError"], true);
 
+    // A draft that repairs the token file on disk is not told that it crashed.
+    write(
+        root,
+        "src/tokens.scss",
+        ":root { --app-a: 1px; }\n@layer base );",
+    );
+    write(
+        root,
+        ".duxit/rules/known-token.md",
+        "---\nid: team/known-token\nseverity: error\nfiles: [\"src/tokens.scss\"]\noptions:\n  prefix: \"--app-\"\n  sources: [\"src/tokens.scss\"]\n---\nUse a known token.\n\n```check\nbuiltin: custom-property-defined\n```\n",
+    );
+    let r = call(
+        "tools/call",
+        json!({"name": "check", "arguments": {"path": "src/tokens.scss"}}),
+    );
+    assert!(text(&r).contains("parser crashed"), "{}", text(&r));
+    let r = call(
+        "tools/call",
+        json!({"name": "check", "arguments": {"path": "src/tokens.scss", "content": ":root { --app-a: 1rem; }\n.a { margin: var(--app-a); }\n"}}),
+    );
+    assert!(text(&r).contains("No problems"), "{}", text(&r));
+
     // A draft is checked without being written; the file on disk is clean.
     let r = call(
         "tools/call",

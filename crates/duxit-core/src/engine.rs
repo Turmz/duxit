@@ -6,7 +6,7 @@ use crate::baseline::{Baseline, fingerprint};
 use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE, SYNTAX_ERROR_RULE};
 use crate::checks::{self, Edit, Hit};
 use crate::config::{Config, Mode, SeverityOverride};
-use crate::index::Index;
+use crate::index::{self, Index};
 use crate::lines::LineIndex;
 use crate::pattern::Pattern;
 use crate::policy::{Phase, classify};
@@ -246,9 +246,16 @@ impl ActiveRule {
         crashed.collect::<BTreeSet<_>>().into_iter().collect()
     }
 
-    fn input_problem(&self, project: &Project) -> Option<Problem> {
+    /// `files` are the texts to check, which can differ from those on disk.
+    fn input_problem(&self, project: &Project, files: &[(PathBuf, Vec<u8>)]) -> Option<Problem> {
         let missing = self.missing_inputs(&project.index);
-        let crashed = self.crashed_inputs(&project.index);
+        let mut crashed = self.crashed_inputs(&project.index);
+        crashed.retain(|rel| {
+            let given = files.iter().find(|(path, _)| project.rel(path) == *rel);
+            given.is_none_or(|(path, bytes)| {
+                std::str::from_utf8(bytes).map_or(true, |src| index::facts_of(path, src).crashed)
+            })
+        });
         if missing.is_empty() && crashed.is_empty() {
             return None;
         }
@@ -667,7 +674,7 @@ impl Project {
                 }
                 applicable = true;
                 if *ready.get_or_insert_with(|| {
-                    if let Some(problem) = rule.input_problem(self) {
+                    if let Some(problem) = rule.input_problem(self, files) {
                         outcome.problems.push(problem);
                         return false;
                     }
@@ -934,6 +941,8 @@ pub struct FileCtx<'a> {
     pub(crate) design: std::cell::OnceCell<Vec<checks::unslop::Scope>>,
     /// The JS rules' `file` object, built on first use.
     pub js: std::cell::OnceCell<(String, Utf16)>,
+    /// Files that a check needs and that crashed the parser: it did not run.
+    pub unread: std::cell::RefCell<Vec<String>>,
 }
 
 fn extension(rel: &str) -> &str {
@@ -1382,6 +1391,10 @@ fn run_rules(
             ));
         }
     }
+    // What is left of the file would give false problems.
+    if crashed {
+        return (problems, true);
+    }
     let file = FileCtx {
         rel,
         path: index.root().join(rel),
@@ -1391,6 +1404,7 @@ fn run_rules(
         sheet: sheet.as_ref(),
         design: std::cell::OnceCell::new(),
         js: std::cell::OnceCell::new(),
+        unread: Default::default(),
     };
     for r in rules {
         // One problem per rule and range, even if several patterns match.
@@ -1418,6 +1432,24 @@ fn run_rules(
                 },
                 _ => pattern_hits(pattern, r, &file, index),
             };
+            let unread = file.unread.take();
+            if !unread.is_empty() {
+                let message = format!(
+                    "`{}` did not run on this file: the parser crashed on {}. Fix that code.",
+                    r.rule.id,
+                    unread.join(", ")
+                );
+                problems.push(Problem::new(
+                    builtin::MISSING_INPUT_RULE,
+                    r.severity,
+                    rel,
+                    lines,
+                    0,
+                    0,
+                    message,
+                    &r.rule.id,
+                ));
+            }
             for h in hits {
                 if !seen.insert((h.start, h.end)) {
                     continue;
@@ -1446,7 +1478,7 @@ fn run_rules(
             }
         }
     }
-    (problems, crashed)
+    (problems, false)
 }
 
 /// The source a syntax error points at, for its fingerprint: the whole

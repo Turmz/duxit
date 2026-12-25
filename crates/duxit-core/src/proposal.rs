@@ -16,10 +16,14 @@ pub fn proposal_id(rule_id: &str) -> String {
 }
 
 /// Can `c` make a terminal show something else than the text? Escape codes,
-/// a lone carriage return, and characters that change the text direction.
+/// a lone carriage return, characters that change the text direction, and
+/// characters that show nothing. Not U+200D: normal emoji use it.
 pub fn hides_text(c: char) -> bool {
     (c.is_control() && !matches!(c, '\n' | '\t'))
         || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        || matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+        // Invisible operators; tags and variation selectors that can spell text.
+        || matches!(c, '\u{2060}'..='\u{2064}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Proposal `text` for a person to read, with those characters made visible.

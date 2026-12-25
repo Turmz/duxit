@@ -21,6 +21,7 @@ pub(crate) fn mask(src: &str) -> String {
         }
         i
     };
+    let mut depth = 0usize;
     let mut i = 0;
     while i < b.len() {
         match b[i] {
@@ -36,8 +37,12 @@ pub(crate) fn mask(src: &str) -> String {
                     continue;
                 }
             }
-            b'{' if b[i..].starts_with(b"{#each ") => mask_type(b, &mut out, i + 1),
+            b'{' if b[i..].starts_with(b"{#each ") => {
+                depth += 1;
+                mask_type(b, &mut out, i + 1);
+            }
             b'{' => {
+                depth += 1;
                 let start = space(i + 1);
                 if b[start..].starts_with(b"/*")
                     && let Some(end) = find(b, start + 2, b"*/")
@@ -46,6 +51,11 @@ pub(crate) fn mask(src: &str) -> String {
                 {
                     blank(&mut out[start..end + 2]);
                 }
+            }
+            b'}' => depth = depth.saturating_sub(1),
+            b'"' | b'\'' | b'`' | b'/' if depth > 0 => {
+                i = literal_end(b, i).unwrap_or(i + 1);
+                continue;
             }
             b'!' if i > 0
                 && (b[i - 1].is_ascii_alphanumeric() || b"_$)]".contains(&b[i - 1]))
@@ -68,6 +78,39 @@ fn blank(out: &mut [u8]) {
     }
 }
 
+/// Where the string, comment or regex that starts at `i` in an expression ends.
+/// `None` for a division, or if it does not end.
+fn literal_end(b: &[u8], i: usize) -> Option<usize> {
+    if b[i] != b'/' {
+        return string_end(b, i + 1, b[i]).map(|e| e + 1);
+    }
+    match b.get(i + 1)? {
+        // `{/if}` ends a block.
+        c if c.is_ascii_alphabetic() && i > 0 && b[i - 1] == b'{' => return None,
+        b'*' => return find(b, i + 2, b"*/").map(|e| e + 2),
+        b'/' => return find(b, i + 2, b"\n"),
+        _ => {}
+    }
+    // After a value, `/` divides.
+    let before = b[..i].iter().rfind(|c| !c.is_ascii_whitespace())?;
+    if !b"([{,;:=!&|?+-*%<>~^".contains(before) {
+        return None;
+    }
+    let mut class = false;
+    let mut at = i + 1;
+    loop {
+        match b.get(at)? {
+            b'\n' => return None,
+            b'\\' => at += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            b'/' if !class => return Some(at + 1),
+            _ => {}
+        }
+        at += 1;
+    }
+}
+
 /// Only the last ` as ` of an `{#each}` header names the binding. Those before
 /// it are TypeScript.
 fn mask_type(b: &[u8], out: &mut [u8], from: usize) {
@@ -81,14 +124,16 @@ fn mask_type(b: &[u8], out: &mut [u8], from: usize) {
             // Broken: leave it, so the parser reports it.
             b')' | b']' if depth == 0 => return,
             b')' | b']' | b'}' => depth -= 1,
-            q @ (b'"' | b'\'' | b'`') => match string_end(b, i + 1, q) {
+            b'"' | b'\'' | b'`' | b'/' => match literal_end(b, i) {
                 Some(end) => {
                     // Biome counts brackets in strings too: `split('(')`.
                     for c in out[i..end].iter_mut().filter(|c| b"()[]{}".contains(c)) {
                         *c = b'_';
                     }
                     i = end;
+                    continue;
                 }
+                None if b[i] == b'/' => {}
                 None => return,
             },
             b' ' if depth == 0 && b[i..].starts_with(b" as ") => found.push(i),
@@ -288,6 +333,13 @@ mod tests {
             "<script>const route = '/files{/*path}';</script>\n<b>{route}</b>\n<style>/* x */ b { color: red; }</style>",
             "<!-- {/* old -->\n<b></b>\n<!-- */} -->",
             "{#each s.split('(') as string[] as x}<b>{x}</b>{/each}",
+            "{#each text.split(/[\"]/) as part}<i>{part}</i>{/each}\n<b class=\"x\">{y}</b>",
+            "{#each text.split(/[\"(]/) as string[] as part}<i>{part}</i>{/each}\n<b class=\"x\">{y}</b>",
+            "{#each /* don't */ rows as Row[] as x}<i>{x}</i>{/each}\n<b>it's</b>",
+            "<Route path={'/files{/*path}'} />\n{total! / 2}<b></b>\n<style>\n/* colors */\nb { color: red; }\n</style>",
+            "<p>{'{/* '}</p><b></b>{total! / 2}<p>{'*/ x'}</p>",
+            "{#if a}<i></i>{/if}{total! / 2}<b></b>{#if c}<i></i>{/if}<p>{d! / 2}</p>",
+            "<p>{\"{#each \"}</p>{total! / 2}<b></b><p>x as y as z}</p>",
         ] {
             let c = parse(src);
             assert!(c.errors.is_empty(), "{src}: {:?}", c.errors);

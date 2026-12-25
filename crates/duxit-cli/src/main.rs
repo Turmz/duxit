@@ -182,17 +182,23 @@ fn main() -> ExitCode {
     // The parsers use the stack for each nested tag, block or bracket. The
     // system's default (1 MB on Windows, 8 MB elsewhere) overflows on deeply
     // nested files, and a crash cannot tell an agent hook to stop a push.
-    // Only the pages that a file needs are used, but a limit on address space
-    // (`ulimit -v`) can refuse the size: then take less.
-    let spawn = |mb: usize| {
-        let thread = std::thread::Builder::new().stack_size(mb << 20);
-        thread.spawn(run).ok()
-    };
-    match [512, 128, 32].into_iter().find_map(spawn) {
+    // Only the pages that a file needs are used, but the whole size counts for
+    // a limit on address space (`ulimit -v`): leave most of that for the heap.
+    let size = address_space().map_or(512 << 20, |limit| (limit / 4).min(512 << 20));
+    match std::thread::Builder::new().stack_size(size).spawn(run) {
         // The panic was printed. 101 is its usual exit code.
-        Some(thread) => thread.join().unwrap_or(ExitCode::from(101)),
-        None => run(),
+        Ok(thread) => thread.join().unwrap_or(ExitCode::from(101)),
+        Err(_) => run(),
     }
+}
+
+/// The limit on address space in bytes. Only Linux has this file.
+fn address_space() -> Option<usize> {
+    let limits = std::fs::read_to_string("/proc/self/limits").ok()?;
+    let line = limits
+        .lines()
+        .find_map(|l| l.strip_prefix("Max address space"))?;
+    line.split_whitespace().next()?.parse().ok()
 }
 
 fn run() -> ExitCode {
@@ -685,23 +691,26 @@ fn import(cwd: &Path, file: &Path, project: Option<String>) -> Result<u8, Error>
         }
         project => project,
     };
-    let import = openpurpose(&root, &read(&cwd.join(file))?, project.as_deref())?;
+    let import = openpurpose(&root, &read(&cwd.join(file))?, project.as_deref())
+        .map_err(|e| Error::new(terminal::clean(&proposal::visible(&e.to_string()))))?;
     let (mut saved, mut refused) = (0, 0);
     for r in &import.rules {
-        let review = format!("Review: duxit accept {}", proposal::proposal_id(&r.rule));
+        // The export can hold escape codes and new lines.
+        let show = |text: &str| terminal::clean(&proposal::visible(text));
+        let rule = show(&r.rule);
+        let review = format!("Review: duxit accept {}", proposal::proposal_id(&rule));
         match &r.outcome {
-            Outcome::Proposed => println!("{}: proposed. {review}", r.rule),
+            Outcome::Proposed => println!("{rule}: proposed. {review}"),
             Outcome::Update => println!(
-                "{}: proposed. It differs from the active rule, and accepting it replaces that rule. {review}",
-                r.rule
+                "{rule}: proposed. It differs from the active rule, and accepting it replaces that rule. {review}"
             ),
-            Outcome::Unchanged => println!("{}: unchanged", r.rule),
-            Outcome::Refused(why) => println!("{}: not imported: {why}", r.rule),
+            Outcome::Unchanged => println!("{rule}: unchanged"),
+            Outcome::Refused(why) => println!("{rule}: not imported: {}", show(why)),
         }
         if matches!(r.outcome, Outcome::Proposed | Outcome::Update) {
             saved += 1;
             for note in &r.notes {
-                println!("  {note}");
+                println!("  {}", show(note));
             }
         }
         refused += usize::from(matches!(r.outcome, Outcome::Refused(_)));

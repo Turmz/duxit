@@ -745,7 +745,7 @@ pub fn is_defined(defined: &BTreeSet<String>, name: &str, rule_prefix: &str) -> 
         })
 }
 
-fn facts_of(path: &Path, src: &str) -> Facts {
+pub(crate) fn facts_of(path: &Path, src: &str) -> Facts {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if matches!(ext, "xlf" | "xliff") {
         return Facts {
@@ -757,7 +757,7 @@ fn facts_of(path: &Path, src: &str) -> Facts {
     let (templates, module, sheet) = parse_file(&format!("x.{ext}"), src, &mut errors);
     let found = properties::collect(src, &templates, module.as_ref(), sheet.as_ref());
     Facts {
-        crashed: errors.iter().any(|e| e.2.contains(PARSER_CRASHED)),
+        crashed: found.crashed || errors.iter().any(|e| e.2.contains(PARSER_CRASHED)),
         defines: found.defines,
         imports: found.imports,
         reads: found.reads.iter().map(Property::glob).collect(),

@@ -3310,7 +3310,7 @@ fn a_token_file_that_crashes_the_parser_gives_no_false_errors() {
     write("duxit.json", r#"{"mode": "strict"}"#);
     write(
         ".duxit/rules/known-token.md",
-        "---\nid: team/known-token\nseverity: error\nfiles: [\"src/*.scss\"]\noptions:\n  prefix: \"--app-\"\n  sources: [\"dist/tokens.css\"]\n---\nUse a known token.\n\n```check\nbuiltin: custom-property-defined\n```\n",
+        "---\nid: team/known-token\nseverity: error\nfiles: [\"src/*.{scss,html,ts}\"]\noptions:\n  prefix: \"--app-\"\n  sources: [\"dist/tokens.css\"]\n---\nUse a known token.\n\n```check\nbuiltin: custom-property-defined\n```\n",
     );
     write("dist/tokens.css", crash);
     write("src/a.scss", ".a { color: var(--app-ink); }");
@@ -3321,12 +3321,50 @@ fn a_token_file_that_crashes_the_parser_gives_no_false_errors() {
     let message = problems[0]["message"].as_str().unwrap();
     assert!(message.contains("the parser crashed on dist/tokens.css"));
 
-    // An import of the checked file: the tokens in it are unknown.
+    // Code that a checked file reads: its rule says that it did not run.
     write("dist/tokens.css", ":root { --app-other: black; }");
+    let html = format!("<style>{crash}</style>\n<p style=\"color: var(--app-ink)\"></p>");
+    let ts = format!(
+        "@Component({{ template: '<p style=\"color: var(--app-ink)\"></p>', styles: `{crash}` }})\nclass A {{}}"
+    );
     write("src/_theme.scss", crash);
     write("src/a.scss", "@use 'theme';\n.a { color: var(--app-ink); }");
-    let out = duxit(dir.path(), &["check", "--format", "json", "src/a.scss"]);
-    assert_eq!(json(&out)["problems"], serde_json::json!([]));
+    write("src/b.html", &html);
+    write("src/c.ts", &ts);
+    for (file, crashed) in [
+        ("src/a.scss", "src/_theme.scss"),
+        ("src/b.html", "src/b.html"),
+        ("src/c.ts", "src/c.ts"),
+    ] {
+        let out = duxit(dir.path(), &["check", "--format", "json", file]);
+        let problems = &json(&out)["problems"];
+        assert_eq!(problems.as_array().unwrap().len(), 1, "{problems}");
+        assert_eq!(problems[0]["rule"], "duxit/missing-input");
+        let message = problems[0]["message"].as_str().unwrap();
+        let says = format!("the parser crashed on {crashed}");
+        assert!(message.contains(&says), "{message}");
+    }
+    assert_eq!(duxit(dir.path(), &["baseline"]).status.code(), Some(2));
+}
+
+/// Rules that need something to be present would report it as missing.
+#[test]
+fn no_rule_runs_on_a_file_that_crashed_the_parser() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: &str| std::fs::write(dir.path().join(rel), text).unwrap();
+    write(
+        "duxit.json",
+        r#"{"mode": "strict", "plugins": ["@duxit/angular"], "rules": {"duxit/reduced-motion": {"severity": "error"}}}"#,
+    );
+    write(
+        "a.vue",
+        "<style>.a { transition: color 1s; }</style>\n<style>\n@media (prefers-reduced-motion: reduce) { .a { transition: none; } }\n@layer base );\n</style>",
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let problems = &json(&out)["problems"];
+    assert_eq!(problems.as_array().unwrap().len(), 1, "{problems}");
+    assert_eq!(problems[0]["rule"], "duxit/syntax-error");
 }
 
 /// The system's default stack overflowed at about 4,000 levels.
@@ -3362,16 +3400,27 @@ fn deep_nesting_does_not_crash() {
     }
 }
 
-/// The large stack for deep nesting must not be a condition to start.
+/// The large stack for deep nesting must leave memory for the check.
 #[cfg(target_os = "linux")]
 #[test]
-fn starts_with_little_address_space() {
-    let run = format!(
-        "ulimit -v 400000; {} --version",
-        env!("CARGO_BIN_EXE_duxit")
+fn checks_with_little_address_space() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "duxit.json",
+        r#"{"plugins":["@duxit/angular"]}"#,
     );
-    let out = Command::new("sh").args(["-c", &run]).output().unwrap();
-    assert!(out.status.success(), "{}", stderr(&out));
+    for i in 0..300 {
+        let text = format!("export const a{i} = [1, 2].join('-');\n");
+        write(dir.path(), &format!("src/f{i}.ts"), &text);
+    }
+    for kb in [200_000, 400_000, 560_000, 600_000] {
+        let run = format!("ulimit -v {kb}; {} check", env!("CARGO_BIN_EXE_duxit"));
+        let mut sh = Command::new("sh");
+        let out = sh.args(["-c", &run]).current_dir(dir.path()).output();
+        let out = out.unwrap();
+        assert!(out.status.success(), "{kb}: {}", stderr(&out));
+    }
 }
 
 /// Rule, path, line, column, severity, blocking, baselined.

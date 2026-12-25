@@ -19,14 +19,21 @@ pub(crate) fn parse(src: &str, source: biome_languages::html::HtmlFileSource) ->
 }
 
 fn parse_inner(src: &str, source: biome_languages::html::HtmlFileSource) -> Component {
-    // Same length as `src`, so spans fit. Text is always read from `src`.
-    let masked = if source.is_svelte() {
-        crate::svelte::mask(src)
-    } else {
-        crate::vue::mask(src)
+    let parse = |src: &str| {
+        biome_html_parser::parse_html(src, biome_html_parser::HtmlParserOptions::from(&source))
     };
-    let tree =
-        biome_html_parser::parse_html(&masked, biome_html_parser::HtmlParserOptions::from(&source));
+    let mut tree = parse(src);
+    if tree.has_errors() {
+        // Same length as `src`, so spans fit. Text is always read from `src`.
+        let masked = parse(&if source.is_svelte() {
+            crate::svelte::mask(src)
+        } else {
+            crate::vue::mask(src)
+        });
+        if masked.diagnostics().len() < tree.diagnostics().len() {
+            tree = masked;
+        }
+    }
     let mut out = Component::default();
     out.errors
         .extend(tree.diagnostics().iter().map(|d| SyntaxError {

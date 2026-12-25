@@ -153,11 +153,16 @@ no token. If the ID is taken, change `publisher` in `package.json`, make a new p
 with `npm run package`, and use the new ID as the Open VSX namespace below.
 
 **Open VSX** (Cursor, Windsurf and VSCodium). At <https://open-vsx.org>, sign in, sign the
-publisher agreement and create an access token. Then, on Ubuntu or macOS, paste
-the token when the first line waits for it (it is not shown or saved):
+publisher agreement and create an access token. Then, on Ubuntu or macOS, run this line alone,
+paste the token and press Enter. The token is not shown or saved:
 
 ```sh
 read -rs OVSX_PAT && export OVSX_PAT
+```
+
+After that:
+
+```sh
 npx ovsx create-namespace duxit
 npx ovsx publish duxit.vsix
 ```

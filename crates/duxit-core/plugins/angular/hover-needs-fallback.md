@@ -43,3 +43,9 @@ builtin: hover-needs-fallback
 ```fail scss
 [data-example="::-webkit-scrollbar"]:hover .actions { visibility: visible; }
 ```
+
+```fail scss
+.list:hover::-webkit-scrollbar-thumb,
+/* Same as ::-webkit-scrollbar above */
+.list:hover .actions { visibility: visible; }
+```
