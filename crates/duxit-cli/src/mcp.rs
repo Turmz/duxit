@@ -166,7 +166,7 @@ fn propose(root: Option<&Path>, args: &Value) -> Result<String, Error> {
     if args.as_object().is_some_and(|obj| obj.len() != 1) {
         return Err(Error::new("propose accepts only content"));
     }
-    let (id, test) = duxit_core::proposal::propose_new(root, content)?;
+    let (id, test) = duxit_core::proposal::propose_new(root, content, "MCP proposal")?;
     if !test.ok() {
         return Err(Error::new(format!(
             "Not proposed: {}",

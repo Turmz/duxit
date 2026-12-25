@@ -15,6 +15,30 @@ pub fn proposal_id(rule_id: &str) -> String {
     rule_id.replace('/', "--")
 }
 
+/// Can `c` make a terminal show something else than the text? Escape codes,
+/// a lone carriage return, characters that change the text direction, and
+/// characters that show nothing. Not U+200D: normal emoji use it.
+pub fn hides_text(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t'))
+        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        || matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+        // Invisible operators; tags and variation selectors that can spell text.
+        || matches!(c, '\u{2060}'..='\u{2064}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Proposal `text` for a person to read, with those characters made visible.
+pub fn visible(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.replace("\r\n", "\n").chars() {
+        if hides_text(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Parse and test the rule in `text`. Only a rule whose fixtures pass is
 /// written to `.duxit/proposals/<id>.md`. Returns the id and the test.
 pub fn propose(root: &Path, text: &str, what: &str) -> Result<(String, RuleTest)> {
@@ -33,13 +57,13 @@ fn validate(text: &str, what: &str) -> Result<(String, RuleTest)> {
     Ok((id, test_rule(rule, rel)))
 }
 
-/// Create a new proposal from an MCP client. Never replace a pending draft
+/// Create a new proposal from an MCP client or an import. Never replace a pending draft
 /// or follow a redirected proposal directory into the active rules.
-/// The server supplies the canonical project root found at startup.
-pub fn propose_new(root: &Path, text: &str) -> Result<(String, RuleTest)> {
+/// The caller supplies the canonical project root.
+pub fn propose_new(root: &Path, text: &str, what: &str) -> Result<(String, RuleTest)> {
     use std::io::Write;
 
-    let (id, test) = validate(text, "MCP proposal")?;
+    let (id, test) = validate(text, what)?;
     if !test.ok() {
         return Ok((id, test));
     }

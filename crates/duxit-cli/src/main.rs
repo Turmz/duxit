@@ -86,6 +86,16 @@ enum Command {
         /// The proposal id (`duxit propose` prints it). Omit to list them.
         id: Option<String>,
     },
+    /// Experimental: turn an OpenPurpose export into rule proposals. Reads a
+    /// local file only. A person accepts each proposal.
+    Import {
+        /// The exported JSON file.
+        file: PathBuf,
+        /// `<organization>/<project>` or `<project>` in OpenPurpose. Default: `project` in
+        /// the .openpurpose.json beside duxit.json.
+        #[arg(long)]
+        project: Option<String>,
+    },
     /// Print a rule's text, severity and options.
     Explain {
         /// The rule id, for example duxit/no-px.
@@ -204,6 +214,7 @@ fn main() -> ExitCode {
             };
         }
         Command::Propose { file } => propose(&cwd, &file),
+        Command::Import { file, project } => import(&cwd, &file, project),
         Command::Accept { id } => accept(&cwd, id.as_deref()),
         Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
@@ -627,6 +638,56 @@ fn propose(cwd: &Path, file: &Path) -> Result<u8, Error> {
     Ok(0)
 }
 
+fn import(cwd: &Path, file: &Path, project: Option<String>) -> Result<u8, Error> {
+    use duxit_core::import::{Outcome, openpurpose};
+    eprintln!("duxit: note: {}", experimental("`duxit import`"));
+    let root = find_root(cwd)?;
+    let read = |path: &Path| {
+        std::fs::read_to_string(path).map_err(|e| Error::new(format!("{}: {e}", path.display())))
+    };
+    // OpenPurpose's own file in a repository: `{"project": "org/slug"}`.
+    let identity = root.join(".openpurpose.json");
+    let project = match project {
+        None if identity.is_file() => {
+            let value: serde_json::Value = serde_json::from_str(&read(&identity)?)
+                .map_err(|e| Error::new(format!("{}: {e}", identity.display())))?;
+            value["project"].as_str().map(String::from)
+        }
+        project => project,
+    };
+    let import = openpurpose(&root, &read(&cwd.join(file))?, project.as_deref())
+        .map_err(|e| Error::new(terminal::clean(&proposal::visible(&e.to_string()))))?;
+    let (mut saved, mut refused) = (0, 0);
+    for r in &import.rules {
+        // The export can hold escape codes and new lines.
+        let show = |text: &str| terminal::clean(&proposal::visible(text));
+        let rule = show(&r.rule);
+        let review = format!("Review: duxit accept {}", proposal::proposal_id(&rule));
+        match &r.outcome {
+            Outcome::Proposed => println!("{rule}: proposed. {review}"),
+            Outcome::Update => println!(
+                "{rule}: proposed. It differs from the active rule, and accepting it replaces that rule. {review}"
+            ),
+            Outcome::Unchanged => println!("{rule}: unchanged"),
+            Outcome::Refused(why) => println!("{rule}: not imported: {}", show(why)),
+        }
+        if matches!(r.outcome, Outcome::Proposed | Outcome::Update) {
+            saved += 1;
+            for note in &r.notes {
+                println!("  {}", show(note));
+            }
+        }
+        refused += usize::from(matches!(r.outcome, Outcome::Refused(_)));
+    }
+    println!(
+        "{}: {saved} proposed, {} unchanged, {refused} not imported. {} without a check.",
+        plural(import.rules.len(), "rule"),
+        import.rules.len() - saved - refused,
+        plural(import.guidance, "guideline"),
+    );
+    Ok(if refused > 0 { 1 } else { 0 })
+}
+
 fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
     let root = find_root(cwd)?;
     let Some(id) = id else {
@@ -648,7 +709,7 @@ fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
     }
     // Show the rule as it is now: what is accepted is what the person read.
     let text = proposal::read(&root, id)?;
-    println!("{}", text.trim_end());
+    println!("{}", proposal::visible(text.trim_end()));
     print!("\nAccept this rule into {RULES_DIR}/? [y/N] ");
     std::io::Write::flush(&mut std::io::stdout()).ok();
     let mut answer = String::new();
