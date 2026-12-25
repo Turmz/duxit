@@ -6,7 +6,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { startModel } from "./mock-model.mjs"
+import { folders, running, startModel } from "./mock-model.mjs"
 
 const SAVED = ".a { padding: 24px; }\n"
 const DRAFT = ".a { padding: 1rem; }\n.b { margin: 8px; gap: 16px; }\n"
@@ -61,6 +61,14 @@ const strings = v => (typeof v === "string" ? [v] : v && typeof v === "object" ?
 async function session(name, exe, duxit, proposals) {
   const client = CLIENTS[name]
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `duxit-mcp-${name}-`)))
+  const remove = () => {
+    try {
+      fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    } catch (e) {
+      console.error(`${work} is left: ${e.message}`)
+    }
+  }
+  folders.add(remove)
   const [root, home, bin, twin] = ["project", "home", "bin", "twin"].map(d => path.join(work, d))
   let model
   try {
@@ -126,7 +134,7 @@ async function session(name, exe, duxit, proposals) {
       return strings(requests[i + 1]).filter(s => !seen.has(s)).join("\n")
     }
     const offered = strings(requests[0].tools).filter(s => s.startsWith(client.tool("")))
-    const version = execFileSync(exe, ["--version"], { env, encoding: "utf8" }).match(/\d+\.\d+\.\d+[\w-]*/)[0]
+    const version = execFileSync(exe, ["--version"], { env, encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" }).match(/\d+\.\d+\.\d+[\w-]*/)[0]
     const base = { client: name, version, os: `${process.platform} ${process.arch}`, server: proposals ? "--allow-proposals" : "default" }
     if (!proposals) {
       const same = (i, text, count) => {
@@ -152,7 +160,8 @@ async function session(name, exe, duxit, proposals) {
     }
   } finally {
     model?.close()
-    fs.rmSync(work, { recursive: true, force: true })
+    remove()
+    folders.delete(remove)
   }
 }
 
