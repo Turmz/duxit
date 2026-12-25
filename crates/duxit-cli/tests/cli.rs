@@ -112,6 +112,7 @@ fn corpus_flags_exactly_the_expected_files() {
     assert_eq!(
         counts,
         [
+            ("duxit/click-needs-button", 1),
             ("duxit/i18n-id-exists", 1),
             ("duxit/no-join-comma", 3),
             ("duxit/no-legacy-animations", 1),
@@ -409,7 +410,7 @@ fn init_creates_a_valid_project_once() {
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(
-        stdout(&out).ends_with("All 14 rules passed.\n"),
+        stdout(&out).ends_with("All 17 rules passed.\n"),
         "{}",
         stdout(&out)
     );
@@ -2540,7 +2541,7 @@ fn unslop_is_opt_in_and_respects_policy_and_scoped_styles() {
     );
     let tested = duxit(root, &["test-rules"]);
     assert!(
-        stdout(&tested).contains("All 36 rules passed"),
+        stdout(&tested).contains("All 39 rules passed"),
         "{}",
         stdout(&tested)
     );
@@ -3631,8 +3632,30 @@ fn upgraded(version: &str) -> (Vec<Row>, Vec<Row>) {
 }
 
 #[test]
-fn upgrade_from_0_6_0_changes_no_finding() {
+fn upgrade_from_0_6_0_adds_only_the_new_rules() {
     let (mut before, mut after) = upgraded("v0.6.0");
+    before.extend(
+        [
+            ("duxit/click-needs-button", "src/Card.svelte", 2, 6),
+            ("duxit/click-needs-button", "src/Card.vue", 3, 8),
+            ("duxit/click-needs-button", "src/new.html", 2, 6),
+            ("duxit/img-alt", "src/App.tsx", 1, 50),
+            ("duxit/img-alt", "src/Card.svelte", 1, 1),
+            ("duxit/img-alt", "src/Card.vue", 2, 3),
+        ]
+        .map(|(rule, path, line, column)| -> Row {
+            let warning = "warning".into();
+            (
+                rule.into(),
+                path.into(),
+                line,
+                column,
+                warning,
+                false,
+                false,
+            )
+        }),
+    );
     before.sort();
     after.sort();
     assert_eq!(after, before);
@@ -3697,6 +3720,23 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
             "src/app/summary.ts",
             1,
             45,
+            "warning",
+            false,
+        ),
+        // 1.0.0: a new rule.
+        row(
+            "duxit/click-needs-button",
+            "src/app/card.component.html",
+            2,
+            9,
+            "warning",
+            false,
+        ),
+        row(
+            "duxit/click-needs-button",
+            "src/app/list.component.html",
+            7,
+            6,
             "warning",
             false,
         ),

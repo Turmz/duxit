@@ -7,14 +7,17 @@
    `@duxit/angular` to `@duxit/standard-rules`. With both plugins on, nothing changes. With
    only `@duxit/angular`, add `@duxit/standard-rules`, or these rules stop running. With only
    `@duxit/standard-rules`, they are new, and `no-px` can block in strict mode.
-2. Upgrade `@duxit/cli` and run `duxit check`. Two changes can show new findings:
+2. Upgrade `@duxit/cli` and run `duxit check`. Three changes can show new findings:
    - `duxit/no-px` also checks inline styles in scripts, such as `el.style.gap = "4px"`.
+   - Six rules are new: three [standard rules](rules.md#standard-rules)
+     (`duxit/click-needs-button`, `duxit/icon-button-name`, `duxit/img-alt`) and three in
+     [`@duxit/unslop`](unslop.md). They are warnings, so they do not block.
    - Vue, Svelte, Tailwind, PostCSS and `.d.ts` files that had a false syntax error are now
      fully checked.
 3. Fix the new findings, or run `duxit baseline` to record them.
 
 Settings, rule files, npm plugins and the baseline stay as they are. The test
-`upgrade_from_0_6_0_changes_no_finding` checks this on a [project](../tests/migration/v0.6.0/) with
+`upgrade_from_0_6_0_adds_only_the_new_rules` checks this on a [project](../tests/migration/v0.6.0/) with
 both plugins, a project rule, an npm plugin and a baseline. The baseline and the expected findings
 were written with the published 0.6.0 binary. To go back, install 0.6.0 again: it reads a baseline
 that 1.0.0-rc.2 wrote.
@@ -53,6 +56,7 @@ The table below also has changes that the fixture does not cover.
 | Tailwind class bindings such as `[class.w-1/2]`, Tailwind at-rules such as `@apply`, and a top-level `return` in a CommonJS `.js` file no longer give `duxit/syntax-error`. | 0.6.0 | Fewer warnings. Rules now check these files fully, so they can find new problems. |
 | `duxit/no-join-comma` is a warning and skips `*.spec.*` and `*.test.*`. | 0.6.0 | Its findings no longer block. |
 | The fingerprint of `duxit/syntax-error` uses only the source lines, not the message. | 0.6.0 | **Can add blocking errors once**, if you set this rule to `error` and baselined such errors. Run `duxit baseline` again. |
+| Six new rules, such as `duxit/img-alt`. | 1.0.0 | More warnings. They do not block. |
 
 See the [changelog](../CHANGELOG.md) for every change.
 

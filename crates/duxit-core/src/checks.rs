@@ -28,6 +28,9 @@ pub const NAMES: &[&str] = &[
     "no-nested-light-dark",
     "no-positive-tabindex",
     "no-zoom-lock",
+    "img-alt",
+    "icon-button-name",
+    "click-needs-button",
 ];
 
 /// A rule can downgrade a safe edit to review-only, but never the reverse.
@@ -120,7 +123,10 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
         | "no-javascript-url"
         | "no-nested-light-dark"
         | "no-positive-tabindex"
-        | "no-zoom-lock" => standard::run(name, file),
+        | "no-zoom-lock"
+        | "img-alt"
+        | "icon-button-name"
+        | "click-needs-button" => standard::run(name, file),
         _ => Vec::new(),
     }
 }

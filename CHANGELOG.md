@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Six new rules, all warnings.** They do not block, also not in strict mode. Run
+  `duxit baseline` to accept the current findings, or turn a rule off with `"off"`.
+  - In `@duxit/standard-rules`: `duxit/click-needs-button`, `duxit/icon-button-name` and
+    `duxit/img-alt`, for people who use a keyboard or a screen reader.
+  - In `@duxit/unslop`: `unslop/no-screen-height`, `unslop/no-arbitrary-z-index` and
+    `unslop/visible-focus`.
 - JavaScript rules run about three times faster: Duxit keeps the engine and the compiled
   rule between files. A rule that changes a built-in object, such as `String.prototype`,
   can now see that change in a later file.

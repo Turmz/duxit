@@ -1,5 +1,6 @@
 //! Static design checks. Each literal class list and each CSS declaration
 //! block is independent. Never combine unrelated selectors or runtime states.
+use super::standard::{bound, written};
 use super::{FileCtx, Hit, Options};
 use duxit_parsers::Span;
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +16,8 @@ pub(crate) struct Scope {
     decorative: bool,
     nested_card: bool,
     sized: bool,
+    /// A control without its outline and without another focus style.
+    focus_hidden: bool,
     in_keyframes: bool,
 }
 
@@ -167,6 +170,31 @@ fn scopes(file: &FileCtx) -> Vec<Scope> {
                     s.placeholder =
                         Some(Span::new(parsed.pos(a.span.start), parsed.pos(a.span.end)));
                 }
+            }
+            if matches!(
+                s.tag.as_str(),
+                "a" | "button" | "input" | "select" | "textarea"
+            ) && !bound(el, "tabindex").is_some_and(|a| matches!(written(a, src), "-1" | "{-1}"))
+                && let Some(class) = class
+                && let Some(list) = class.value.as_deref()
+                && !list.contains("{{")
+            {
+                let removes = |c: &str| {
+                    let (variant, c) = c.rsplit_once(':').unwrap_or(("focus", c));
+                    matches!(c.trim_matches('!'), "outline-none" | "outline-hidden")
+                        && variant.contains("focus")
+                };
+                // `:class`, `[ngClass]` and `class:focus-ring` can add the style.
+                let elsewhere = el.attrs.iter().any(|a| {
+                    a.span != class.span
+                        && a.name.to_ascii_lowercase().contains("class")
+                        && src[a.span.start..a.span.end].contains("focus")
+                });
+                s.focus_hidden = !elsewhere
+                    && list.split_ascii_whitespace().any(removes)
+                    && !list
+                        .split_ascii_whitespace()
+                        .any(|c| c.contains("focus") && !removes(c));
             }
             s.decorative = attr("aria-hidden") == Some("true") || s.has("decoration");
             s.sized = !s.has("w-auto")
@@ -686,6 +714,20 @@ pub(crate) fn run(id: &str, file: &FileCtx, opts: &Options, message: &str) -> Ve
                 }
             }
             "no-nested-card" => s.nested_card,
+            "visible-focus" => s.focus_hidden,
+            "no-arbitrary-z-index" => s.classes.iter().any(|c| {
+                c.trim_start_matches('-')
+                    .strip_prefix("z-[")
+                    .and_then(|v| v.strip_suffix(']'))
+                    .is_some_and(|v| v.parse::<i32>().is_ok())
+            }),
+            "no-screen-height" => {
+                // A dynamic `max-height` already keeps it on the screen.
+                let dynamic = |v: &str| v.contains("dvh") || v.contains("svh");
+                (s.has("h-screen") || prop("height") == "100vh")
+                    && !dynamic(s.get("max-height"))
+                    && !s.classes.iter().any(|c| c.contains("h-") && dynamic(c))
+            }
             "no-unnecessary-pulse" => {
                 !s.has("animate-none")
                     && layers(prop("animation"))

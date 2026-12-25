@@ -8,7 +8,7 @@ duxit reports these itself. Project rules live in rule files (`.duxit/rules/*.md
 `@duxit/angular` too if a `package.json` lists `@angular/core`. To opt in on an existing project, add `@duxit/standard-rules` to the
 `plugins` array. Both plugins ship inside the binary and work independently.
 
-The 14 [standard rules](../crates/duxit-core/plugins/standard-rules/) are
+The 17 [standard rules](../crates/duxit-core/plugins/standard-rules/) are
 warnings, except `duxit/no-px` and `duxit/no-restricted-import`, which are
 errors. `duxit/no-restricted-import` reports nothing until you set `paths`.
 
@@ -20,6 +20,9 @@ errors. `duxit/no-restricted-import` reports nothing until you set `paths`.
 | `duxit/no-join-comma` | `.join(", ")`, which builds a list for people in one language only. |
 | `duxit/no-restricted-import` | An import of a module listed in its `paths` option. |
 | `duxit/no-positive-tabindex` | A positive static tab index changes keyboard order. |
+| `duxit/click-needs-button` | A click handler on an element such as `div` or `span`, which a keyboard cannot reach. |
+| `duxit/icon-button-name` | A button with only an icon and no name, such as `aria-label`. |
+| `duxit/img-alt` | An `img` without `alt`. |
 | `duxit/no-hidden-tabstop` | A link, form control or explicitly tabbable element has `aria-hidden="true"`. |
 | `duxit/min-input-font-size` | Input, textarea or select text below 16px or 1rem can trigger automatic zoom on focus in iPhone Safari. |
 | `duxit/no-zoom-lock` | A viewport disables user scaling or sets a maximum scale below 2. |
@@ -63,7 +66,7 @@ Run `duxit test-rules` to verify every enabled example and
 
 ## Unslop plugin
 
-[`@duxit/unslop`](unslop.md) adds 14 errors, 22 warnings and ten visual review
+[`@duxit/unslop`](unslop.md) adds 14 errors, 25 warnings and ten visual review
 questions for agents. Enable it explicitly in the plugins array.
 
 ## Angular plugin
