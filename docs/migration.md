@@ -20,7 +20,7 @@ Settings, rule files, npm plugins and the baseline stay as they are. The test
 `upgrade_from_0_6_0_adds_only_the_new_rules` checks this on a [project](../tests/migration/v0.6.0/) with
 both plugins, a project rule, an npm plugin and a baseline. The baseline and the expected findings
 were written with the published 0.6.0 binary. To go back, install 0.6.0 again: it reads a baseline
-that 1.0.0-rc.2 wrote.
+that 1.0.0-rc.3 wrote.
 
 From 0.5.1, the 0.6.0 rows in the table below apply too. From 0.5.0, the 0.5.1 rows apply as well.
 

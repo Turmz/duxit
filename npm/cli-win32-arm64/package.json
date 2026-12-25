@@ -1,6 +1,6 @@
 {
   "name": "@duxit/cli-win32-arm64",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "description": "The duxit binary for Windows arm64. Install `@duxit/cli` instead.",
   "license": "MIT",
   "repository": {
