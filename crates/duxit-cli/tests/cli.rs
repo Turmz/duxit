@@ -980,6 +980,29 @@ fn a_rule_value_can_be_a_severity() {
 }
 
 #[test]
+fn no_px_can_allow_properties() {
+    let css = ".a { border: 2px solid; BORDER-TOP-WIDTH: 3px; outline: 2px solid; --line: 4px;\n\
+               gap: 2px; border-radius: 5px; outline-offset: 6px; --line-gap: 7px; top: 1px; }\n\
+               @media (min-width: 8px) { .b { border: calc(1px + 2px) solid; } }\n";
+    let dir = pack_project(
+        &[("a.scss", css)],
+        r#"{"plugins": ["@duxit/angular"], "rules": {"duxit/no-px":
+            {"allow": ["1px"], "allowProperties": ["border", "outline", "--line"]}}}"#,
+    );
+    let v = json(&duxit(
+        dir.path(),
+        &["check", "--format", "json", "--cap", "0"],
+    ));
+    let found: Vec<_> = v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["message"].as_str().unwrap()[1..4].to_string())
+        .collect();
+    assert_eq!(found, ["2px", "5px", "6px", "7px", "8px"]);
+}
+
+#[test]
 fn fix_turns_half_a_px_into_rem() {
     let dir = pack_project(
         &[("a.css", ".a { letter-spacing: .5px; margin: -0.5px; }\n")],

@@ -62,6 +62,13 @@ The built-in plugin `@duxit/angular` (turn it on with `"plugins": ["@duxit/angul
 `duxit/i18n-id-exists`, `duxit/no-menu-role-without-keys`, `duxit/hover-needs-fallback`,
 `duxit/reduced-motion` and `duxit/no-restricted-import`. See `docs/phase-3.md`.
 
+To keep thin lines in px and report every other px value, allow the
+properties, not the value:
+
+```json
+{ "rules": { "duxit/no-px": { "allowProperties": ["border", "outline"] } } }
+```
+
 ## Design tokens in styles, templates and scripts
 
 Start with the [tested token rule](examples/generated-tokens.md). Its

@@ -9,6 +9,8 @@
   Vue text, an empty `:deep()`, and Sass in `::highlight()`.
 - `duxit check --fix` now converts half pixels: `.5px` becomes `0.03125rem`.
 - A rule in `duxit.json` can be only a severity: `"duxit/no-join-comma": "off"`.
+- `duxit/no-px` has a new option, `allowProperties`, to allow px only in chosen
+  properties: `["border", "outline"]`. `allow` works as before.
 
 ## 1.0.0-rc.1
 

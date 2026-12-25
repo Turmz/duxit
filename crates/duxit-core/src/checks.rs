@@ -125,7 +125,22 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
     }
 }
 
-/// `px` values. Options: `allow` (values kept, such as `1px`) and `base`
+/// Is `property` the `name` that a project allows, or a longhand of it?
+/// `border` covers `border-top-width`, but `border-radius` is no part of it.
+fn covers(name: &str, property: &str) -> bool {
+    let (name, property) = (name.to_ascii_lowercase(), property.to_ascii_lowercase());
+    let longhand = property.strip_prefix(&name).is_some_and(|rest| {
+        rest.starts_with('-')
+            && !["-radius", "-spacing", "-offset"]
+                .iter()
+                .any(|other| rest.ends_with(other))
+    });
+    // `--line` and `--line-height` are unrelated.
+    property == name || (longhand && !name.starts_with(['-', '$']))
+}
+
+/// `px` values. Options: `allow` (values kept, such as `1px`),
+/// `allowProperties` (properties that keep any px value) and `base`
 /// (the root font size in px, for the fix to `rem`). The fix is offered
 /// only in declarations (not in `@media` queries, where `rem` ignores the
 /// root font size) and only when the `rem` value is exact.
@@ -134,6 +149,7 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
         return Vec::new();
     };
     let allow: Vec<String> = strings(options, "allow");
+    let properties = strings(options, "allowProperties");
     let base = options
         .get("base")
         .and_then(Value::as_f64)
@@ -143,7 +159,10 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
         .iter()
         .filter_map(|px| {
             let text = &file.src[px.span.start..px.span.end];
-            if allow.iter().any(|a| a.eq_ignore_ascii_case(text)) {
+            let property = px.property.as_deref().unwrap_or_default();
+            if allow.iter().any(|a| a.eq_ignore_ascii_case(text))
+                || properties.iter().any(|p| covers(p, property))
+            {
                 return None;
             }
             let rem = base

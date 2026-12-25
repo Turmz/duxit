@@ -138,6 +138,8 @@ pub struct Px {
     pub span: Span,
     /// The number before `px`, as written (`-2`, `0.5`).
     pub number: String,
+    /// The property or Sass variable it belongs to, as written.
+    pub property: Option<String>,
     /// Replacing it with a `rem` value keeps the CSS valid and the meaning
     /// the same (see [`convertible`]).
     pub convertible: bool,
@@ -196,6 +198,19 @@ const LENGTH_FUNCTIONS: &[&str] = &[
     "repeating-conic-gradient",
 ];
 const MATH_FUNCTIONS: &[&str] = &["calc", "min", "max", "clamp"];
+
+/// The name in the declaration around a value.
+fn property(n: &CssSyntaxNode) -> Option<String> {
+    n.ancestors()
+        .find(|a| {
+            matches!(
+                a.kind(),
+                K::CSS_GENERIC_PROPERTY | K::SCSS_VARIABLE_DECLARATION
+            )
+        })
+        .and_then(|d| d.children().next())
+        .map(|name| name.text_trimmed().to_string())
+}
 
 /// Can the `px` dimension `n` become `rem` without changing the result?
 /// Only in a declaration (not an `@media` prelude, where `rem` ignores the
@@ -477,6 +492,7 @@ fn stylesheet_inner(src: &str) -> Stylesheet {
                     out.px.push(Px {
                         span: span(&n),
                         number: text[..text.len() - 2].to_string(),
+                        property: property(&n),
                         convertible: convertible(&n),
                     });
                 }
