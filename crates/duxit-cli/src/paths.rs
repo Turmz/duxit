@@ -49,7 +49,7 @@ pub fn links_allowed() -> bool {
     let editor = std::env::var("DUXIT_EDITOR");
     // VS Code can set its IPC hook locally too. Allow an explicit local
     // editor choice when this is the only indication of a remote session.
-    let explicit = matches!(editor.as_deref(), Ok("vscode" | "cursor"));
+    let explicit = matches!(editor.as_deref(), Ok("vscode" | "cursor" | "jetbrains"));
     editor.as_deref() != Ok("off")
         && (explicit || std::env::var_os("VSCODE_IPC_HOOK_CLI").is_none())
         && ![

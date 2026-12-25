@@ -4,6 +4,8 @@
 
 - `duxit mcp` and `duxit lsp` print one line when a person starts them in a terminal, to
   say that they are waiting for a client. Agents and editors see no change.
+- On Ubuntu and macOS, the links in `duxit check` open the file at the line of the problem
+  in the terminal of WebStorm and other JetBrains IDEs.
 
 ## 1.0.0-rc.2
 

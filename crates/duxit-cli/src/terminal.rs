@@ -54,9 +54,20 @@ impl<'a> Terminal<'a> {
                 || std::env::var_os("WT_SESSION").is_some()
                 || std::env::var_os("TERM_PROGRAM").is_some());
         let editor = match std::env::var("DUXIT_EDITOR")
-            .or_else(|_| std::env::var("TERM_PROGRAM"))
+            // An app started from a terminal inherits its variables. With both VS Code
+            // and JetBrains set, nothing tells which one runs: DUXIT_EDITOR decides.
+            .or_else(|_| {
+                let program = std::env::var("TERM_PROGRAM");
+                match std::env::var("TERMINAL_EMULATOR").as_deref() {
+                    Ok("JetBrains-JediTerm") if program.as_deref() != Ok("vscode") => {
+                        Ok("jetbrains".into())
+                    }
+                    _ => program,
+                }
+            })
             .as_deref()
         {
+            Ok("jetbrains") => Some("jetbrains"),
             Ok("cursor") => Some("cursor"),
             Ok("vscode")
                 if std::env::var_os("CURSOR_TRACE_ID").is_some()
@@ -99,6 +110,8 @@ impl<'a> Terminal<'a> {
     fn source(&self, rel: &str, line: usize, column: usize, label: &str) -> String {
         let url = paths::file_url(&self.root.join(rel).to_string_lossy(), cfg!(windows));
         let target = match self.editor {
+            // JetBrains terminals read `:line` after the path (IJPL-261324).
+            Some("jetbrains") => format!("{url}:{line}"),
             Some(editor) if url.starts_with("file:///") => {
                 format!("{editor}://file{}:{line}:{column}", &url["file://".len()..])
             }
@@ -408,6 +421,11 @@ mod tests {
         );
         ui.editor = Some("cursor");
         assert!(ui.source(rel, 17, 11, "17:11").contains("cursor://file/"));
+        ui.editor = Some("jetbrains");
+        assert!(
+            ui.source(rel, 17, 11, "17:11")
+                .contains("file:///work/my%20app/src/caf%C3%A9%20%231.scss:17\x1b")
+        );
         ui.editor = None;
         assert!(ui.source(rel, 17, 11, "17:11").contains("file:///work/"));
         ui.links = false;
