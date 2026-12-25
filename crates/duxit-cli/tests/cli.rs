@@ -1032,11 +1032,14 @@ fn no_px_can_allow_properties() {
 #[test]
 fn no_px_reads_inline_styles_in_scripts() {
     let js = r#"el("div", { style: "margin-top:1px" });
-el("div", { style: { marginTop: "2px", gap: ok ? "0px" : 0 } });
+el("div", { style: { marginTop: "2px", gap: ok ? 0 : on && "2.5px" } });
 node.style.paddingTop = "3px"; node.style.cssText = `top:4px;left:${x}px`;
 node.style.setProperty("gap", "5px"); node.setAttribute("style", 'content:"\'";gap:6px');
 node.style = "border: 7px solid; gap: 8px";
+document.querySelector(".a").style.setProperty("margin", "11px"); els[0]?.style.setProperty("--myVar", "12px");
+el("div", { style: `${a} margin: 13px; ${b} ${c}; ${d}: 1rem; width: ${w}px; ${e}` }); a.style["margin-top"] = "14px";
 // Not styles:
+x.style.setProperty("a:1px;b", "0px"); t({ style: { small: "Small (0px)", description: "Width, 0px" } });
 el("div", { title: "0px", style: "about 0px wide", "data-style": "gap:0px" });
 const css = "gap:0px"; log("0px"); config.width = "0px"; map.setProperty("gap", "0px");
 "#;
@@ -1044,10 +1047,13 @@ const css = "gap:0px"; log("0px"); config.width = "0px"; map.setProperty("gap", 
         &[
             ("a.js", js),
             ("a.test.js", "x.style.gap = '0px';\n"),
-            ("b.tsx", "export const a = <b style={{ gap: '9px' }} />;\n"),
+            (
+                "b.tsx",
+                "export const a = <b style={{ gap: '9px' }}><i style=\"gap: 9.5px\" /></b>;\n",
+            ),
             ("c.vue", "<script>\nx.style.gap = '10px';\n</script>\n"),
         ],
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px": {"allowProperties": ["border"]}}}"#,
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px": {"allowProperties": ["border", "--myVar"]}}}"#,
     );
     let v = json(&duxit(
         dir.path(),
@@ -1069,13 +1075,20 @@ const css = "gap:0px"; log("0px"); config.width = "0px"; map.setProperty("gap", 
     let expected = [
         (1, "1px"),
         (2, "2px"),
+        (2, "2.5px"),
         (3, "3px"),
         (3, "4px"),
         (4, "5px"),
         (4, "6px"),
+        (5, "8px"),
+        (6, "11px"),
+        (7, "13px"),
+        (7, "14px"),
+        (1, "9px"),
+        (1, "9.5px"),
+        (2, "10px"),
     ];
-    assert_eq!(found[..6], expected);
-    assert_eq!(found[6..], [(5, "8px"), (1, "9px"), (2, "10px")]);
+    assert_eq!(found, expected);
     let first = &v["problems"][0];
     assert_eq!(
         (&first["column"], &first["endColumn"]),
@@ -1086,13 +1099,16 @@ const css = "gap:0px"; log("0px"); config.width = "0px"; map.setProperty("gap", 
 #[test]
 fn fix_turns_half_a_px_into_rem() {
     let dir = pack_project(
-        &[("a.css", ".a { letter-spacing: .5px; margin: -0.5px; }\n")],
+        &[(
+            "a.css",
+            ".a { letter-spacing: .5px; margin: -0.5px; }\n.b{margin:1px.5px}\n",
+        )],
         r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
     );
     duxit(dir.path(), &["check", "--fix"]);
     assert_eq!(
         std::fs::read_to_string(dir.path().join("a.css")).unwrap(),
-        ".a { letter-spacing: 0.03125rem; margin: -0.03125rem; }\n"
+        ".a { letter-spacing: 0.03125rem; margin: -0.03125rem; }\n.b{margin:0.0625rem 0.03125rem}\n"
     );
 }
 

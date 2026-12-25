@@ -126,17 +126,31 @@ pub fn run(name: &str, file: &FileCtx, options: &Options, index: &Index) -> Vec<
 }
 
 /// Is `property` the `name` that a project allows, or a longhand of it?
-/// `border` covers `border-top-width`, but `border-radius` is no part of it.
+/// `border` and `border-width` cover `border-top-width`. `border-radius` is
+/// no part of `border`.
 fn covers(name: &str, property: &str) -> bool {
     let (name, property) = (name.to_ascii_lowercase(), property.to_ascii_lowercase());
-    let longhand = property.strip_prefix(&name).is_some_and(|rest| {
-        rest.starts_with('-')
-            && !["-radius", "-spacing", "-offset"]
-                .iter()
-                .any(|other| rest.ends_with(other))
-    });
+    if name == property {
+        return true;
+    }
     // `--line` and `--line-height` are unrelated.
-    property == name || (longhand && !name.starts_with(['-', '$']))
+    if name.starts_with(['-', '$']) {
+        return false;
+    }
+    match name.as_str() {
+        "gap" => return matches!(property.as_str(), "row-gap" | "column-gap"),
+        "inset" if matches!(property.as_str(), "top" | "right" | "bottom" | "left") => {
+            return true;
+        }
+        _ => {}
+    }
+    let mut words = property.split('-');
+    let mut wanted = name.split('-');
+    words.next() == wanted.next()
+        && wanted.all(|w| words.any(|word| word == w))
+        && ["radius", "spacing", "offset", "image"]
+            .iter()
+            .all(|w| name.contains(w) || !property.contains(w))
 }
 
 /// `px` values. Options: `allow` (values kept, such as `1px`),
@@ -170,8 +184,11 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
                 Some(r) => format!("`{text}` uses px; use `{r}`"),
                 None => format!("`{text}` uses px; use rem"),
             };
+            // `1px.5px` is two values: keep them apart.
+            let touches = file.src[..px.span.start]
+                .ends_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
             Some(Hit {
-                edit: rem.map(Edit::Safe),
+                edit: rem.map(|r| Edit::Safe(if touches { format!(" {r}") } else { r })),
                 ..Hit::new(px.span.start, px.span.end, message)
             })
         })
@@ -428,7 +445,32 @@ fn restricted_import(file: &FileCtx, options: &Options) -> Vec<Hit> {
 
 #[cfg(test)]
 mod tests {
-    use super::to_rem;
+    use super::{covers, to_rem};
+
+    #[test]
+    fn shorthands_cover_their_longhands() {
+        for (name, property) in [
+            ("border", "border-top-width"),
+            ("border-width", "border-top-width"),
+            ("border-radius", "border-top-left-radius"),
+            ("gap", "row-gap"),
+            ("inset", "left"),
+            ("margin", "MARGIN-INLINE-START"),
+            ("--line", "--line"),
+        ] {
+            assert!(covers(name, property), "{name} {property}");
+        }
+        for (name, property) in [
+            ("border", "border-top-left-radius"),
+            ("border-width", "border-radius"),
+            ("outline", "outline-offset"),
+            ("margin", "scroll-margin"),
+            ("width", "max-width"),
+            ("--line", "--line-height"),
+        ] {
+            assert!(!covers(name, property), "{name} {property}");
+        }
+    }
 
     #[test]
     fn rem_fix_is_exact_or_none() {

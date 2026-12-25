@@ -430,9 +430,7 @@ impl Finder<'_> {
             if name == "setAttribute" && first.eq_ignore_ascii_case("style") {
                 self.style_text(value, None);
             } else if name == "setProperty"
-                && receiver
-                    .as_deref()
-                    .is_some_and(|r| r == "style" || r.ends_with(".style"))
+                && matches!(callee, ast::Expression::StaticMemberExpression(m) if is_style(&m.object))
             {
                 self.style_text(value, Some(first));
             }
@@ -458,52 +456,70 @@ impl Finder<'_> {
 
     /// The value of a `style`: declarations, or an object of properties.
     fn style(&mut self, value: &ast::Expression) {
-        let ast::Expression::ObjectExpression(object) = value.get_inner_expression() else {
-            return self.style_text(value, None);
-        };
-        for item in &object.properties {
-            if let ast::ObjectPropertyKind::ObjectProperty(p) = item
-                && let Some(key) = p.key.static_name()
-            {
-                self.style_text(&p.value, key.as_js_str().as_str());
+        for value in branches(value) {
+            let ast::Expression::ObjectExpression(object) = value else {
+                self.style_text(value, None);
+                continue;
+            };
+            for item in &object.properties {
+                if let ast::ObjectPropertyKind::ObjectProperty(p) = item
+                    && let Some(key) = p.key.static_name()
+                    && let Some(key) = key.as_js_str().as_str()
+                    // Another object can be called `style` too.
+                    && takes_length(&kebab(key))
+                {
+                    self.style_text(&p.value, Some(key));
+                }
             }
         }
     }
 
     /// Read a string as CSS: the value of `property`, or declarations.
     fn style_text(&mut self, value: &ast::Expression, property: Option<&str>) {
-        let value = value.get_inner_expression();
-        if !matches!(
-            value,
-            ast::Expression::StringLiteral(_) | ast::Expression::TemplateLiteral(_)
-        ) {
-            return;
+        for value in branches(value) {
+            let holes: Vec<_> = match value {
+                ast::Expression::StringLiteral(_) => Vec::new(),
+                ast::Expression::TemplateLiteral(t) => t
+                    .quasis
+                    .windows(2)
+                    .map(|q| (span_of(q[0].span).end, span_of(q[1].span).start))
+                    .collect(),
+                _ => continue,
+            };
+            self.css(span_of(value.span()), &holes, property);
         }
-        let span = span_of(value.span());
-        let (start, end) = (span.start + 1, span.end - 1);
-        let Some(raw) = self.src.get(start..end) else {
+    }
+
+    /// Collect the px values of the CSS in a quoted `span`. `holes` are the
+    /// `${...}` in it.
+    fn css(&mut self, span: Span, holes: &[(usize, usize)], property: Option<&str>) {
+        let start = span.start + 1;
+        let Some(raw) = self.src.get(start..span.end - 1) else {
             return;
         };
         let mut raw = raw.to_owned();
-        if !raw.to_ascii_lowercase().contains("px") {
+        let name = |c: char| c.is_alphanumeric() || "-_".contains(c);
+        if !raw.to_ascii_lowercase().contains("px")
+            || !property.unwrap_or_default().chars().all(name)
+        {
             return;
         }
-        if let ast::Expression::TemplateLiteral(t) = value {
-            // `${size}px` becomes a word, so only written numbers count.
-            for pair in t.quasis.windows(2) {
-                let (from, to) = (span_of(pair[0].span).end, span_of(pair[1].span).start);
-                raw.replace_range(from - start..to - start, &"x".repeat(to - from));
-            }
+        for (from, to) in holes {
+            let (from, to) = (from - start, to - start);
+            // `margin: 4px; ${more}` holds declarations. Elsewhere it becomes a
+            // word, so in `${size}px` no number is found.
+            let before = raw[..from].trim_end();
+            let declarations = property.is_none()
+                && (before.is_empty() || before.ends_with(';'))
+                && !raw[to..].starts_with(name)
+                && !raw[to..].trim_start().starts_with(':');
+            let with = if declarations { " " } else { "x" };
+            raw.replace_range(from..to, &with.repeat(to - from));
         }
         let (text, offsets) = cook(&raw, start);
         let mut css = String::from("a{");
-        for c in property.unwrap_or_default().chars() {
-            if c.is_ascii_uppercase() {
-                css.push('-');
-            }
-            css.push(c.to_ascii_lowercase());
-        }
-        if property.is_some() {
+        if let Some(property) = property {
+            css.push_str(&kebab(property));
             css.push(':');
         }
         let head = css.len();
@@ -515,7 +531,11 @@ impl Finder<'_> {
             return;
         }
         for mut px in sheet.px {
-            px.span = Span::new(offsets[px.span.start - head], offsets[px.span.end - head]);
+            let at = |i: usize| offsets.get(i.checked_sub(head)?).copied();
+            let (Some(from), Some(to)) = (at(px.span.start), at(px.span.end)) else {
+                continue;
+            };
+            px.span = Span::new(from, to);
             // The script can read the value back as px (`parseInt`).
             px.convertible = false;
             self.out.style_px.push(px);
@@ -552,6 +572,125 @@ fn jsx_font_size(expr: &ast::Expression) -> Option<String> {
         }
     }
     None
+}
+
+/// The values an expression can have: both sides of a condition.
+fn branches<'b, 'a>(value: &'b ast::Expression<'a>) -> Vec<&'b ast::Expression<'a>> {
+    let mut out = Vec::new();
+    let mut stack = vec![value];
+    while let Some(value) = stack.pop() {
+        match value.get_inner_expression() {
+            ast::Expression::ConditionalExpression(c) => {
+                stack.extend([&c.alternate, &c.consequent]);
+            }
+            ast::Expression::LogicalExpression(l) => stack.extend([&l.right, &l.left]),
+            value => out.push(value),
+        }
+    }
+    out
+}
+
+/// `marginTop` as CSS writes it. `--myVar` and `margin-top` stay.
+fn kebab(property: &str) -> String {
+    if property.contains('-') {
+        return property.to_owned();
+    }
+    let mut out = String::new();
+    for c in property.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('-');
+        }
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+/// CSS properties that take a length, or the first words of their names.
+const LENGTH_PROPERTIES: &[&str] = &[
+    "backdrop-filter",
+    "background",
+    "block-size",
+    "border",
+    "bottom",
+    "box-shadow",
+    "clip",
+    "clip-path",
+    "column",
+    "columns",
+    "contain-intrinsic",
+    "cx",
+    "cy",
+    "filter",
+    "flex",
+    "font",
+    "gap",
+    "grid",
+    "height",
+    "inline-size",
+    "inset",
+    "left",
+    "letter-spacing",
+    "line-height",
+    "margin",
+    "mask",
+    "max",
+    "min",
+    "object-position",
+    "offset",
+    "outline",
+    "overflow-clip-margin",
+    "padding",
+    "perspective",
+    "r",
+    "right",
+    "row-gap",
+    "rx",
+    "ry",
+    "scroll-margin",
+    "scroll-padding",
+    "shape",
+    "stroke",
+    "tab-size",
+    "text-decoration",
+    "text-indent",
+    "text-shadow",
+    "text-stroke",
+    "text-underline",
+    "top",
+    "transform",
+    "translate",
+    "vertical-align",
+    "width",
+    "word-spacing",
+    "x",
+    "y",
+];
+
+fn takes_length(property: &str) -> bool {
+    if property.starts_with("--") {
+        return true;
+    }
+    let name = ["-webkit-", "-moz-", "-ms-"]
+        .iter()
+        .find_map(|vendor| property.strip_prefix(vendor))
+        .unwrap_or(property);
+    LENGTH_PROPERTIES.iter().any(|p| {
+        name.strip_prefix(p)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+    })
+}
+
+/// Is `value` the `style` of an element: `style` or `el.style`?
+fn is_style(value: &ast::Expression) -> bool {
+    match value.get_inner_expression() {
+        ast::Expression::Identifier(id) => id.name == "style",
+        ast::Expression::StaticMemberExpression(m) => m.property.name == "style",
+        ast::Expression::ChainExpression(c) => matches!(
+            &c.expression,
+            ast::ChainElement::StaticMemberExpression(m) if m.property.name == "style"
+        ),
+        _ => false,
+    }
 }
 
 impl<'a> Visit<'a> for Finder<'_> {
@@ -602,11 +741,19 @@ impl<'a> Visit<'a> for Finder<'_> {
                 }
                 _ => None,
             };
-            if let Some(ast::JSXAttributeValue::ExpressionContainer(c)) = &a.value
-                && a.name.span().source_text(self.src) == "style"
-                && let Some(value) = c.expression.as_expression()
-            {
-                self.style(value);
+            if a.name.span().source_text(self.src) == "style" {
+                match &a.value {
+                    Some(ast::JSXAttributeValue::ExpressionContainer(c)) => {
+                        if let Some(value) = c.expression.as_expression() {
+                            self.style(value);
+                        }
+                    }
+                    // React rejects a string, but Solid and Preact accept it.
+                    Some(ast::JSXAttributeValue::StringLiteral(s)) => {
+                        self.css(span_of(s.span), &[], None);
+                    }
+                    _ => {}
+                }
             }
             let mut boolean = None;
             let (value, value_span) = match &a.value {
@@ -735,15 +882,21 @@ impl<'a> Visit<'a> for Finder<'_> {
     }
 
     fn visit_assignment_expression(&mut self, it: &ast::AssignmentExpression<'a>) {
-        if let ast::AssignmentTarget::StaticMemberExpression(target) = &it.left {
-            let property = target.property.name.as_str();
+        let target = match &it.left {
+            ast::AssignmentTarget::StaticMemberExpression(m) => {
+                Some((&m.object, m.property.name.to_string()))
+            }
+            // `el.style["margin-top"]`
+            ast::AssignmentTarget::ComputedMemberExpression(m) => {
+                static_string(&m.expression).map(|name| (&m.object, name))
+            }
+            _ => None,
+        };
+        if let Some((object, property)) = target {
             if property == "style" {
                 self.style(&it.right);
-            } else if matches!(
-                target.object.get_inner_expression(),
-                ast::Expression::StaticMemberExpression(m) if m.property.name == "style"
-            ) {
-                self.style_text(&it.right, (property != "cssText").then_some(property));
+            } else if is_style(object) {
+                self.style_text(&it.right, (property != "cssText").then_some(&property));
             }
         }
         oxc_ast_visit::walk::walk_assignment_expression(self, it);

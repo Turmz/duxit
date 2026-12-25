@@ -65,7 +65,7 @@ See `docs/release.md`: repository protection, the `npm` environment and the rele
    your repo. Keep `"private": true`.
 2. Add it as a dev dependency of the root (`"@opticaal/duxit-rules": "file:packages/duxit-rules"`
    or your workspace protocol) and run `npm install`.
-3. In `duxit.json`: `"plugins": ["@duxit/angular", "@opticaal/duxit-rules"]`, and set
+3. In `duxit.json`: `"plugins": ["@duxit/standard-rules", "@duxit/angular", "@opticaal/duxit-rules"]`, and set
    `"opticaal/known-op-token": { "sources": ["packages/config/style-dictionary-config/dist/style-dictionary.css"] }`.
 4. In CI: `npx duxit check` (with `fetch-depth: 0`, see `docs/phase-4.md`).
 

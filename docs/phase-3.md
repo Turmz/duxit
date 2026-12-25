@@ -15,16 +15,19 @@ Status: **built, waiting for review and the check on the owner's repo.** Date: 1
 
 ## The 10 rules
 
+Rules 1, 3, 6, 7 and 8 are now in `@duxit/standard-rules`. The others are still in
+`@duxit/angular`. See [the current list](rules.md#standard-rules).
+
 | # | Rule | Where | How | Default severity |
 |---|---|---|---|---|
-| 1 | `duxit/no-px` | plugin `@duxit/angular` | `builtin: no-px`; options `allow`, `base` (16); safe fix | error |
-| 2 | `duxit/no-legacy-control-flow` | plugin | `template.element: *[*ngIf], *[*ngFor], ...` | error |
-| 3 | `duxit/no-join-comma` | plugin | `ts.call: *.join(", ")`, in TS and template expressions | warning (error in 0.5.1 and earlier) |
-| 4 | `duxit/i18n-id-exists` | plugin | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
-| 5 | `duxit/no-menu-role-without-keys` | plugin | `builtin: menu-keys` | warning |
-| 6 | `duxit/hover-needs-fallback` | plugin | `builtin: hover-needs-fallback`; option `properties` | warning |
-| 7 | `duxit/reduced-motion` | plugin | `builtin: reduced-motion` | warning |
-| 8 | `duxit/no-restricted-import` | plugin | `builtin: restricted-import`; option `paths` | error |
+| 1 | `duxit/no-px` | plugin `@duxit/standard-rules` | `builtin: no-px`; options `allow`, `base` (16); safe fix | error |
+| 2 | `duxit/no-legacy-control-flow` | plugin `@duxit/angular` | `template.element: *[*ngIf], *[*ngFor], ...` | error |
+| 3 | `duxit/no-join-comma` | plugin `@duxit/standard-rules` | `ts.call: *.join(", ")`, in TS and template expressions | warning (error in 0.5.1 and earlier) |
+| 4 | `duxit/i18n-id-exists` | plugin `@duxit/angular` | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
+| 5 | `duxit/no-menu-role-without-keys` | plugin `@duxit/angular` | `builtin: menu-keys` | warning |
+| 6 | `duxit/hover-needs-fallback` | plugin `@duxit/standard-rules` | `builtin: hover-needs-fallback`; option `properties` | warning |
+| 7 | `duxit/reduced-motion` | plugin `@duxit/standard-rules` | `builtin: reduced-motion` | warning |
+| 8 | `duxit/no-restricted-import` | plugin `@duxit/standard-rules` | `builtin: restricted-import`; option `paths` | error |
 | 9 | `opticaal/no-native-checkbox` | project rule (corpus) | `template.element` (Phase 1) | error |
 | 10 | `opticaal/known-op-token` | project rule (corpus) | `builtin: custom-property-defined`; options `prefix`, `sources` | error |
 
@@ -36,10 +39,11 @@ Opticaal rules, so they stay project rules until the plugin loader in Phase 5 (d
 `duxit.json`:
 
 ```json
-{ "plugins": ["@duxit/angular"] }
+{ "plugins": ["@duxit/standard-rules", "@duxit/angular"] }
 ```
 
-The plugin is compiled into the binary until npm plugins load in Phase 5. `duxit init` adds it.
+Both plugins are compiled into the binary. `duxit init` adds `@duxit/angular` only if a
+`package.json` lists `@angular/core`.
 Another plugin name gives a note and is skipped.
 
 If a configured `files` option for `i18n-id-exists` or `sources` for
@@ -204,7 +208,7 @@ Phase 3 acceptance is met.
 ## Decisions I made (please confirm or change)
 
 1. The generic rules are a built-in plugin, `@duxit/angular`, turned on with `plugins` (not on by
-   default). `duxit init` turns it on.
+   default). `duxit init` turned it on. The general ones moved to `@duxit/standard-rules` later.
 2. Heuristic rules (`no-menu-role-without-keys`, `hover-needs-fallback`, `reduced-motion`) are
    warnings; the others are errors.
 3. `no-px`: `allow` is empty by default, `base` is 16. px in `@media` is reported but not fixed.

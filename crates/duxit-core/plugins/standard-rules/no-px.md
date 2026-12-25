@@ -15,9 +15,10 @@ text and spacing grow together when someone zooms text for readability.
 
 Options: `allow` lists values that may stay in px everywhere (for example `["1px"]`).
 `allowProperties` lists properties that may use any px value: with `["border", "outline"]`,
-`border: 2px solid` passes and `gap: 2px` does not. A shorthand covers its longhands, such as
-`border-top-width`, but not `border-radius`, `border-spacing` or `outline-offset`. Name those
-to allow them. `base` is the root font size in px; the safe fix (`duxit check --fix`) turns
+`border: 2px solid` passes and `gap: 2px` does not. A shorthand covers its longhands: `border` and
+`border-width` cover `border-top-width`, and `gap` covers `row-gap`. `border` does not cover
+`border-radius`, `border-spacing` or `border-image`, and `outline` does not cover
+`outline-offset`. Name those to allow them. `base` is the root font size in px; the safe fix (`duxit check --fix`) turns
 `24px` into `1.5rem` (and `0px` into `0rem`) with it. The fix runs only where `rem` means
 the same thing, and only when the rem value is exact in six decimals. duxit reports but does not fix px:
 
@@ -29,8 +30,9 @@ the same thing, and only when the rem value is exact in six decimals. duxit repo
 
 In scripts, only inline styles count: the value of a `style` key or JSX attribute (a string or
 an object), and values set with `el.style.margin = …`, `el.style.cssText = …`,
-`el.style.setProperty(…)` or `el.setAttribute("style", …)`. Other strings with `px`, and
-numbers from variables such as `${size}px`, are not reported.
+`el.style.setProperty(…)` or `el.setAttribute("style", …)`. Both
+sides of a condition (`ok ? "4px" : "8px"`) count. Other strings with `px`, keys that take no
+length in CSS, and numbers from variables such as `${size}px`, are not reported.
 
 ```check
 builtin: no-px
