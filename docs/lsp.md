@@ -132,8 +132,8 @@ Linux x64 dev container, 2026-12-24:
 | `duxit lsp` alone, the same stylesheet | 5 ms | 7 ms |
 | `duxit lsp` alone, a template in the same workspace | 3 ms | 6 ms |
 
-About 250 ms of the VS Code rows is a fixed wait: VS Code's language client library sends a
-change 250 ms after you stop typing. The CLI benchmark (one file, process start included) is
+About 250 ms of the VS Code rows is a wait in VS Code's language client library. It delays
+changes for a server that takes the whole text of each change, as `duxit lsp` does. The CLI benchmark (one file, process start included) is
 separate, in `crates/duxit-cli/tests/cli.rs`.
 
 ## Known gaps
@@ -142,6 +142,8 @@ separate, in `crates/duxit-cli/tests/cli.rs`.
 - The extension is not on the VS Code Marketplace or Open VSX yet. The listing is ready: see
   [publish the extension](release.md#publish-the-vs-code-extension-owner). It is not bundled
   (410 files, 880 KB).
+- `duxit lsp` takes the whole text of each change. Taking only the changed part (incremental sync)
+  would remove the 250 ms wait in VS Code.
 - Each change checks the whole file again. See [edit latency](#edit-latency).
 - No "ignore this problem" quick fix yet.
 - On Windows the extension runs `node_modules/@duxit/cli-win32-<arch>/duxit.exe` (see
