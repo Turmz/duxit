@@ -101,6 +101,43 @@ The last column is [this run](https://github.com/Turmz/duxit/actions/runs/514838
 [release run](https://github.com/Turmz/duxit/actions/runs/51474839634) verified all six binary
 packages on npm before it published the launcher.
 
+## Release candidate
+
+A version with a dash, such as `1.0.0-rc.1`, is published under npm's `next` tag, so
+`npm i @duxit/cli` keeps installing the last stable release. In step 5, tag `v1.0.0-rc.1` and select
+**Set as a pre-release**. Try it in a project with `npm i -D @duxit/cli@next`. For 1.0.0, change the
+version in `Cargo.toml`, `Cargo.lock` and every `npm/{duxit,cli-*}/package.json`, and make a normal
+release. Then remove the old candidate from `next`, or `@duxit/cli@next` keeps installing it:
+
+```sh
+npm login
+npm dist-tag rm @duxit/cli next
+```
+
+### Checks for 1.0.0-rc.1
+
+Run on 2026-12-24 with a release build on Linux x64, unless the row says CI.
+
+| Check | Result |
+| --- | --- |
+| All tests, clippy and rule fixtures | Pass. CI repeats them on Linux, macOS and Windows. |
+| Fresh project from a test registry (`scripts/npm-smoke.sh`) | Pass. The release rehearsal in CI runs it on all six platforms. |
+| Single-file performance test (under 100 ms) | Pass |
+| Upgrade from 0.6.0, and rollback | No finding changed. 0.6.0 read the new baseline. |
+| Upgrade from 0.4.2 | Only the [documented changes](migration.md#intentional-changes) |
+| Bitwarden, ngx-admin and Angular RealWorld, compared with 0.6.0 | The same 1,170, 126 and 0 problems |
+| VS Code extension in VS Code 1.91.0 | Pass |
+
+### Known limits
+
+- **Very deep nesting is not fully checked.** The parsers stop at about 1,000 nested SCSS or CSS
+  blocks and 1,500 nested HTML tags. Problems below that are missed, and only a
+  `duxit/syntax-error` warning says so. For a hard failure, set
+  `"duxit/syntax-error": { "severity": "error" }` under `rules`.
+- **Clients without a live session.** Cursor, Windsurf, Antigravity, Copilot in VS Code and the
+  cloud, and Cline in VS Code were tested only with [replayed events](clients.md).
+- **Experimental features** are outside the [compatibility policy](compatibility.md#experimental-features).
+
 ## Publish the VS Code extension (owner)
 
 CI checks the package on every pull request (`npm run check-package`): the listing fields, the

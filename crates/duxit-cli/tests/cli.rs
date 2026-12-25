@@ -3193,18 +3193,69 @@ const ok = 'var(--app-live)';"#
 /// with a JavaScript rule and a baseline that 0.4.2 wrote. Every difference
 /// from the findings 0.4.2 recorded must be listed here and in
 /// docs/migration.md.
+/// The system's default stack overflowed at about 4,000 levels.
 #[test]
-fn upgrade_from_0_4_2_changes_only_documented_findings() {
-    type Row = (String, String, u64, u64, String, bool, bool);
-    let migration = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/migration");
-    let before: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(migration.join("v0.4.2.json")).unwrap())
-            .unwrap();
-    let before: Vec<Row> = serde_json::from_value(before["problems"].clone()).unwrap();
-    let out = duxit(&migration.join("v0.4.2"), &["check", "--format", "json"]);
-    // Still blocks: the plugin rule finds a new problem in both versions.
+fn deep_nesting_does_not_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |rel: &str, text: String| std::fs::write(dir.path().join(rel), text).unwrap();
+    write(
+        "duxit.json",
+        r#"{"mode": "strict", "plugins": ["@duxit/angular"],
+            "rules": {"duxit/syntax-error": {"severity": "error"}}}"#
+            .into(),
+    );
+    let nest = |open: &str, close: &str| open.repeat(10_000) + &close.repeat(10_000);
+    write("a.ts", nest("function f(){", "}"));
+    let out = duxit(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    // These parsers stop at their own limit. The rest of the file is not
+    // checked, which this severity turns into a failure.
+    write("a.scss", nest(".a{", "}"));
+    write("a.html", nest("<div>", "</div>"));
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
-    let after: Vec<Row> = json(&out)["problems"]
+    for file in ["a.scss", "a.html"] {
+        let problems = &json(&out)["problems"];
+        let found = |p: &serde_json::Value| p["path"] == file && p["rule"] == "duxit/syntax-error";
+        assert!(problems.as_array().unwrap().iter().any(found), "{file}");
+    }
+}
+
+/// The large stack for deep nesting must leave memory for the check.
+#[cfg(target_os = "linux")]
+#[test]
+fn checks_with_little_address_space() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "duxit.json",
+        r#"{"plugins":["@duxit/angular"]}"#,
+    );
+    for i in 0..300 {
+        let text = format!("export const a{i} = [1, 2].join('-');\n");
+        write(dir.path(), &format!("src/f{i}.ts"), &text);
+    }
+    for kb in [200_000, 400_000, 560_000, 600_000] {
+        let run = format!("ulimit -v {kb}; {} check", env!("CARGO_BIN_EXE_duxit"));
+        let mut sh = Command::new("sh");
+        let out = sh.args(["-c", &run]).current_dir(dir.path()).output();
+        let out = out.unwrap();
+        assert!(out.status.success(), "{kb}: {}", stderr(&out));
+    }
+}
+
+/// Rule, path, line, column, severity, blocking, baselined.
+type Row = (String, String, u64, u64, String, bool, bool);
+
+/// The findings that `version` reported in its migration project, and those
+/// of this build. Both runs must block.
+fn upgraded(version: &str) -> (Vec<Row>, Vec<Row>) {
+    let migration = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/migration");
+    let before = std::fs::read_to_string(migration.join(format!("{version}.json"))).unwrap();
+    let before: serde_json::Value = serde_json::from_str(&before).unwrap();
+    let out = duxit(&migration.join(version), &["check", "--format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let after = json(&out)["problems"]
         .as_array()
         .unwrap()
         .iter()
@@ -3221,6 +3272,23 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
             .unwrap()
         })
         .collect();
+    (
+        serde_json::from_value(before["problems"].clone()).unwrap(),
+        after,
+    )
+}
+
+#[test]
+fn upgrade_from_0_6_0_changes_no_finding() {
+    let (mut before, mut after) = upgraded("v0.6.0");
+    before.sort();
+    after.sort();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn upgrade_from_0_4_2_changes_only_documented_findings() {
+    let (before, after) = upgraded("v0.4.2");
     let row = |rule: &str, path: &str, line, column, severity: &str, blocking| -> Row {
         (
             rule.into(),

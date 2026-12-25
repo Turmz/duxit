@@ -172,6 +172,29 @@ impl From<PhaseArg> for Phase {
 }
 
 fn main() -> ExitCode {
+    // The parsers use the stack for each nested tag, block or bracket. The
+    // system's default (1 MB on Windows, 8 MB elsewhere) overflows on deeply
+    // nested files, and a crash cannot tell an agent hook to stop a push.
+    // Only the pages that a file needs are used, but the whole size counts for
+    // a limit on address space (`ulimit -v`): leave most of that for the heap.
+    let size = address_space().map_or(512 << 20, |limit| (limit / 4).min(512 << 20));
+    match std::thread::Builder::new().stack_size(size).spawn(run) {
+        // The panic was printed. 101 is its usual exit code.
+        Ok(thread) => thread.join().unwrap_or(ExitCode::from(101)),
+        Err(_) => run(),
+    }
+}
+
+/// The limit on address space in bytes. Only Linux has this file.
+fn address_space() -> Option<usize> {
+    let limits = std::fs::read_to_string("/proc/self/limits").ok()?;
+    let line = limits
+        .lines()
+        .find_map(|l| l.strip_prefix("Max address space"))?;
+    line.split_whitespace().next()?.parse().ok()
+}
+
+fn run() -> ExitCode {
     let cli = Cli::parse();
     let cwd = match std::env::current_dir() {
         Ok(d) => d,

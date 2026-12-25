@@ -1,0 +1,24 @@
+{
+  "version": "0.6.0",
+  "exit": 1,
+  "problems": [
+    ["team/view-model-test", "apps/shop/CartViewModel.ts", 1, 1, "error", true, false],
+    ["duxit/no-px", "src/new.css", 1, 15, "error", true, false],
+    ["duxit/no-legacy-control-flow", "src/new.html", 1, 1, "error", true, false],
+    ["acme/clickable-needs-keyboard", "src/new.html", 2, 6, "error", true, false],
+    ["duxit/min-input-font-size", "src/App.tsx", 1, 88, "warning", false, true],
+    ["duxit/no-px", "src/Card.svelte", 4, 16, "warning", false, true],
+    ["duxit/no-px", "src/Card.vue", 6, 15, "warning", false, true],
+    ["duxit/no-px", "src/app.scss", 1, 18, "warning", false, true],
+    ["duxit/reduced-motion", "src/app.scss", 1, 24, "warning", false, true],
+    ["unslop/no-transition-all", "src/app.scss", 1, 24, "warning", false, true],
+    ["unslop/no-decorative-gradient", "src/app.scss", 1, 47, "warning", false, true],
+    ["unslop/no-infinite-animation", "src/app.scss", 3, 9, "warning", false, true],
+    ["duxit/syntax-error", "src/broken.css", 2, 1, "warning", false, true],
+    ["duxit/no-restricted-import", "src/dates.ts", 1, 20, "warning", false, true],
+    ["duxit/no-join-comma", "src/dates.ts", 2, 42, "warning", false, true],
+    ["duxit/no-legacy-control-flow", "src/page.html", 1, 1, "warning", false, true],
+    ["duxit/min-input-font-size", "src/page.html", 4, 8, "warning", false, true],
+    ["unslop/no-placeholder-links", "src/page.html", 6, 4, "warning", false, true]
+  ]
+}

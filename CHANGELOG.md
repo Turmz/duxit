@@ -1,7 +1,16 @@
 # Release notes
 
-## Unreleased
+## 1.0.0-rc.1
 
+The release candidate for 1.0.0. Install it with `npm i -D @duxit/cli@next`:
+`@duxit/cli` alone still gives the last stable release. From 0.6.0, no
+finding changes in the [upgrade test](docs/migration.md#from-060) or on three
+public projects. The [release checks](docs/release.md#release-candidate)
+list what was run and the known limits.
+
+- Deeply nested files no longer crash Duxit. Before, about 4,000 nested
+  functions or 10,000 nested tags stopped it, and an agent hook then gave no
+  answer about a push.
 - New experimental [ESLint plugin](docs/eslint.md): it shows Duxit's findings
   in ESLint. It runs the project's own `duxit` and has no rules. It is not on
   npm yet.
