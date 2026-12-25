@@ -13,7 +13,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   })
 }
 
-/** `script` is a list of turns: `{tool, args}` or `{text}`. `isMain(tools)`
+/** `script` is a list of turns: `{tool, args}`, `{text}` or a function of the
+ * request that returns one. `isMain(tools)`
  * tells an agent turn from side requests such as session titles. */
 export async function startModel({ script, isMain }) {
   const requests = []
@@ -40,6 +41,7 @@ export async function startModel({ script, isMain }) {
     let turn = { text: "ok" }
     if (isMain(api.tools(body))) {
       turn = script[requests.length] ?? { text: "Finished." }
+      if (typeof turn === "function") turn = turn(body)
       requests.push(body)
     } else other.push(`side request, tools: ${api.tools(body).join(" ")}`)
     const stream = body.stream === true || url.pathname.includes("stream")

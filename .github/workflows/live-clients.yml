@@ -9,6 +9,7 @@ on:
       - "scripts/live/**"
       - "crates/duxit-cli/src/agent.rs"
       - "crates/duxit-cli/src/agent/**"
+      - "crates/duxit-cli/src/mcp.rs"
       - ".github/workflows/live-clients.yml"
 
 permissions:
@@ -40,7 +41,12 @@ jobs:
           npm install --no-audit --no-fund \
             @anthropic-ai/claude-code@2.1.357 @openai/codex@0.180.0 @google/gemini-cli@0.74.1 \
             opencode-ai@1.19.6 @github/copilot@1.0.129 cline@3.0.77
+      - name: Compare MCP answers with the CLI
+        run: |
+          b="$RUNNER_TEMP/clients/node_modules/.bin"
+          node scripts/live/mcp.mjs target/release/duxit "claude=$b/claude" "gemini=$b/gemini"
       - name: Run one session per client
+        if: ${{ !cancelled() }}
         run: |
           b="$RUNNER_TEMP/clients/node_modules/.bin"
           node scripts/live/clients.mjs target/release/duxit \

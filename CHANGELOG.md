@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `duxit mcp` was [checked in Claude Code and Gemini CLI](docs/mcp.md#real-clients)
+  against the CLI's findings.
 - [Client evidence](docs/clients.md) records live sessions of Claude Code,
   Codex, Gemini CLI, Copilot CLI, OpenCode and Cline CLI, and lists the
   clients that were only tested with replayed events.

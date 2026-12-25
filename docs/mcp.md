@@ -99,7 +99,22 @@ To revise a pending proposal, use `duxit propose <file>` from the CLI.
 - The Ubuntu and macOS npm jobs start the generated command, request the
   tool list over stdio and verify that `check` is available and `propose` is absent.
 
+### Real clients
+
+On 2026-12-24, Claude Code 2.1.357 and Gemini CLI 0.74.1 ran the server on
+Linux x64. A scripted local model chose the tool calls. In both clients:
+
+| Check | Result |
+| --- | --- |
+| `check` on a saved file | The same report as `duxit check --phase edit`, word for word |
+| `check` on an unsaved draft | The same report as for a saved file with that text. The saved file did not change |
+| Default server | Offers three tools. `propose` is not one of them |
+| `--allow-proposals` | Saves the proposal. The rule is not active, and `duxit accept` refuses to run without a terminal |
+
+Repeat it with [`scripts/live/mcp.mjs`](../scripts/live/mcp.mjs), or run the
+[Live clients workflow](../.github/workflows/live-clients.yml).
+
 ## Known gaps
 
-- Tested only with the test client, not yet with Claude Code, Cursor or Claude Desktop.
+- Not tested in Cursor or Claude Desktop, which need an account or a desktop app.
 - Each call loads the project again (a few ms in the tests; not measured on a large repo).
