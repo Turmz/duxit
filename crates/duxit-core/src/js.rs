@@ -5,8 +5,11 @@
 //! check block (`js: check`). It is called as `check(file, report)`; see
 //! `docs/rule-api.md` for the `file` object and `report`.
 
-use rquickjs::{Context, Runtime};
+use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Function, Persistent, Runtime};
 use serde::Deserialize;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// A rule function may run this long per file before it is stopped.
@@ -25,7 +28,10 @@ pub struct Report {
 /// Check that `code` parses and defines function `name`.
 pub fn compile(code: &str, name: &str) -> Result<(), String> {
     let script = format!("(function(){{\n{code}\n;return typeof {name};}})()");
-    match eval(&script, "", "")?.as_str() {
+    match Engine::new()?
+        .with(|ctx| ctx.eval::<String, _>(script))?
+        .as_str()
+    {
         "function" => Ok(()),
         _ => Err(format!("the ```js rule block defines no function `{name}`")),
     }
@@ -34,15 +40,67 @@ pub fn compile(code: &str, name: &str) -> Result<(), String> {
 /// Call function `name` from `code` with `input` (the `file` object, as
 /// JSON, without `options`) and `options` (JSON), and return its reports.
 /// Offsets are UTF-16 code units, as JS counts them.
-// shortcut: a new runtime per rule and file (about a millisecond); keep one
-// per thread if JS rules show up in profiles.
+///
+/// Each rule keeps its engine for the next file: a new one costs more than
+/// most rules. The rule's own code runs again for each file, so its
+/// variables start fresh.
 pub fn run(code: &str, name: &str, input: &str, options: &str) -> Result<Vec<Report>, String> {
+    thread_local!(static RULES: RefCell<HashMap<(String, String), Rule>> = RefCell::default());
+    let key = (code.to_owned(), name.to_owned());
+    // Taken out while it runs: a rule that fails does not go back, so what
+    // it left behind cannot reach the next file.
+    let rule = match RULES.with_borrow_mut(|r| r.remove(&key)) {
+        Some(rule) => rule,
+        None => Rule::new(code, name)?,
+    };
+    // Elements point at each other, so only a collection frees them. Do not
+    // let earlier files count towards the limit of a large one.
+    if input.len() > 1 << 20 {
+        rule.engine.runtime.run_gc();
+    }
+    let out: String = rule
+        .engine
+        .with(|ctx| rule.function.clone().restore(ctx)?.call((input, options)))?;
+    RULES.with_borrow_mut(|r| {
+        // An editor session sees a new rule for each edit of a rule file.
+        if r.len() >= 256 {
+            r.clear();
+        }
+        r.insert(key, rule);
+    });
+    serde_json::from_str(&out).map_err(|e| format!("bad reports: {e}"))
+}
+
+/// A compiled rule. The fields drop in this order: QuickJS needs the
+/// function gone before its engine.
+struct Rule {
+    /// Takes `input` and `options`, returns the reports as JSON.
+    function: Persistent<Function<'static>>,
+    engine: Engine,
+}
+
+impl Rule {
+    fn new(code: &str, name: &str) -> Result<Self, String> {
+        let engine = Engine::new()?;
+        let function = engine.with(|ctx| {
+            let function: Function = ctx.eval(wrapper(code, name))?;
+            Ok(Persistent::save(ctx, function))
+        })?;
+        Ok(Self { function, engine })
+    }
+}
+
+fn wrapper(code: &str, name: &str) -> String {
     // The rule's function is passed in as `fn`, so the wrapper's own names
-    // (`hits`, `file`) can never hide it.
-    let script = format!(
-        "(function(__input, __options){{\n{code}\n;return (function(fn){{\
+    // (`hits`, `file`) can never hide it. Globals that a rule adds are
+    // removed after each file.
+    format!(
+        "(function(){{\
+         const {{parse, stringify}} = JSON, {{ownKeys, deleteProperty}} = Reflect;\
+         const globals = ownKeys(globalThis);\
+         const call = function(fn, input, options) {{\
          const hits = [];\
-         const file = JSON.parse(__input); file.options = JSON.parse(__options);\
+         const file = parse(input); file.options = parse(options);\
          for (const el of file.elements || []) {{\
            const parent = el.parent == null ? null : file.elements[el.parent];\
            Object.defineProperties(el, {{parent: {{value: parent, enumerable: false}}, children: {{value: []}}}});\
@@ -57,38 +115,51 @@ pub fn run(code: &str, name: &str, input: &str, options: &str) -> Result<Vec<Rep
          }});\
          if (out != null && typeof out.then === 'function')\
            throw new TypeError('the rule function must not be async: duxit reads its reports when it returns');\
-         return JSON.stringify(hits);}})({name});}})(globalThis.__duxitInput, globalThis.__duxitOptions)"
-    );
-    let out = eval(&script, input, options)?;
-    serde_json::from_str(&out).map_err(|e| format!("bad reports: {e}"))
+         const result = stringify(hits);\
+         for (const key of ownKeys(globalThis)) if (!globals.includes(key)) deleteProperty(globalThis, key);\
+         return result;}};\
+         const rule = RULE;\
+         return (input, options) => call(rule(), input, options);}})()"
+    )
+    .replacen("RULE", &format!("function(){{\n{code}\n;return {name};}}"), 1)
 }
 
-/// Evaluate `script` with `globalThis.__duxitInput = input` and
-/// `__duxitOptions = options`; the result as a string, or the JS error.
-fn eval(script: &str, input: &str, options: &str) -> Result<String, String> {
-    let rt = Runtime::new().map_err(|e| e.to_string())?;
-    rt.set_memory_limit(MEMORY_LIMIT);
-    let deadline = Instant::now() + TIME_LIMIT;
-    rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
-    let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
-    ctx.with(|ctx| {
-        let fail = |e: rquickjs::Error| match e {
-            rquickjs::Error::Exception => {
-                let v = ctx.catch();
-                match v.as_exception() {
-                    Some(x) => x.message().unwrap_or_else(|| "exception".into()),
-                    None if Instant::now() > deadline => {
-                        format!("stopped after {} s", TIME_LIMIT.as_secs())
-                    }
-                    None => format!("{v:?}"),
+/// A QuickJS engine that stops a call after [`TIME_LIMIT`].
+struct Engine {
+    context: Context,
+    runtime: Runtime,
+    deadline: Rc<Cell<Instant>>,
+}
+
+impl Engine {
+    fn new() -> Result<Self, String> {
+        let runtime = Runtime::new().map_err(|e| e.to_string())?;
+        runtime.set_memory_limit(MEMORY_LIMIT);
+        let deadline = Rc::new(Cell::new(Instant::now()));
+        let end = deadline.clone();
+        runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > end.get())));
+        let context = Context::full(&runtime).map_err(|e| e.to_string())?;
+        Ok(Self {
+            context,
+            runtime,
+            deadline,
+        })
+    }
+
+    /// Run `f`; a JS error becomes its message.
+    fn with<T>(&self, f: impl FnOnce(&Ctx) -> rquickjs::Result<T>) -> Result<T, String> {
+        self.deadline.set(Instant::now() + TIME_LIMIT);
+        self.context.with(|ctx| {
+            f(&ctx).catch(&ctx).map_err(|e| match e {
+                CaughtError::Exception(x) => x.message().unwrap_or_else(|| "exception".into()),
+                CaughtError::Value(_) if Instant::now() > self.deadline.get() => {
+                    format!("stopped after {} s", TIME_LIMIT.as_secs())
                 }
-            }
-            e => e.to_string(),
-        };
-        ctx.globals().set("__duxitInput", input).map_err(fail)?;
-        ctx.globals().set("__duxitOptions", options).map_err(fail)?;
-        ctx.eval::<String, _>(script).map_err(fail)
-    })
+                CaughtError::Value(v) => format!("{v:?}"),
+                CaughtError::Error(e) => e.to_string(),
+            })
+        })
+    }
 }
 
 #[cfg(test)]
@@ -150,5 +221,28 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r[0].message, "");
+    }
+
+    #[test]
+    fn files_do_not_see_each_other() {
+        // Variables of the rule and a global.
+        let code = "let n = 0; const re = /a/g;\n\
+            function check(f, r) {\n\
+              n++;\n\
+              globalThis.g = (globalThis.g || 0) + 1;\n\
+              if (f.fail) throw new Error('no');\n\
+              r({start: 0, end: 0}, [n, g, re.test('a')].join());\n\
+            }";
+        for input in ["{}", "{}", r#"{"fail":true}"#, "{}"] {
+            match run(code, "check", input, "{}") {
+                Ok(r) => assert_eq!(r[0].message, "1,1,true"),
+                Err(e) => assert!(e.contains("no") && input.contains("fail"), "{e}"),
+            }
+        }
+        // The time limit is for one file, not for all files of the rule.
+        let slow = "function check() { const t = Date.now(); while (Date.now() - t < 400); }";
+        for _ in 0..4 {
+            run(slow, "check", "{}", "{}").unwrap();
+        }
     }
 }

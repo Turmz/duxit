@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- JavaScript rules run about four times faster: Duxit keeps the engine and the compiled
+  rule between files. The findings are the same.
 - `duxit mcp` and `duxit lsp` print one line when a person starts them in a terminal, to
   say that they are waiting for a client. Agents and editors see no change.
 - On Ubuntu and macOS, the links in `duxit check` open the file at the line of the problem

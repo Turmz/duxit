@@ -153,7 +153,8 @@ before using the suggestion.
 - It may run for 1 s and use 64 MiB for each file.
 - It has no file, network or module access. `require`, `import()` and
   `console` are not available.
-- Do not keep state between files. Each file may start with fresh globals.
+- Do not keep state between files. The code of the rule runs again for each file, and
+  globals it added are removed.
 
 A rule that throws, reports a range outside the file or ending before it
 starts, or goes over a limit gives one problem under the built-in rule
