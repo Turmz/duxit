@@ -44,3 +44,6 @@ to uninstall. Gemini CLI, MCP, trust and user settings are independent.
   and active continuations. Other client payloads may skip the check.
 - Use one project per workspace and keep a required `duxit check` in CI.
   See [shared agent policy](phase-4.md).
+
+The tests replay events. See [client evidence](clients.md) for what is still
+to be checked in a live session.

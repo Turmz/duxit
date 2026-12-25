@@ -30,7 +30,8 @@ customized `duxit.js`. Remove the generated file and restart to uninstall.
 2. Ask OpenCode to edit `duxit.json`. The plugin should reject the tool
    call with an explanation and leave the file unchanged.
 
-Both cases were checked with OpenCode 1.19.6 using a local mock model.
+Both cases, and the idle warning in the TUI, were checked with OpenCode 1.19.6
+using a local mock model ([evidence](clients.md)).
 
 ## Coverage
 

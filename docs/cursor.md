@@ -52,3 +52,6 @@ branch. Background execution has not been verified with a live Cursor agent.
 
 Hooks work without MCP. Cursor reads `.cursor/mcp.json` separately.
 The optional [MCP setup](mcp.md) writes `.mcp.json` for compatible clients.
+
+The tests replay events. See [client evidence](clients.md) for what is still
+to be checked in a live session.

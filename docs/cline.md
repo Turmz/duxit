@@ -45,6 +45,9 @@ and supports `editor`, `apply_patch`, `run_commands`, `write_to_file`,
 patch or command parameters to the hook. Check that your client enables
 file hooks and honors cancellation before relying on them.
 
+Cline CLI 3.0.77 ran a live session ([evidence](clients.md)). There, a
+cancelled tool ended the run.
+
 ## Multi-root workspaces
 
 VS Code runs each workspace hook in its own folder. Cline lists all open

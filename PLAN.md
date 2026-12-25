@@ -82,11 +82,13 @@ change when applying it automatically could alter behavior.
 
 ## Milestone 3 — Prove the integrations
 
-- [ ] **Record client evidence.** For each row below, capture the client
-  version, OS, steps and result in the linked guide. Distinguish replayed
-  events from a live session. Test a clean edit, a violation, a protected
-  write and a strict push where supported. Verify setup twice with an
-  existing hook and another agent installed.
+- [x] **Record client evidence.** [Client evidence](docs/clients.md) has
+  live sessions of six command-line clients: versions, OS, steps and results
+  for a clean edit, a violation, a protected write, a strict push, a stop and
+  repeated setup. A [script](scripts/live/clients.mjs) repeats them.
+- [ ] **Check the clients that need an account or a desktop editor.** Cursor,
+  Copilot in VS Code and the cloud, Antigravity, Windsurf and Cline in VS Code
+  have replayed events only. The same page lists what to check in each.
 - [ ] **Verify MCP with real clients.** In two clients, compare a saved
   file and an unsaved draft with the CLI. Check that the default server
   cannot propose rules and that opt-in proposals still require human approval.
@@ -105,7 +107,7 @@ change when applying it automatically could alter behavior.
 | [Antigravity CLI](docs/antigravity.md) | Verify next-invocation advice and continuation in a live session before removing the experimental label. |
 | [Windsurf Cascade](docs/windsurf.md) | Confirm denied actions and whether the editor displays reports. Verify terminal replay when it hides them. |
 | [Cline](docs/cline.md) | Verify structured pushes, cancellation and the documented multi-root limitation. |
-| [OpenCode](docs/opencode.md) | The CLI and mock model covered a write and a denial. Verify the idle warning in the TUI and silence for child sessions. |
+| [OpenCode](docs/opencode.md) | Covered live: a write, a denial, the idle warning in the TUI and silence for child sessions. |
 
 ## Milestone 4 — Freeze the public contract
 

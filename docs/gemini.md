@@ -2,7 +2,9 @@
 
 Duxit can check Gemini CLI file edits and give feedback before the agent finishes.
 Use a Gemini CLI version that supports project hooks in `.gemini/settings.json`
-(`BeforeTool`, `AfterTool` and `AfterAgent`).
+(`BeforeTool`, `AfterTool` and `AfterAgent`). Tested with Gemini CLI 0.74.1
+on Linux ([evidence](clients.md)). `--skip-trust` alone did not load the hooks:
+trust the folder.
 
 ## Setup on Ubuntu and macOS
 

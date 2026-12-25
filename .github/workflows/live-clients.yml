@@ -1,0 +1,48 @@
+name: Live clients
+
+# Real agent clients, a scripted local model, no accounts and no secrets.
+# See docs/clients.md. Not a required check: a new client version can break it.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/live/**"
+      - "crates/duxit-cli/src/agent.rs"
+      - "crates/duxit-cli/src/agent/**"
+      - ".github/workflows/live-clients.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: live clients (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: cargo build --release --locked -p duxit-cli
+      - name: Install the pinned clients
+        run: |
+          mkdir "$RUNNER_TEMP/clients" && cd "$RUNNER_TEMP/clients"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund \
+            @anthropic-ai/claude-code@2.1.357 @openai/codex@0.180.0 @google/gemini-cli@0.74.1 \
+            opencode-ai@1.19.6 @github/copilot@1.0.129 cline@3.0.77
+      - name: Run one session per client
+        run: |
+          b="$RUNNER_TEMP/clients/node_modules/.bin"
+          node scripts/live/clients.mjs target/release/duxit \
+            "claude=$b/claude" "codex=$b/codex" "gemini=$b/gemini" "copilot=$b/copilot" \
+            "opencode=$b/opencode" "opencode-tui=$b/opencode" "cline=$b/../cline/bin/cline"
