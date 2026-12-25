@@ -3,7 +3,7 @@
 **Experimental.** Severities, defaults and options can change in any
 release. See the [compatibility policy](compatibility.md#experimental-features).
 
-Opt in to 36 source checks and a [visual review checklist](unslop-review.md).
+Opt in to 39 source checks and a [visual review checklist](unslop-review.md).
 The plugin ships inside Duxit. Add `@duxit/unslop` to the existing plugins in
 `duxit.json`. A project using all three built-in plugins might start here.
 
@@ -80,7 +80,7 @@ does not take screenshots, verify the review or assign it an exit code.
 | [no-tracked-uppercase](../crates/duxit-core/plugins/unslop/no-tracked-uppercase.md) | Use sentence case and normal tracking |
 | [no-transition-all](../crates/duxit-core/plugins/unslop/no-transition-all.md) | List only the properties that should transition |
 
-## 22 warnings
+## 25 warnings
 
 | Rule | Guidance |
 | --- | --- |
@@ -88,6 +88,7 @@ does not take screenshots, verify the review or assign it an exit code.
 | [consistent-radius](../crates/duxit-core/plugins/unslop/consistent-radius.md) | Choose a radius on the configured scale (`scale: [2, 4, 6, 8, 12, 16, 24]`) |
 | [consistent-spacing](../crates/duxit-core/plugins/unslop/consistent-spacing.md) | Choose a spacing value on the configured scale (`scale: [2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288, 320, 384]`) |
 | [no-ai-buzzwords](../crates/duxit-core/plugins/unslop/no-ai-buzzwords.md) | Describe a concrete benefit (`phrases: ["unlock the power", "revolutionize your", "game-changing", "supercharge your", "seamlessly integrate"]`) |
+| [no-arbitrary-z-index](../crates/duxit-core/plugins/unslop/no-arbitrary-z-index.md) | Choose a layer from the z-index scale |
 | [no-background-blob](../crates/duxit-core/plugins/unslop/no-background-blob.md) | Remove the decorative blurred circle |
 | [no-colored-shadow](../crates/duxit-core/plugins/unslop/no-colored-shadow.md) | Try a neutral shadow |
 | [no-decorative-gradient](../crates/duxit-core/plugins/unslop/no-decorative-gradient.md) | Consider a flat background |
@@ -104,8 +105,10 @@ does not take screenshots, verify the review or assign it an exit code.
 | [no-italic-heading](../crates/duxit-core/plugins/unslop/no-italic-heading.md) | Consider an upright heading |
 | [no-neon-border](../crates/duxit-core/plugins/unslop/no-neon-border.md) | Use a quieter border |
 | [no-nested-card](../crates/duxit-core/plugins/unslop/no-nested-card.md) | Use spacing to separate the inner content |
+| [no-screen-height](../crates/duxit-core/plugins/unslop/no-screen-height.md) | Use `dvh` for a full-screen height |
 | [no-unnecessary-pulse](../crates/duxit-core/plugins/unslop/no-unnecessary-pulse.md) | Reserve pulsing for live status |
 | [no-uppercase-heading](../crates/duxit-core/plugins/unslop/no-uppercase-heading.md) | Write the heading in sentence case |
+| [visible-focus](../crates/duxit-core/plugins/unslop/visible-focus.md) | Replace the removed outline with a `focus-visible` style |
 
 ## Credit
 
@@ -114,3 +117,6 @@ by [Damir Sokolovsky](https://heydamir.design), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Duxit adds its own
 checks, thresholds and examples and rewrites the guidance for source review.
 This independent adaptation has no implied endorsement.
+
+The ideas for `no-arbitrary-z-index`, `no-screen-height` and `visible-focus` come from
+[UI Skills](https://github.com/ibelick/ui-skills) by Julien Thibeaut (MIT).

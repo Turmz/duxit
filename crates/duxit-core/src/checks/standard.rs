@@ -1,7 +1,8 @@
 //! Checks for static markup and stylesheet facts shared by the framework parsers.
 
 use super::{FileCtx, Hit};
-use duxit_parsers::template::{Attr, Element, Names};
+use duxit_parsers::template::{Attr, Element, Names, Template};
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
     if name == "no-nested-light-dark" {
@@ -38,6 +39,8 @@ pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
         }
     }
     for parsed in file.templates {
+        let src = parsed.inline.as_ref().map_or(file.src, |t| t.text());
+        let near = (name == "click-needs-button").then(|| near_controls(&parsed.template));
         for el in &parsed.template.elements {
             // A component may use similarly named props for unrelated purposes.
             if el.names != Names::Html
@@ -105,6 +108,45 @@ pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
                         );
                     }
                 }
+                "img-alt" => {
+                    if el.name_matches(&el.name, "img")
+                        && !NAMED.iter().chain(&["alt", "role"]).any(|n| sets(el, n))
+                        && !spreads(el, src)
+                    {
+                        hits.push(on_tag(
+                            parsed.pos(el.span.start),
+                            el,
+                            "Add `alt` text, or `alt=\"\"` if the image is decoration",
+                        ));
+                    }
+                }
+                "icon-button-name" => {
+                    if el.name_matches(&el.name, "button")
+                        && !NAMED.iter().any(|n| sets(el, n))
+                        && !spreads(el, src)
+                        && only_icons(el, &parsed.template, src)
+                    {
+                        hits.push(on_tag(
+                            parsed.pos(el.span.start),
+                            el,
+                            "Add an `aria-label`: this button has only an icon",
+                        ));
+                    }
+                }
+                "click-needs-button" => {
+                    if let Some(a) = static_click(el, src)
+                        && !spreads(el, src)
+                        && !near.as_ref().is_some_and(|n| n.contains(&el.span.start))
+                    {
+                        report(
+                            a,
+                            format!(
+                                "Use a `<button>`: a keyboard cannot reach this `<{}>`",
+                                el.name
+                            ),
+                        );
+                    }
+                }
                 "i18n-attribute-exists" => {
                     for marker in &el.attrs {
                         if let Some(target) = marker.name.strip_prefix("i18n-")
@@ -128,6 +170,172 @@ pub(super) fn run(name: &str, file: &FileCtx) -> Vec<Hit> {
         }
     }
     hits
+}
+
+/// Attributes that name an element, take it out of the accessibility tree
+/// or fill it at run time.
+const NAMED: &[&str] = &[
+    "aria-label",
+    "aria-labelledby",
+    "title",
+    "aria-hidden",
+    "hidden",
+    "innerhtml",
+    "textcontent",
+    "v-html",
+    "v-text",
+    "dangerouslysetinnerhtml",
+];
+
+/// A problem on the tag name, so that a long tag is not marked whole.
+fn on_tag(start: usize, el: &Element, message: &str) -> Hit {
+    Hit::new(start, start + 1 + el.name.len(), message.into())
+}
+
+/// Does `el` have the attribute, written or bound (`:alt`, `[attr.alt]`)?
+fn sets(el: &Element, name: &str) -> bool {
+    el.attrs.iter().any(|a| {
+        let n = a.name.trim_start_matches('[').trim_end_matches(']');
+        let n = ["attr.", "v-bind:", "bind:", ":"]
+            .iter()
+            .find_map(|p| n.strip_prefix(p))
+            .unwrap_or(n);
+        n.split('.').next().unwrap_or(n).eq_ignore_ascii_case(name)
+    })
+}
+
+/// `{...props}` or `v-bind="props"`: the tag can have any attribute.
+fn spreads(el: &Element, src: &str) -> bool {
+    let tag = &src[el.span.start..el.span.end];
+    el.attr("v-bind").is_some()
+        || tag
+            .match_indices('{')
+            .any(|(i, _)| tag[i + 1..].trim_start().starts_with("..."))
+}
+
+/// Is an icon the only content of the button? Any text, expression or other
+/// element can hold a name, so those count as one.
+fn only_icons(button: &Element, template: &Template, src: &str) -> bool {
+    if src[..button.span.end].ends_with("/>") {
+        return false;
+    }
+    let mut icons = false;
+    let mut at = button.span.end;
+    loop {
+        at += src[at..].len() - src[at..].trim_start().len();
+        let rest = &src[at..];
+        if rest.starts_with("</") {
+            return icons;
+        }
+        if rest.starts_with("<!--") {
+            let Some(end) = rest.find("-->") else {
+                return false;
+            };
+            at += end + 3;
+            continue;
+        }
+        let elements = &template.elements;
+        let Ok(i) = elements.binary_search_by_key(&at, |e| e.span.start) else {
+            return false;
+        };
+        let el = &elements[i];
+        let name = el.name.to_ascii_lowercase();
+        if !(matches!(name.as_str(), "svg" | "i") || name.contains("icon"))
+            || ["aria-label", "aria-labelledby", "title", "alt", "label"]
+                .iter()
+                .any(|n| sets(el, n))
+        {
+            return false;
+        }
+        icons = true;
+        at = el.span.end;
+        if !src[..at].ends_with("/>") {
+            let close = format!("</{}>", el.name);
+            let Some(end) = src[at..].find(&close) else {
+                return false;
+            };
+            // `<svg><title>Close</title></svg>` has a name.
+            if src[at..at + end].contains("<title") {
+                return false;
+            }
+            at += end + close.len();
+        }
+    }
+}
+
+/// The click handler of an element that a keyboard cannot reach.
+fn static_click<'a>(el: &'a Element, src: &str) -> Option<&'a Attr> {
+    if !["div", "span", "li", "td", "tr", "p", "img", "svg", "i"]
+        .iter()
+        .any(|tag| el.name_matches(&el.name, tag))
+    {
+        return None;
+    }
+    let reachable = ["role", "tabindex", "aria-hidden", "contenteditable"]
+        .iter()
+        .any(|n| sets(el, n))
+        || el.attrs.iter().any(|a| {
+            let n = a.name.to_ascii_lowercase();
+            ["keydown", "keyup", "keypress"]
+                .iter()
+                .any(|k| n.contains(k))
+        });
+    // A click on a backdrop closes what it is behind. Escape does the same.
+    let backdrop = el.attrs.iter().any(|a| {
+        a.name.to_ascii_lowercase().contains("class")
+            && a.value.as_deref().is_some_and(|v| {
+                let v = v.to_ascii_lowercase();
+                ["backdrop", "overlay", "scrim", "mask"]
+                    .iter()
+                    .any(|w| v.contains(w))
+            })
+    });
+    if reachable || backdrop {
+        return None;
+    }
+    el.attrs.iter().find(|a| {
+        let n = a.name.to_ascii_lowercase();
+        let (event, modifiers) = n.split_at(n.find(['.', '|']).unwrap_or(n.len()));
+        matches!(
+            event,
+            "(click)" | "@click" | "v-on:click" | "on:click" | "onclick"
+        ) && !["self", "middle", "right"].iter().any(|m| modifiers.contains(m))
+            // Without a value it only stops or forwards the event.
+            && src[a.span.start..a.span.end].contains(['=', '{'])
+    })
+}
+
+/// The start of each element that is in a control, or has a control in it
+/// that can do the same.
+fn near_controls(template: &Template) -> HashSet<usize> {
+    let control = |e: &Element| {
+        [
+            "a", "button", "label", "input", "select", "textarea", "summary",
+        ]
+        .iter()
+        .any(|tag| e.name_matches(&e.name, tag))
+            || e.name.to_ascii_lowercase().contains("button")
+    };
+    let mut parents = HashMap::new();
+    let mut inside = HashSet::new();
+    let mut around = HashSet::new();
+    // In source order, so a parent comes before its children.
+    for el in &template.elements {
+        parents.insert(el.span.start, el.parent_start);
+        let is_control = control(el);
+        if is_control || el.parent_start.is_some_and(|p| inside.contains(&p)) {
+            inside.insert(el.span.start);
+        }
+        let mut up = el.parent_start.filter(|_| is_control);
+        while let Some(start) = up {
+            if !around.insert(start) {
+                break;
+            }
+            up = parents.get(&start).copied().flatten();
+        }
+    }
+    inside.extend(around);
+    inside
 }
 
 fn value(attr: &Attr) -> Option<&str> {

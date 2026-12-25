@@ -24,8 +24,11 @@ pub const RULES: &[(&str, &str, &str)] = &[
     rule!("angular", "i18n-id-exists.md"),
     rule!("angular", "no-legacy-control-flow.md"),
     rule!("angular", "no-menu-role-without-keys.md"),
+    rule!("standard-rules", "click-needs-button.md"),
     rule!("standard-rules", "hover-needs-fallback.md"),
     rule!("standard-rules", "i18n-attribute-exists.md"),
+    rule!("standard-rules", "icon-button-name.md"),
+    rule!("standard-rules", "img-alt.md"),
     rule!("standard-rules", "min-input-font-size.md"),
     rule!("standard-rules", "no-hidden-tabstop.md"),
     rule!("standard-rules", "no-javascript-url.md"),
@@ -74,6 +77,9 @@ pub const RULES: &[(&str, &str, &str)] = &[
     rule!("unslop", "no-unnecessary-pulse.md"),
     rule!("unslop", "no-infinite-animation.md"),
     rule!("unslop", "no-excessive-duration.md"),
+    rule!("unslop", "no-screen-height.md"),
+    rule!("unslop", "no-arbitrary-z-index.md"),
+    rule!("unslop", "visible-focus.md"),
 ];
 
 /// Parse the rules of every built-in plugin in `plugins`. Other names are
@@ -241,7 +247,7 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), RULES.len(), "built-in rule IDs must be unique");
-        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 14);
+        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 17);
         assert_eq!(url("@duxit/standard-rules/i18n-id-exists.md"), None);
         assert!(
             url("@duxit/standard-rules/no-zoom-lock.md")
