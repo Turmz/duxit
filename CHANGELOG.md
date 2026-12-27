@@ -1,5 +1,29 @@
 # Release notes
 
+## Unreleased
+
+Bug fixes only.
+
+- `duxit check --fix` no longer breaks styles in two cases. It leaves the `initial-value` of
+  an `@property` alone, because `rem` is not valid there. It also keeps px in a stylesheet
+  that changes the root font size (`html { font-size: 62.5% }`), unless `base` in
+  `duxit.json` says what a rem is. Duxit looks for this only in the same file: set `base` if
+  another file changes the root font size.
+- `duxit check --changed` no longer finds nothing when git has `diff.relative` on. In a git
+  hook of a linked worktree, it no longer reports files that did not change. If git fails,
+  Duxit now says so.
+- The agent hooks also check `git -C <folder> push` and `git -c <setting> push`, and refuse
+  `npx @duxit/cli accept` and `npx duxit@latest accept`, also for `baseline` and `init`.
+- The stop hooks no longer fail in a project that is not in a git repository.
+- `duxit check | head` no longer prints a crash message. It exits with 141, like other commands.
+- `duxit.json` and the other JSON files that Duxit reads can start with a byte order mark.
+- `duxit/i18n-id-exists` and other rules that read project files skip `node_modules`, also
+  without a `.gitignore`. A glob that names `node_modules` still reads it.
+- `duxit init --agent claude` checks `.claude/settings.json` before it creates `duxit.json`.
+- `duxit mcp` resolves `..` in a path whose folder does not exist yet.
+- The GitHub Action reads all lines of a multi-line `args`, not only the first.
+- `duxit/reduced-motion` accepts `none` and `paused` in capitals.
+
 ## 1.0.0-rc.3
 
 The third release candidate for 1.0.0. Install it with `npm i -D @duxit/cli@next`:

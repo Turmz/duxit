@@ -76,7 +76,7 @@ fn reply(cwd: &Path, proposal_root: Option<&Path>, msg: Value) -> Option<Value> 
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "duxit", "version": duxit_core::VERSION},
-                "instructions": "duxit checks TypeScript, Angular templates and SCSS against the project's rules. Before you write a file, call rules_for_file; after a draft, call check with its text.",
+                "instructions": "duxit checks JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS against the project's rules. Before you write a file, call rules_for_file; after a draft, call check with its text.",
             })
         }
         "ping" => json!({}),
@@ -181,7 +181,7 @@ fn propose(root: Option<&Path>, args: &Value) -> Result<String, Error> {
 
 /// The project around `path`, its root-relative name and the absolute path.
 fn project_for(cwd: &Path, path: Result<&str, Error>) -> Result<(Project, String, PathBuf), Error> {
-    let path = cwd.join(path?);
+    let path = crate::agent::lexical(&cwd.join(path?));
     // The file may not exist yet: find the project from its nearest folder.
     let dir = path
         .ancestors()

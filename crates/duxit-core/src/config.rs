@@ -85,7 +85,7 @@ pub fn init_config(angular: bool) -> String {
 impl Config {
     /// Parse and validate `duxit.json` text. `what` names the file in errors.
     pub fn parse(text: &str, what: &str) -> Result<Self> {
-        let mut value: serde_json::Value = serde_json::from_str(text)
+        let mut value: serde_json::Value = serde_json::from_str(crate::no_bom(text))
             .map_err(|e| Error::new(format!("{what}: not valid JSON: {e}")))?;
         if value.get("packs").is_some() {
             return Err(Error::new(format!(

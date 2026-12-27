@@ -350,8 +350,7 @@ impl Index {
     /// Outside a Git worktree the disk walk alone determines eligibility.
     fn tracked_paths(&self) -> &BTreeSet<PathBuf> {
         self.tracked.get_or_init(|| {
-            let Ok(output) = std::process::Command::new("git")
-                .current_dir(&self.root)
+            let Ok(output) = crate::git_command(&self.root)
                 .args(["ls-files", "--cached", "-z", "--", "."])
                 .output()
             else {
@@ -470,8 +469,8 @@ impl Index {
         {
             return Vec::new();
         }
-        let mut git = std::process::Command::new("git");
-        git.current_dir(&self.root).args([
+        let mut git = crate::git_command(&self.root);
+        git.args([
             "ls-files",
             "--others",
             "--ignored",
@@ -522,6 +521,14 @@ impl Index {
                 .take_while(|part| !part.contains(['*', '?', '[', '{']))
                 .collect();
             let start = self.root.join(&prefix);
+            // Installed packages are not part of the project, unless the glob
+            // names them. A project does not always have a `.gitignore`.
+            let installed = |path: &Path| {
+                !g.contains("node_modules")
+                    && path
+                        .strip_prefix(&start)
+                        .is_ok_and(|p| p.iter().any(|c| c == "node_modules"))
+            };
             if self
                 .snapshot
                 .as_ref()
@@ -546,6 +553,7 @@ impl Index {
                     if !suffix
                         .components()
                         .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+                        && !installed(path)
                         && matcher.is_match(self.rel(path))
                         && (self.snapshot.is_some()
                             || path.symlink_metadata().is_ok_and(|m| m.is_file()))
@@ -557,8 +565,10 @@ impl Index {
                     continue;
                 }
             }
+            let named = g.contains("node_modules");
             for entry in ignore::WalkBuilder::new(&start)
                 .require_git(false)
+                .filter_entry(move |e| named || e.depth() == 0 || e.file_name() != "node_modules")
                 .build()
                 .flatten()
             {
@@ -837,7 +847,8 @@ fn ts_paths(root: &Path, read: impl Fn(&Path) -> Option<String>) -> Vec<(String,
     else {
         return Vec::new();
     };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&strip_jsonc(&text)) else {
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&strip_jsonc(crate::no_bom(&text)))
+    else {
         return Vec::new();
     };
     let options = &json["compilerOptions"];

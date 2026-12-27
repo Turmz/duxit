@@ -231,6 +231,10 @@ fn a_bad_line_does_not_stop_the_server() {
     stdin
         .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n")
         .unwrap();
+    // `new/` does not exist yet.
+    let check = json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+        "params": {"name": "rules_for_file", "arguments": {"path": "new/../a.css"}}});
+    writeln!(stdin, "{check}").unwrap();
     drop(stdin);
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
@@ -241,6 +245,8 @@ fn a_bad_line_does_not_stop_the_server() {
         .collect();
     assert_eq!(replies[0]["error"]["code"], -32700);
     assert_eq!(replies[1]["id"], 7);
+    let text = &replies[2]["result"]["content"][0]["text"];
+    assert_eq!(text, "No duxit rules apply to a.css.");
 }
 
 const RULE: &str = "---\nid: team/no-marquee\nseverity: error\n---\nNo marquee.\n\n```check\ntemplate.element: marquee\n```\n\n```fail\n<marquee>x</marquee>\n```\n\n```pass\n<p>x</p>\n```\n";
