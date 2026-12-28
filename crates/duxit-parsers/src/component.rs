@@ -139,7 +139,15 @@ impl Component {
             .declaration_spans
             .extend(sheet.declaration_spans.into_iter().map(|s| s.shift(offset)));
         append_shifted!(px);
-        append_shifted!(hover_rules);
+        styles
+            .hover_rules
+            .extend(sheet.hover_rules.into_iter().map(|mut h| {
+                h.span = h.span.shift(offset);
+                for p in &mut h.properties {
+                    p.span = p.span.shift(offset);
+                }
+                h
+            }));
         styles.sets_root_font_size |= sheet.sets_root_font_size;
         styles.media_hover_none |= sheet.media_hover_none;
         styles.media_reduced_motion |= sheet.media_reduced_motion;

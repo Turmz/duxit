@@ -266,7 +266,7 @@ mod tests {
                 "line 13: `pass` fixture was flagged at 1:4"
             ]
         );
-        let t = run(&format!("{HEAD}```pass\n<p>\n```\n"));
+        let t = run(&format!("{HEAD}```pass\n<div>\n```\n"));
         assert!(
             t.failures.iter().any(|f| f.contains("syntax error")),
             "{:?}",

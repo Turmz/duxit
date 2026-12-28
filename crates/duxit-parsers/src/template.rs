@@ -208,16 +208,31 @@ pub(crate) fn opening_tag(node: &biome_html_syntax::HtmlSyntaxNode, src: &str) -
     })
 }
 
-/// Parse an Angular template.
+/// Parse an HTML file: a page, an Angular template or a server-side template.
 pub fn parse(src: &str) -> Template {
-    crate::catch_panic(|| parse_inner(src)).unwrap_or_else(|| Template {
+    parse_as(src, false)
+}
+
+/// Parse a template that only Angular reads.
+pub fn parse_component(src: &str) -> Template {
+    parse_as(src, true)
+}
+
+fn parse_as(src: &str, angular: bool) -> Template {
+    crate::catch_panic(|| parse_inner(src, angular)).unwrap_or_else(|| Template {
         errors: vec![crate::parser_crashed()],
         ..Default::default()
     })
 }
 
-fn parse_inner(src: &str) -> Template {
-    let (masked, blocks, interpolations) = mask(src);
+fn parse_inner(src: &str, angular: bool) -> Template {
+    let html_only = if angular {
+        None
+    } else {
+        without_template_code(src)
+    };
+    let html_only = html_only.as_deref().unwrap_or(src);
+    let (masked, blocks, interpolations) = mask(html_only);
     let mut expressions = interpolations;
     let let_errors = blocks
         .iter()
@@ -228,8 +243,24 @@ fn parse_inner(src: &str) -> Template {
         });
     let mut errors: Vec<SyntaxError> = let_errors.collect();
     let source = biome_languages::html::HtmlFileSource::angular();
-    let parse =
-        biome_html_parser::parse_html(&masked, biome_html_parser::HtmlParserOptions::from(&source));
+    let html = |text: &str| {
+        let options = biome_html_parser::HtmlParserOptions::from(&source);
+        biome_html_parser::parse_html(text, options)
+    };
+    let mut parse = html(&masked);
+    // HTML allows `<li>a<li>b`, but Biome wants every closing tag.
+    let mut closed = src.to_owned();
+    let mut added = Vec::new();
+    if parse.has_errors() {
+        let tags = implied_closing_tags(&masked, html_only, &blocks, angular);
+        let full = html(&tags.insert(&masked));
+        if full.diagnostics().len() < parse.diagnostics().len() {
+            parse = full;
+            closed = tags.insert(src);
+            added = tags.offsets();
+        }
+    }
+    let back = |s: Span| Span::new(original(&added, s.start), original(&added, s.end));
     let mut elements = Vec::new();
     for node in parse.syntax().descendants() {
         if !matches!(
@@ -238,10 +269,16 @@ fn parse_inner(src: &str) -> Template {
         ) {
             continue;
         }
-        if let Some(el) = opening_tag(&node, src) {
+        if let Some(mut el) = opening_tag(&node, &closed) {
+            el.span = back(el.span);
+            el.parent_start = el.parent_start.map(|p| original(&added, p));
+            for attr in &mut el.attrs {
+                attr.span = back(attr.span);
+                attr.value_span = attr.value_span.map(back);
+            }
             for attr in &el.attrs {
                 if let Some(v) = attr.value_span {
-                    attr_expressions(src, &attr.name, v, &mut expressions);
+                    attr_expressions(html_only, &attr.name, v, &mut expressions);
                 }
             }
             elements.push(el);
@@ -249,7 +286,7 @@ fn parse_inner(src: &str) -> Template {
     }
     errors.extend(parse.diagnostics().iter().map(|d| SyntaxError {
         message: d.message.to_string(),
-        span: d.span().map(span),
+        span: d.span().map(|r| back(span(r))),
     }));
     for b in &blocks {
         let bytes = src.as_bytes();
@@ -282,6 +319,365 @@ fn parse_inner(src: &str) -> Template {
         blocks,
         errors,
         expressions,
+    }
+}
+
+/// Blank what a server-side template language (Liquid, Jinja, Twig, Go,
+/// Handlebars) reads: front matter, `{% ... %}`, `{{ ... }}` and `{# ... #}`.
+/// `None`: the file is not such a template, and `{{ ... }}` is Angular.
+fn without_template_code(src: &str) -> Option<String> {
+    let b = src.as_bytes();
+    let front = front_matter_end(src);
+    if front == 0 && !src.contains("{%") && !src.split("{{").skip(1).any(server_side) {
+        return None;
+    }
+    let mut out = b.to_vec();
+    blank(&mut out, 0, front);
+    let mut i = front;
+    // With no closing mark ahead, do not look for it again: a long line can
+    // have many `{#`.
+    let mut missing: Vec<&[u8]> = vec![b""];
+    while let Some(open) = find(b, i, b"{") {
+        let close: &[u8] = match b.get(open + 1) {
+            Some(b'%') => b"%}",
+            Some(b'{') => b"}}",
+            Some(b'#') => b"#}",
+            _ => b"",
+        };
+        let end = (!missing.contains(&close))
+            .then(|| find(b, open + 2, close))
+            .flatten();
+        let Some(end) = end else {
+            if !missing.contains(&close) {
+                missing.push(close);
+            }
+            i = open + 1;
+            continue;
+        };
+        let mut end = end + 2;
+        // `{{{ raw }}}` in Handlebars.
+        if b[open..].starts_with(b"{{{") && b.get(end) == Some(&b'}') {
+            end += 1;
+        }
+        // Not HTML, but a comment or an example to show.
+        let tag = src[open + 2..end].trim_start_matches(['-', ' ']);
+        for name in ["comment", "highlight"] {
+            let last = if name == "comment" {
+                b"endcomment".as_slice()
+            } else {
+                b"endhighlight"
+            };
+            if close == b"%}"
+                && tag.split([' ', '-', '%']).next() == Some(name)
+                && !missing.contains(&last)
+            {
+                match find(b, end, last).and_then(|at| find(b, at, b"%}")) {
+                    Some(at) => end = at + 2,
+                    None => missing.push(last),
+                }
+            }
+        }
+        blank(&mut out, open, end);
+        if matches!(b[..open], [.., b'<'] | [.., b'<', b'/']) {
+            // `<{{ tag }}>` needs a name. One letter: `</{{tag}}>` can have
+            // other spaces.
+            out[open] = b'x';
+        } else if in_unquoted_value(&out[..open]) {
+            // `href=/{{ slug }}/` is one value.
+            for c in out[open..end].iter_mut().filter(|c| **c == b' ') {
+                *c = b'x';
+            }
+        }
+        i = end;
+    }
+    // Only whole characters were replaced: a change starts and ends at ASCII.
+    Some(String::from_utf8(out).expect("masking keeps UTF-8"))
+}
+
+/// Can Angular not read the interpolation that starts with this text? So it
+/// is Go or Handlebars. `{{ end }}` and `{{- x }}` alone are valid in both.
+fn server_side(code: &str) -> bool {
+    let code = code.strip_prefix('-').unwrap_or(code);
+    let word = code.trim_start();
+    code.starts_with(['#', '/', '>'])
+        || word.starts_with("if ")
+        || word
+            .strip_prefix('.')
+            .is_some_and(|w| w.starts_with(|c: char| c.is_ascii_alphabetic()))
+        || ["range", "with", "define", "block", "template", "partial"]
+            .iter()
+            .filter_map(|w| word.strip_prefix(w)?.strip_prefix(' '))
+            .any(|rest| rest.starts_with(['.', '"', '$']))
+}
+
+/// Does `b` end in an attribute value without quotes?
+fn in_unquoted_value(b: &[u8]) -> bool {
+    // The limit keeps a long line with many `{{` fast.
+    b.iter()
+        .rev()
+        .take(512)
+        .take_while(|c| !c.is_ascii_whitespace() && !b"\"'<>".contains(c))
+        .any(|c| *c == b'=')
+}
+
+/// The end of the front matter of Jekyll, Hugo and similar tools: a first
+/// line `---`, up to the next one. 0 if there is none.
+fn front_matter_end(src: &str) -> usize {
+    let fence = |line: &str| line.trim_end() == "---";
+    let mut lines = src.split_inclusive('\n');
+    // A byte order mark can come first.
+    let first = lines.next();
+    let Some(first) = first.filter(|l| fence(l.trim_start_matches('\u{feff}'))) else {
+        return 0;
+    };
+    let mut end = first.len();
+    for line in lines {
+        end += line.len();
+        if fence(line) {
+            return end;
+        }
+    }
+    0
+}
+
+/// Changes that make implied closing tags explicit: at this offset, replace
+/// this many bytes with this text. In source order.
+struct Tags(Vec<(usize, usize, String)>);
+
+impl Tags {
+    fn insert(&self, src: &str) -> String {
+        let mut out = String::with_capacity(src.len());
+        let mut at = 0;
+        for (from, len, text) in &self.0 {
+            out.push_str(&src[at..*from]);
+            out.push_str(text);
+            at = from + len;
+        }
+        out + &src[at..]
+    }
+
+    fn offsets(&self) -> Vec<Added> {
+        let mut shift = 0;
+        let mut out = Vec::with_capacity(self.0.len());
+        for (from, len, text) in &self.0 {
+            let start = from + shift;
+            shift += text.len() - len;
+            out.push(Added {
+                start,
+                end: start + text.len(),
+                source: from + len,
+            });
+        }
+        out
+    }
+}
+
+/// A change in the text that [`Tags::insert`] made.
+struct Added {
+    /// Where the added text starts and ends there.
+    start: usize,
+    end: usize,
+    /// The offset in the source.
+    source: usize,
+}
+
+/// The source offset of `at`, an offset in the text with the changes.
+fn original(added: &[Added], at: usize) -> usize {
+    match added[..added.partition_point(|a| a.start < at)].last() {
+        None => at,
+        Some(a) if at < a.end => a.source,
+        Some(a) => at - a.end + a.source,
+    }
+}
+
+/// Find the closing tags that HTML lets an author leave out, by the rules in
+/// <https://html.spec.whatwg.org/multipage/syntax.html#optional-tags>.
+///
+/// `blocks` are the Angular blocks that `masked` has no more; `src` still has
+/// their `}`. `angular`: only what Angular's compiler accepts.
+fn implied_closing_tags(masked: &str, src: &str, blocks: &[Block], angular: bool) -> Tags {
+    // More open elements in a row that need no closing tag are not real code.
+    const DEPTH: usize = 32;
+    // A block in `open`: no tag in it closes an element outside it.
+    const BLOCK: &str = "{";
+    let b = masked.as_bytes();
+    let ends = |name: &str| ends_by_itself(&name.to_ascii_lowercase(), angular);
+    let mut tags = Tags(Vec::new());
+    // Names as written: the parser wants the same in the closing tag.
+    let mut open: Vec<&str> = Vec::new();
+    // Close the elements from index `from`.
+    let close = |open: &mut Vec<&str>, from: usize, at: usize, tags: &mut Tags| {
+        for name in open.drain(from..).rev() {
+            tags.0.push((at, 0, format!("</{name}>")));
+        }
+    };
+    let mut blocks = blocks.iter().filter(|b| b.name != "let").peekable();
+    let mut i = 0;
+    while i < b.len() {
+        if let Some(block) = blocks.next_if(|block| block.span.start <= i) {
+            open.push(BLOCK);
+            i = i.max(block.span.end);
+        } else if src.as_bytes()[i] == b'}' && b[i] == b' ' {
+            let skip = open.iter().rev().take_while(|o| ends(o)).count();
+            let from = open.len() - skip;
+            close(&mut open, from, i, &mut tags);
+            // With an unclosed `<div>` in the block, leave the error to the parser.
+            if let Some(at) = open.iter().rposition(|o| *o == BLOCK) {
+                open.truncate(at);
+            }
+            i += 1;
+        } else if b[i..].starts_with(b"<!--") {
+            i = find(b, i + 4, b"-->").map_or(b.len(), |e| e + 3);
+        } else if b[i] == b'<' && b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+            let name_end = scan_name(b, i + 1);
+            let written = &masked[i + 1..name_end];
+            let name = written.to_ascii_lowercase();
+            let end = tag_end(b, name_end);
+            let ended = open
+                .iter()
+                .map(|o| o.to_ascii_lowercase())
+                .enumerate()
+                .rev()
+                .take(DEPTH)
+                .take_while(|(_, o)| ends_by_itself(o, angular) || ends_before(o, &name, angular))
+                .filter(|(_, o)| ends_before(o, &name, angular))
+                .last();
+            if let Some((from, _)) = ended {
+                close(&mut open, from, i, &mut tags);
+            }
+            i = end;
+            if b[end - 1] == b'>' && b[end - 2] != b'/' && !VOID.contains(&name.as_str()) {
+                if matches!(name.as_str(), "textarea" | "script" | "style" | "title") {
+                    let text = format!("</{name}");
+                    i = find_ci(b, i, text.as_bytes()).unwrap_or(b.len());
+                }
+                open.push(written);
+            }
+        } else if b[i] == b'<' && b.get(i + 1) == Some(&b'/') {
+            let name_end = scan_name(b, i + 2);
+            let name = &masked[i + 2..name_end];
+            let end = tag_end(b, name_end);
+            let skip = open
+                .iter()
+                .rev()
+                .take(DEPTH)
+                .take_while(|o| !o.eq_ignore_ascii_case(name) && ends(o))
+                .count();
+            let at = open.len() - skip;
+            if at > 0 && open[at - 1].eq_ignore_ascii_case(name) {
+                close(&mut open, at, i, &mut tags);
+                open.pop();
+            } else if !angular
+                && ["html", "head", "body"]
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(name))
+            {
+                // Their opening tags are optional too.
+                tags.0.push((i, end - i, " ".repeat(end - i)));
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    let rest = open.iter().rev().take_while(|o| ends(o)).count();
+    let from = open.len() - rest;
+    close(&mut open, from, b.len(), &mut tags);
+    tags
+}
+
+const VOID: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
+
+/// Can the closing tag of this element be left out before the end of its
+/// parent? Angular's compiler has a shorter list than HTML.
+fn ends_by_itself(name: &str, angular: bool) -> bool {
+    if angular
+        && matches!(
+            name,
+            "html" | "head" | "body" | "dt" | "colgroup" | "caption" | "thead"
+        )
+    {
+        return false;
+    }
+    matches!(
+        name,
+        "html"
+            | "head"
+            | "body"
+            | "li"
+            | "dt"
+            | "dd"
+            | "p"
+            | "rt"
+            | "rp"
+            | "optgroup"
+            | "option"
+            | "colgroup"
+            | "caption"
+            | "thead"
+            | "tbody"
+            | "tfoot"
+            | "tr"
+            | "td"
+            | "th"
+    )
+}
+
+/// Does the opening tag `next` end the element `open`?
+fn ends_before(open: &str, next: &str, angular: bool) -> bool {
+    match open {
+        "head" | "caption" | "colgroup" if angular => false,
+        "head" => next == "body",
+        "li" => next == "li",
+        "dt" | "dd" => matches!(next, "dt" | "dd"),
+        "rt" | "rp" => matches!(next, "rt" | "rp"),
+        "option" => matches!(next, "option" | "optgroup" | "hr"),
+        "optgroup" => matches!(next, "optgroup" | "hr"),
+        "caption" | "colgroup" => {
+            matches!(next, "colgroup" | "thead" | "tbody" | "tfoot" | "tr")
+        }
+        "thead" | "tbody" | "tfoot" => matches!(next, "thead" | "tbody" | "tfoot"),
+        "tr" => matches!(next, "tr" | "thead" | "tbody" | "tfoot"),
+        "td" | "th" => matches!(next, "td" | "th" | "tr" | "thead" | "tbody" | "tfoot"),
+        "p" => matches!(
+            next,
+            "address"
+                | "article"
+                | "aside"
+                | "blockquote"
+                | "details"
+                | "dialog"
+                | "div"
+                | "dl"
+                | "fieldset"
+                | "figcaption"
+                | "figure"
+                | "footer"
+                | "form"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "header"
+                | "hgroup"
+                | "hr"
+                | "main"
+                | "menu"
+                | "nav"
+                | "ol"
+                | "p"
+                | "pre"
+                | "search"
+                | "section"
+                | "table"
+                | "ul"
+        ),
+        _ => false,
     }
 }
 
@@ -687,6 +1083,122 @@ fn find_ci(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn implied_closing_tags_are_no_error() {
+        let src = "<!doctype html>\n<title>é</title>\n</head>\n<ul class=\"a\">\n<li>é<li [b]=\"c()\"><p>x<p>y\n</ul>\n\
+                   <table><tr><td>1<th>2<tr><td>3</table><p>To<p>\n<div (click)=\"d()\"></div>\n\
+                   <select><option>a<option>b</select><dl><dt>a<dd>b</dl></body>";
+        let t = parse(src);
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        for el in &t.elements {
+            assert!(src[el.span.start..].starts_with(&format!("<{}", el.name)));
+            assert!(src[..el.span.end].ends_with('>'), "{el:?}");
+        }
+        let texts: Vec<_> = t.expressions.iter().map(|s| &src[s.start..s.end]).collect();
+        assert_eq!(texts, ["c()", "d()"]);
+        // Both items are in the list, not in each other.
+        let list = t.elements.iter().find(|e| e.name == "ul").unwrap();
+        let items = t.elements.iter().filter(|e| e.name == "li");
+        assert!(items.clone().count() == 2);
+        assert!(
+            items
+                .clone()
+                .all(|e| e.parent_start == Some(list.span.start))
+        );
+        // Real mistakes stay, at their place in the source.
+        let src = "<ul><li>a<li>b</ul><div><span></div>";
+        let e = &parse(src).errors[0];
+        assert_eq!(e.span.unwrap().start, src.find("</div>").unwrap(), "{e:?}");
+        assert!(!parse("<div><p>a").errors.is_empty());
+    }
+
+    #[test]
+    fn implied_closing_tags_follow_angular() {
+        // The second line needs an implied tag. No tag in a block closes the first `<p>`.
+        let ok = "<p>@if (f({a: 1})) { <div>a</div> <ul><li>b</ul> <li>c }</p>\n<div><p>b</div>";
+        for t in [parse(ok), parse_component(ok)] {
+            assert!(t.errors.is_empty(), "{:?}", t.errors);
+        }
+        for src in [
+            "<table><caption>a<tr><td>1</td></tr></table>",
+            "<div>a</div></body>",
+            "<dl><dt>a</dl>",
+        ] {
+            assert!(parse(src).errors.is_empty(), "{src}");
+            assert!(!parse_component(src).errors.is_empty(), "{src}");
+        }
+        let t = parse_component("<dl><dt>a<dd>b</dl><table><tr><td>1<td>2</table>");
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        assert!(!parse("@if (x) { <div> }<p>a").errors.is_empty());
+    }
+
+    #[test]
+    fn front_matter_is_no_template() {
+        let src = "---\ntitle: \"é <b>\"\n---\n<p (click)=\"a()\">x</p>";
+        let t = parse(src);
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        assert_eq!(names(&t), ["p"]);
+        assert_eq!(t.elements[0].span.start, src.find("<p").unwrap());
+        assert!(!parse("---\n<div>").errors.is_empty());
+    }
+
+    #[test]
+    fn template_code_is_no_html() {
+        for src in [
+            "<body{% if a %} class=\"b\"{% endif %}><p>é</p></body>",
+            "<a class=\"{% if x == \"é\" %}b{% endif %}\">x</a>",
+            "{% if a<b %}<div {% if a %}class=\"a\"{% else %}class=\"b\"{% endif %}>x</div>{% endif %}",
+            "---\n---\n<a href={{ url }} {{ attrs }} title=\"{{ \"a\" | t: 1, 2 }}\">x</a>",
+            "<option {{#if s}}selected{{/if}}>{{{ x }}}</option>",
+            "<a {{ if gt .A 1 }}class=\"b\"{{ end }}>x</a>",
+            "{# a <b> #}<{{ tag }} data-{% x %}=\"b\">x</{{ tag }}>",
+            "{% comment %}<a{% endcomment %}{%- highlight html -%}<!DOCTYPE{% endhighlight %}<p></p>",
+        ] {
+            let t = parse(src);
+            assert!(t.errors.is_empty(), "{src}: {:?}", t.errors);
+            assert!(t.expressions.is_empty(), "{src}: {:?}", t.expressions);
+        }
+        // Rules see the source.
+        let t = parse("<a href={% url %} class=\"{% if x == \"y\" %}b{% endif %}\">x</a>");
+        let values: Vec<_> = t.elements[0]
+            .attrs
+            .iter()
+            .map(|a| a.value.as_deref())
+            .collect();
+        assert_eq!(
+            values,
+            [Some("{% url %}"), Some("{% if x == \"y\" %}b{% endif %}")]
+        );
+        // More places for template code.
+        for src in [
+            "{% x %}<{{ tag }} class=\"a\">x</{{tag}}>",
+            "{% x %}<a href=/tags/{{ slug }}/index.html>x</a>",
+            "\u{feff}---\na: b\n---\n<p>a</p>",
+            "<P>a<P>b<UL><LI>a<LI>b</UL>",
+        ] {
+            assert!(
+                parse(src).errors.is_empty(),
+                "{src}: {:?}",
+                parse(src).errors
+            );
+        }
+        // `end` and `- x` are Angular too: the file keeps its expressions.
+        for src in [
+            "{{ start }} {{ end }}",
+            "{{- total }} {{ with ? block : range }}",
+        ] {
+            assert_eq!(parse(src).expressions.len(), 2, "{src}");
+        }
+        assert!(
+            parse("{{ .Title }} {{ range $i := .X }}")
+                .expressions
+                .is_empty()
+        );
+        // Real mistakes stay, and Angular keeps its own rules.
+        assert!(!parse("{% x %}<div><b></div>").errors.is_empty());
+        assert!(!parse("<p title=\"{{ \"a\" }}\"></p>").errors.is_empty());
+    }
 
     #[test]
     fn unterminated_let_has_no_expression() {

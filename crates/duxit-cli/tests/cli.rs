@@ -302,7 +302,7 @@ fn set_mode(_: &Path, _: u32) {}
 
 #[test]
 fn syntax_error_rule_can_be_configured() {
-    let dir = project(&[("broken/a.html", "<div><p></div>"), ("b.html", "<span>")]);
+    let dir = project(&[("broken/a.html", "<div><b></div>"), ("b.html", "<span>")]);
     let check = |config: &str| {
         write(dir.path(), "duxit.json", config);
         let out = duxit(dir.path(), &["check", "--format", "json", "--cap", "0"]);
@@ -859,7 +859,7 @@ fn syntax_error_fingerprint_follows_the_source() {
             ),
         );
     };
-    file("<div><p></div>", "<div></div>");
+    file("<div><i></div>", "<div></div>");
     let first = json(&duxit(dir.path(), &["check", "--format", "json"]));
     assert_eq!(duxit(dir.path(), &["baseline"]).status.code(), Some(0));
     // Fixed in A, the same diagnostic in B: new, so it blocks.
@@ -1878,7 +1878,7 @@ fn javascript_checks_jsx_and_respects_bundle_ignores() {
         root.join("duxit.json"),
         r#"{
         "plugins": ["@duxit/standard-rules", "@duxit/angular"],
-        "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "vendor/**"]
+        "ignore": ["vendor/**"]
     }"#,
     )
     .unwrap();
@@ -1903,6 +1903,9 @@ fn javascript_checks_jsx_and_respects_bundle_ignores() {
         problems(&report),
         [("duxit/no-join-comma".into(), "App.js".into(), 1, 28)]
     );
+    // A minified file is checked only if it is named.
+    let out = duxit(root, &["check", "chart.min.js", "--format", "json"]);
+    assert_eq!(json(&out)["summary"]["problems"], 1);
 }
 
 #[test]
@@ -3753,6 +3756,8 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
     let mut expected: Vec<Row> = before
         .into_iter()
         .filter(|r| !removed.contains(r))
+        // 1.0.0: `opacity: 0.8` on hover only dims.
+        .filter(|r| r.0 != "duxit/hover-needs-fallback")
         .collect();
     expected.extend(added);
     let sort = |mut v: Vec<Row>| {
@@ -3760,6 +3765,6 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
         v
     };
     assert_eq!(sort(after.clone()), sort(expected));
-    // Every problem the 0.4.2 baseline recorded is still baselined.
-    assert_eq!(after.iter().filter(|r| r.6).count(), 8);
+    // Every other problem the 0.4.2 baseline recorded is still baselined.
+    assert_eq!(after.iter().filter(|r| r.6).count(), 7);
 }
