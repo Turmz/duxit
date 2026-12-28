@@ -10,7 +10,6 @@
 use crate::Span;
 pub use crate::SyntaxError;
 use biome_html_syntax::HtmlSyntaxKind as K;
-use std::borrow::Cow;
 
 /// Angular block keywords (after `@`).
 pub const BLOCK_KEYWORDS: &[&str] = &[
@@ -218,7 +217,9 @@ pub fn parse(src: &str) -> Template {
 }
 
 fn parse_inner(src: &str) -> Template {
-    let (masked, blocks, interpolations) = mask(&without_front_matter(src));
+    let html_only = without_template_code(src);
+    let html_only = html_only.as_deref().unwrap_or(src);
+    let (masked, blocks, interpolations) = mask(html_only);
     let mut expressions = interpolations;
     let let_errors = blocks
         .iter()
@@ -264,7 +265,7 @@ fn parse_inner(src: &str) -> Template {
             }
             for attr in &el.attrs {
                 if let Some(v) = attr.value_span {
-                    attr_expressions(src, &attr.name, v, &mut expressions);
+                    attr_expressions(html_only, &attr.name, v, &mut expressions);
                 }
             }
             elements.push(el);
@@ -308,31 +309,84 @@ fn parse_inner(src: &str) -> Template {
     }
 }
 
-/// Blank the front matter of Jekyll, Hugo and similar tools: a first line
-/// `---`, up to the next one.
-fn without_front_matter(src: &str) -> Cow<'_, str> {
-    let mut end = 0;
-    for (i, line) in src.split_inclusive('\n').enumerate() {
-        end += line.len();
-        let fence = line.trim_end() == "---";
-        if i == 0 && !fence {
-            break;
+/// Blank what a server-side template language (Liquid, Jinja, Twig, Go,
+/// Handlebars) reads: front matter, `{% ... %}`, `{{ ... }}` and `{# ... #}`.
+/// `None`: the file is not such a template, and `{{ ... }}` is Angular.
+fn without_template_code(src: &str) -> Option<String> {
+    let b = src.as_bytes();
+    let front = front_matter_end(src);
+    let marks = ["{%", "{{- ", "{{#", "{{ end }}"];
+    if front == 0 && !marks.iter().any(|m| src.contains(m)) {
+        return None;
+    }
+    let mut out = b.to_vec();
+    blank(&mut out, 0, front);
+    let mut i = front;
+    // With no closing mark ahead, do not look for it again: a long line can
+    // have many `{#`.
+    let mut missing: Vec<&[u8]> = vec![b""];
+    while let Some(open) = find(b, i, b"{") {
+        let close: &[u8] = match b.get(open + 1) {
+            Some(b'%') => b"%}",
+            Some(b'{') => b"}}",
+            Some(b'#') => b"#}",
+            _ => b"",
+        };
+        let end = (!missing.contains(&close))
+            .then(|| find(b, open + 2, close))
+            .flatten();
+        let Some(end) = end else {
+            if !missing.contains(&close) {
+                missing.push(close);
+            }
+            i = open + 1;
+            continue;
+        };
+        let mut end = end + 2;
+        // `{{{ raw }}}` in Handlebars.
+        if b[open..].starts_with(b"{{{") && b.get(end) == Some(&b'}') {
+            end += 1;
         }
-        if i > 0 && fence {
-            let front: String = src[..end]
-                .bytes()
-                .map(|b| {
-                    if b == b'\n' || b == b'\r' {
-                        b as char
-                    } else {
-                        ' '
-                    }
-                })
-                .collect();
-            return Cow::Owned(front + &src[end..]);
+        // Not HTML, but a comment or an example to show.
+        let tag = src[open + 2..end].trim_start_matches(['-', ' ']);
+        for name in ["comment", "highlight"] {
+            if close == b"%}" && tag.split([' ', '-', '%']).next() == Some(name) {
+                let rest = &src[end..];
+                let last = rest.find(&format!("end{name}"));
+                end += last
+                    .and_then(|at| Some(at + rest[at..].find("%}")? + 2))
+                    .unwrap_or(0);
+            }
+        }
+        blank(&mut out, open, end);
+        // `href={{ url }}` still needs a value, and `<{{ tag }}>` a name.
+        if matches!(b[..open], [.., b'=' | b'<'] | [.., b'<', b'/']) {
+            for c in out[open..end].iter_mut().filter(|c| **c == b' ') {
+                *c = b'x';
+            }
+        }
+        i = end;
+    }
+    // Only whole characters were replaced: a change starts and ends at ASCII.
+    Some(String::from_utf8(out).expect("masking keeps UTF-8"))
+}
+
+/// The end of the front matter of Jekyll, Hugo and similar tools: a first
+/// line `---`, up to the next one. 0 if there is none.
+fn front_matter_end(src: &str) -> usize {
+    let fence = |line: &str| line.trim_end() == "---";
+    let mut lines = src.split_inclusive('\n');
+    let Some(first) = lines.next().filter(|l| fence(l)) else {
+        return 0;
+    };
+    let mut end = first.len();
+    for line in lines {
+        end += line.len();
+        if fence(line) {
+            return end;
         }
     }
-    Cow::Borrowed(src)
+    0
 }
 
 /// Changes that make implied closing tags explicit: at this offset, replace
@@ -979,7 +1033,39 @@ mod tests {
         assert!(t.errors.is_empty(), "{:?}", t.errors);
         assert_eq!(names(&t), ["p"]);
         assert_eq!(t.elements[0].span.start, src.find("<p").unwrap());
-        assert!(!parse("---\n<p>").errors.is_empty());
+        assert!(!parse("---\n<div>").errors.is_empty());
+    }
+
+    #[test]
+    fn template_code_is_no_html() {
+        for src in [
+            "<body{% if a %} class=\"b\"{% endif %}><p>é</p></body>",
+            "<a class=\"{% if x == \"é\" %}b{% endif %}\">x</a>",
+            "{% if a<b %}<div {% if a %}class=\"a\"{% else %}class=\"b\"{% endif %}>x</div>{% endif %}",
+            "---\n---\n<a href={{ url }} {{ attrs }} title=\"{{ \"a\" | t: 1, 2 }}\">x</a>",
+            "<option {{#if s}}selected{{/if}}>{{{ x }}}</option>",
+            "<a {{ if gt .A 1 }}class=\"b\"{{ end }}>x</a>",
+            "{# a <b> #}<{{ tag }} data-{% x %}=\"b\">x</{{ tag }}>",
+            "{% comment %}<a{% endcomment %}{%- highlight html -%}<!DOCTYPE{% endhighlight %}<p></p>",
+        ] {
+            let t = parse(src);
+            assert!(t.errors.is_empty(), "{src}: {:?}", t.errors);
+            assert!(t.expressions.is_empty(), "{src}: {:?}", t.expressions);
+        }
+        // Rules see the source.
+        let t = parse("<a href={% url %} class=\"{% if x == \"y\" %}b{% endif %}\">x</a>");
+        let values: Vec<_> = t.elements[0]
+            .attrs
+            .iter()
+            .map(|a| a.value.as_deref())
+            .collect();
+        assert_eq!(
+            values,
+            [Some("{% url %}"), Some("{% if x == \"y\" %}b{% endif %}")]
+        );
+        // Real mistakes stay, and Angular keeps its own rules.
+        assert!(!parse("{% x %}<div><b></div>").errors.is_empty());
+        assert!(!parse("<p title=\"{{ \"a\" }}\"></p>").errors.is_empty());
     }
 
     #[test]

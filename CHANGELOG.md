@@ -9,8 +9,8 @@
 - Folder scans skip minified files, such as `app.min.js` and `site.min.css`. To check
   one, name it: `duxit check app.min.js`.
 - Fewer false syntax errors, found on 21 more public projects:
-  - HTML with front matter, as in Jekyll and Hugo. Liquid tags such as `{% if %}` inside
-    a tag still give one.
+  - HTML with front matter or template code, as in Jekyll, Hugo, Django and Twig:
+    `<body{% if dark %} class="dark"{% endif %}>`. Duxit skips the template code.
   - HTML without the closing tags that the standard makes optional, such as `<li>a<li>b`.
     A missing `</div>` is still an error.
   - `:host-context(.a .b)` in Angular styles.

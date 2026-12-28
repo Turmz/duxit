@@ -63,7 +63,7 @@ The table below also has changes that the fixture does not cover.
 | The fingerprint of `duxit/syntax-error` uses only the source lines, not the message. | 0.6.0 | **Can add blocking errors once**, if you set this rule to `error` and baselined such errors. Run `duxit baseline` again. |
 | `duxit/no-px` is in its own plugin, `@duxit/no-px`. | 1.0.0 | It no longer runs until you add the plugin. See [From 0.6.0](#from-060). |
 | Six new rules, such as `duxit/img-alt`. | 1.0.0 | More warnings. They do not block. |
-| Folder scans skip minified files, such as `app.min.js`. A hover that only dims, front matter and implied closing tags are no longer reported. | 1.0.0 | Fewer findings. Name a minified file to check it. |
+| Folder scans skip minified files, such as `app.min.js`. A hover that only dims, front matter, template code such as `{% if %}` and implied closing tags are no longer reported. | 1.0.0 | Fewer findings. Name a minified file to check it. |
 
 See the [changelog](../CHANGELOG.md) for every change.
 
