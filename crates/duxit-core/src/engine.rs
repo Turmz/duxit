@@ -886,7 +886,7 @@ fn json_type(v: &serde_json::Value) -> &'static str {
 }
 
 /// `app.min.js`, `site.min.css`: a tool made it, so nobody fixes it by hand.
-fn minified(path: &Path) -> bool {
+pub fn minified(path: &Path) -> bool {
     path.file_stem()
         .and_then(|s| Path::new(s).extension())
         .is_some_and(|e| e == "min")
@@ -994,7 +994,7 @@ pub(crate) fn parse_file(
             }
             for tpl in std::mem::take(&mut m.templates) {
                 templates.push(Parsed {
-                    template: template::parse(tpl.text()),
+                    template: template::parse_component(tpl.text()),
                     inline: Some(tpl),
                 });
             }
@@ -1032,7 +1032,11 @@ pub(crate) fn parse_file(
         }
         "html" => templates.push(Parsed {
             inline: None,
-            template: template::parse(src),
+            template: if rel.ends_with(".component.html") {
+                template::parse_component(src)
+            } else {
+                template::parse(src)
+            },
         }),
         "scss" | "css" => {
             let s = scss::stylesheet_as(src, extension(rel) == "scss");

@@ -123,7 +123,7 @@ Folder scans also skip files that `.gitignore` names and folders that start with
 a dot. To check one, such as `.vitepress` or `.storybook`, name it too:
 `duxit check . docs/.vitepress`.
 
-Folder scans skip minified files, such as `app.min.js` and `site.min.css`. To check one,
+Folder scans and `--changed` skip minified files, such as `app.min.js` and `site.min.css`. To check one,
 name it. Other committed bundles and third-party files can slow checks and trigger new
 errors in strict mode. Add them to the top-level `ignore` list in `duxit.json`:
 

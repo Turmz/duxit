@@ -10,7 +10,7 @@ pub mod windsurf;
 use crate::Agent;
 
 use duxit_core::baseline::BASELINE_FILE;
-use duxit_core::engine::{EXTENSIONS, Project, find_root};
+use duxit_core::engine::{EXTENSIONS, Project, find_root, minified};
 use duxit_core::index::Snapshot;
 use duxit_core::policy::Phase;
 use duxit_core::{CONFIG_FILE, Error, RULES_DIR, report};
@@ -540,6 +540,8 @@ pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
                 && p.extension()
                     .and_then(|e| e.to_str())
                     .is_some_and(|e| EXTENSIONS.contains(&e))
+                // `duxit baseline` does not record them.
+                && !minified(p)
         })
         .collect())
 }
