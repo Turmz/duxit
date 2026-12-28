@@ -10,6 +10,7 @@
 use crate::Span;
 pub use crate::SyntaxError;
 use biome_html_syntax::HtmlSyntaxKind as K;
+use std::borrow::Cow;
 
 /// Angular block keywords (after `@`).
 pub const BLOCK_KEYWORDS: &[&str] = &[
@@ -217,7 +218,7 @@ pub fn parse(src: &str) -> Template {
 }
 
 fn parse_inner(src: &str) -> Template {
-    let (masked, blocks, interpolations) = mask(src);
+    let (masked, blocks, interpolations) = mask(&without_front_matter(src));
     let mut expressions = interpolations;
     let let_errors = blocks
         .iter()
@@ -228,8 +229,24 @@ fn parse_inner(src: &str) -> Template {
         });
     let mut errors: Vec<SyntaxError> = let_errors.collect();
     let source = biome_languages::html::HtmlFileSource::angular();
-    let parse =
-        biome_html_parser::parse_html(&masked, biome_html_parser::HtmlParserOptions::from(&source));
+    let html = |text: &str| {
+        let options = biome_html_parser::HtmlParserOptions::from(&source);
+        biome_html_parser::parse_html(text, options)
+    };
+    let mut parse = html(&masked);
+    // HTML allows `<li>a<li>b`, but Biome wants every closing tag.
+    let mut closed = src.to_owned();
+    let mut added = Vec::new();
+    if parse.has_errors() {
+        let tags = implied_closing_tags(&masked);
+        let full = html(&tags.insert(&masked));
+        if full.diagnostics().len() < parse.diagnostics().len() {
+            parse = full;
+            closed = tags.insert(src);
+            added = tags.offsets();
+        }
+    }
+    let back = |s: Span| Span::new(original(&added, s.start), original(&added, s.end));
     let mut elements = Vec::new();
     for node in parse.syntax().descendants() {
         if !matches!(
@@ -238,7 +255,13 @@ fn parse_inner(src: &str) -> Template {
         ) {
             continue;
         }
-        if let Some(el) = opening_tag(&node, src) {
+        if let Some(mut el) = opening_tag(&node, &closed) {
+            el.span = back(el.span);
+            el.parent_start = el.parent_start.map(|p| original(&added, p));
+            for attr in &mut el.attrs {
+                attr.span = back(attr.span);
+                attr.value_span = attr.value_span.map(back);
+            }
             for attr in &el.attrs {
                 if let Some(v) = attr.value_span {
                     attr_expressions(src, &attr.name, v, &mut expressions);
@@ -249,7 +272,7 @@ fn parse_inner(src: &str) -> Template {
     }
     errors.extend(parse.diagnostics().iter().map(|d| SyntaxError {
         message: d.message.to_string(),
-        span: d.span().map(span),
+        span: d.span().map(|r| back(span(r))),
     }));
     for b in &blocks {
         let bytes = src.as_bytes();
@@ -282,6 +305,238 @@ fn parse_inner(src: &str) -> Template {
         blocks,
         errors,
         expressions,
+    }
+}
+
+/// Blank the front matter of Jekyll, Hugo and similar tools: a first line
+/// `---`, up to the next one.
+fn without_front_matter(src: &str) -> Cow<'_, str> {
+    let mut end = 0;
+    for (i, line) in src.split_inclusive('\n').enumerate() {
+        end += line.len();
+        let fence = line.trim_end() == "---";
+        if i == 0 && !fence {
+            break;
+        }
+        if i > 0 && fence {
+            let front: String = src[..end]
+                .bytes()
+                .map(|b| {
+                    if b == b'\n' || b == b'\r' {
+                        b as char
+                    } else {
+                        ' '
+                    }
+                })
+                .collect();
+            return Cow::Owned(front + &src[end..]);
+        }
+    }
+    Cow::Borrowed(src)
+}
+
+/// Changes that make implied closing tags explicit: at this offset, replace
+/// this many bytes with this text. In source order.
+struct Tags(Vec<(usize, usize, String)>);
+
+impl Tags {
+    fn insert(&self, src: &str) -> String {
+        let mut out = String::with_capacity(src.len());
+        let mut at = 0;
+        for (from, len, text) in &self.0 {
+            out.push_str(&src[at..*from]);
+            out.push_str(text);
+            at = from + len;
+        }
+        out + &src[at..]
+    }
+
+    fn offsets(&self) -> Vec<Added> {
+        let mut shift = 0;
+        let mut out = Vec::with_capacity(self.0.len());
+        for (from, len, text) in &self.0 {
+            let start = from + shift;
+            shift += text.len() - len;
+            out.push(Added {
+                start,
+                end: start + text.len(),
+                source: from + len,
+            });
+        }
+        out
+    }
+}
+
+/// A change in the text that [`Tags::insert`] made.
+struct Added {
+    /// Where the added text starts and ends there.
+    start: usize,
+    end: usize,
+    /// The offset in the source.
+    source: usize,
+}
+
+/// The source offset of `at`, an offset in the text with the changes.
+fn original(added: &[Added], at: usize) -> usize {
+    match added[..added.partition_point(|a| a.start < at)].last() {
+        None => at,
+        Some(a) if at < a.end => a.source,
+        Some(a) => at - a.end + a.source,
+    }
+}
+
+/// Find the closing tags that HTML lets an author leave out, by the rules in
+/// <https://html.spec.whatwg.org/multipage/syntax.html#optional-tags>.
+fn implied_closing_tags(masked: &str) -> Tags {
+    // More open elements in a row that need no closing tag are not real code.
+    const DEPTH: usize = 32;
+    let b = masked.as_bytes();
+    let mut tags = Tags(Vec::new());
+    let mut open: Vec<String> = Vec::new();
+    // Close the elements from index `from`.
+    let close = |open: &mut Vec<String>, from: usize, at: usize, tags: &mut Tags| {
+        for name in open.drain(from..).rev() {
+            tags.0.push((at, 0, format!("</{name}>")));
+        }
+    };
+    let mut i = 0;
+    while i < b.len() {
+        if b[i..].starts_with(b"<!--") {
+            i = find(b, i + 4, b"-->").map_or(b.len(), |e| e + 3);
+        } else if b[i] == b'<' && b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+            let name_end = scan_name(b, i + 1);
+            let name = masked[i + 1..name_end].to_ascii_lowercase();
+            let end = tag_end(b, name_end);
+            let ended = open
+                .iter()
+                .enumerate()
+                .rev()
+                .take(DEPTH)
+                .take_while(|(_, o)| ends_by_itself(o))
+                .filter(|(_, o)| ends_before(o, &name))
+                .last();
+            if let Some((from, _)) = ended {
+                close(&mut open, from, i, &mut tags);
+            }
+            i = end;
+            if b[end - 1] == b'>' && b[end - 2] != b'/' && !VOID.contains(&name.as_str()) {
+                if matches!(name.as_str(), "textarea" | "script" | "style" | "title") {
+                    let text = format!("</{name}");
+                    i = find_ci(b, i, text.as_bytes()).unwrap_or(b.len());
+                }
+                open.push(name);
+            }
+        } else if b[i] == b'<' && b.get(i + 1) == Some(&b'/') {
+            let name_end = scan_name(b, i + 2);
+            let name = masked[i + 2..name_end].to_ascii_lowercase();
+            let end = tag_end(b, name_end);
+            let skip = open
+                .iter()
+                .rev()
+                .take(DEPTH)
+                .take_while(|o| **o != name && ends_by_itself(o))
+                .count();
+            let at = open.len() - skip;
+            if at > 0 && open[at - 1] == name {
+                close(&mut open, at, i, &mut tags);
+                open.pop();
+            } else if matches!(name.as_str(), "html" | "head" | "body") {
+                // Their opening tags are optional too.
+                tags.0.push((i, end - i, " ".repeat(end - i)));
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    let rest = open.iter().rev().take_while(|o| ends_by_itself(o)).count();
+    let from = open.len() - rest;
+    close(&mut open, from, b.len(), &mut tags);
+    tags
+}
+
+const VOID: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
+
+/// Can the closing tag of this element be left out?
+fn ends_by_itself(name: &str) -> bool {
+    matches!(
+        name,
+        "html"
+            | "head"
+            | "body"
+            | "li"
+            | "dt"
+            | "dd"
+            | "p"
+            | "rt"
+            | "rp"
+            | "optgroup"
+            | "option"
+            | "colgroup"
+            | "caption"
+            | "thead"
+            | "tbody"
+            | "tfoot"
+            | "tr"
+            | "td"
+            | "th"
+    )
+}
+
+/// Does the opening tag `next` end the element `open`?
+fn ends_before(open: &str, next: &str) -> bool {
+    match open {
+        "head" => next == "body",
+        "li" => next == "li",
+        "dt" | "dd" => matches!(next, "dt" | "dd"),
+        "rt" | "rp" => matches!(next, "rt" | "rp"),
+        "option" => matches!(next, "option" | "optgroup" | "hr"),
+        "optgroup" => matches!(next, "optgroup" | "hr"),
+        "caption" | "colgroup" => {
+            matches!(next, "colgroup" | "thead" | "tbody" | "tfoot" | "tr")
+        }
+        "thead" | "tbody" | "tfoot" => matches!(next, "thead" | "tbody" | "tfoot"),
+        "tr" => matches!(next, "tr" | "thead" | "tbody" | "tfoot"),
+        "td" | "th" => matches!(next, "td" | "th" | "tr" | "thead" | "tbody" | "tfoot"),
+        "p" => matches!(
+            next,
+            "address"
+                | "article"
+                | "aside"
+                | "blockquote"
+                | "details"
+                | "dialog"
+                | "div"
+                | "dl"
+                | "fieldset"
+                | "figcaption"
+                | "figure"
+                | "footer"
+                | "form"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "header"
+                | "hgroup"
+                | "hr"
+                | "main"
+                | "menu"
+                | "nav"
+                | "ol"
+                | "p"
+                | "pre"
+                | "search"
+                | "section"
+                | "table"
+                | "ul"
+        ),
+        _ => false,
     }
 }
 
@@ -687,6 +942,45 @@ fn find_ci(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn implied_closing_tags_are_no_error() {
+        let src = "<!doctype html>\n<title>é</title>\n</head>\n<ul class=\"a\">\n<li>é<li [b]=\"c()\"><p>x<p>y\n</ul>\n\
+                   <table><tr><td>1<th>2<tr><td>3</table><p>To<p>\n<div (click)=\"d()\"></div>\n\
+                   <select><option>a<option>b</select><dl><dt>a<dd>b</dl></body>";
+        let t = parse(src);
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        for el in &t.elements {
+            assert!(src[el.span.start..].starts_with(&format!("<{}", el.name)));
+            assert!(src[..el.span.end].ends_with('>'), "{el:?}");
+        }
+        let texts: Vec<_> = t.expressions.iter().map(|s| &src[s.start..s.end]).collect();
+        assert_eq!(texts, ["c()", "d()"]);
+        // Both items are in the list, not in each other.
+        let list = t.elements.iter().find(|e| e.name == "ul").unwrap();
+        let items = t.elements.iter().filter(|e| e.name == "li");
+        assert!(items.clone().count() == 2);
+        assert!(
+            items
+                .clone()
+                .all(|e| e.parent_start == Some(list.span.start))
+        );
+        // Real mistakes stay, at their place in the source.
+        let src = "<ul><li>a<li>b</ul><div><span></div>";
+        let e = &parse(src).errors[0];
+        assert_eq!(e.span.unwrap().start, src.find("</div>").unwrap(), "{e:?}");
+        assert!(!parse("<div><p>a").errors.is_empty());
+    }
+
+    #[test]
+    fn front_matter_is_no_template() {
+        let src = "---\ntitle: \"é <b>\"\n---\n<p (click)=\"a()\">x</p>";
+        let t = parse(src);
+        assert!(t.errors.is_empty(), "{:?}", t.errors);
+        assert_eq!(names(&t), ["p"]);
+        assert_eq!(t.elements[0].span.start, src.find("<p").unwrap());
+        assert!(!parse("---\n<p>").errors.is_empty());
+    }
 
     #[test]
     fn unterminated_let_has_no_expression() {

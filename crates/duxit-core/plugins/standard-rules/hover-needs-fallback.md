@@ -7,7 +7,8 @@ options:
 ---
 Touch screens have no hover. A control that only appears on `:hover` cannot be reached
 there. When a `:hover` rule reveals something (sets `opacity`, `visibility` or `display`),
-add a `@media (hover: none)` block that shows it without hover.
+add a `@media (hover: none)` block that shows it without hover. A hover that only dims, such as
+`opacity: 0.8`, is not reported unless the file also has `opacity: 0`.
 
 Option `properties`: the properties that count as "reveal".
 
@@ -48,4 +49,18 @@ builtin: hover-needs-fallback
 .list:hover::-webkit-scrollbar-thumb,
 /* Same as ::-webkit-scrollbar above */
 .list:hover .actions { visibility: visible; }
+```
+
+```pass scss
+.button:hover { opacity: 0.8; }
+.image:hover { opacity: 60% !important; }
+```
+
+```pass scss
+.hint:hover { opacity: 0; }
+```
+
+```fail scss
+.actions { opacity: 0; }
+.card:hover .actions { opacity: 0.8; }
 ```

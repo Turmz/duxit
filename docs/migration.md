@@ -40,8 +40,8 @@ The table below also has changes that the fixture does not cover.
 - `duxit.json`, rule files and plugins from 0.4.2 load without changes.
   The schema URLs stay the same.
 - The baseline format is unchanged, and so are the fingerprints of all rules
-  except `duxit/syntax-error`. All 8 problems in
-  the 0.4.2 baseline stay baselined.
+  except `duxit/syntax-error`. Of the 8 problems in the 0.4.2 baseline, 7 stay
+  baselined. Duxit no longer reports the other one (`opacity: 0.8` on hover).
 - Exit codes keep their meaning.
 
 ### Intentional changes
@@ -57,6 +57,7 @@ The table below also has changes that the fixture does not cover.
 | `duxit/no-join-comma` is a warning and skips `*.spec.*` and `*.test.*`. | 0.6.0 | Its findings no longer block. |
 | The fingerprint of `duxit/syntax-error` uses only the source lines, not the message. | 0.6.0 | **Can add blocking errors once**, if you set this rule to `error` and baselined such errors. Run `duxit baseline` again. |
 | Six new rules, such as `duxit/img-alt`. | 1.0.0 | More warnings. They do not block. |
+| Folder scans skip minified files, such as `app.min.js`. A hover that only dims, front matter and implied closing tags are no longer reported. | 1.0.0 | Fewer findings. Name a minified file to check it. |
 
 See the [changelog](../CHANGELOG.md) for every change.
 

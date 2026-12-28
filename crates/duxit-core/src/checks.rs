@@ -237,13 +237,34 @@ fn hover_needs_fallback(file: &FileCtx, options: &Options) -> Vec<Hit> {
     if reveal.is_empty() {
         reveal = vec!["opacity".into(), "visibility".into(), "display".into()];
     }
+    let opacity = |text: &str| -> Option<f64> {
+        let (name, value) = text.split_once(':')?;
+        if !name.trim().eq_ignore_ascii_case("opacity") {
+            return None;
+        }
+        let value = value.trim().trim_end_matches("!important").trim();
+        match value.strip_suffix('%') {
+            Some(percent) => percent.parse::<f64>().ok().map(|p| p / 100.),
+            None => value.parse().ok(),
+        }
+    };
+    let text = |span: duxit_parsers::Span| &file.src[span.start..span.end];
+    let hidden = sheet
+        .declarations
+        .iter()
+        .any(|d| opacity(text(d.span)) == Some(0.));
+    // `opacity: 0.8` only dims, unless the file hides something with `0`.
+    let dims = |v: f64| v == 0. || (v < 1. && !hidden);
     sheet
         .hover_rules
         .iter()
         // Touch screens show no scrollbar that a pointer can hover.
         .filter(|h| !h.scrollbar)
         .filter_map(|h| {
-            let p = h.properties.iter().find(|p| reveal.contains(p))?;
+            let p = h.properties.iter().find(|p| {
+                reveal.contains(&p.name) && !opacity(text(p.span)).is_some_and(dims)
+            })?;
+            let p = &p.name;
             Some(Hit::new(
                 h.span.start,
                 h.span.end,
