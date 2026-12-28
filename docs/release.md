@@ -105,28 +105,29 @@ packages on npm before it published the launcher.
 
 A version with a dash, such as `1.0.0-rc.3`, is published under npm's `next` tag, so
 `npm i @duxit/cli` keeps installing the last stable release. In step 5, tag `v1.0.0-rc.3` and select
-**Set as a pre-release**. Try it in a project with `npm i -D @duxit/cli@next`. For 1.0.0, change the
-version in `Cargo.toml`, `Cargo.lock` and every `npm/{duxit,cli-*}/package.json`, and make a normal
-release. Remove the release candidate note under the install command in `docs/index.html`. Then remove the old candidate from `next`, or `@duxit/cli@next` keeps installing it:
+**Set as a pre-release**. Try it in a project with `npm i -D @duxit/cli@next`. For the stable
+release, change the version in `Cargo.toml`, `Cargo.lock` and every `npm/{duxit,cli-*}/package.json`,
+and make a normal release. Then remove the old candidate from `next`, or `@duxit/cli@next` keeps
+installing it:
 
 ```sh
 npm login
 npm dist-tag rm @duxit/cli next
 ```
 
-### Checks for 1.0.0-rc.3
+### Checks for 1.0.0
 
-Run on 2026-12-25 with a release build on Linux x64, unless the row says CI.
+Run on 2026-12-28 with a release build on Linux x64, unless the row says CI.
 
 | Check | Result |
 | --- | --- |
 | All tests, clippy and rule fixtures | Pass. CI repeats them on Linux, macOS and Windows. |
 | Fresh project from a test registry (`scripts/npm-smoke.sh`) | Pass. The release rehearsal in CI runs it on all six platforms. |
 | Single-file performance test (under 100 ms) | Pass |
-| Upgrade from 0.6.0, and rollback | Only the new rules add findings, all warnings. 0.6.0 read the new baseline. |
+| Upgrade from 0.6.0, and rollback | With `@duxit/no-px` added, only the [documented changes](migration.md#from-060). 0.6.0 read the new baseline. |
 | Upgrade from 0.4.2 | Only the [documented changes](migration.md#intentional-changes) |
-| Bitwarden, ngx-admin and Angular RealWorld, compared with 0.6.0 | Bitwarden has 5 new `no-px` findings in inline styles in scripts. The new rules add 23, 15 and 7 warnings. Nothing else changed. |
-| 21 more [public projects](triage.md) | No crash, and each check takes less than 1 second. Compared with 1.0.0-rc.2, only the new rules add findings. |
+| Bitwarden, ngx-admin and Angular RealWorld, compared with 0.6.0 | Bitwarden has 5 new `no-px` findings in inline styles in scripts. The new rules add 23, 15 and 7 warnings. Bitwarden and ngx-admin each lose one false `hover-needs-fallback` warning. |
+| 42 public projects, compared with 1.0.0-rc.3 | No crash. With `@duxit/no-px` added, the only findings removed are 208 syntax errors, 54 hovers that only dim, and those in minified files. Two syntax errors are new, in files that already had one. The largest project (46,805 files) takes 3 seconds. |
 | ESLint plugin tests | Pass |
 | VS Code extension | CI runs it in a real VS Code. |
 
@@ -136,6 +137,8 @@ Run on 2026-12-25 with a release build on Linux x64, unless the row says CI.
   blocks and 1,500 nested HTML tags. Problems below that are missed. The report says that the
   file was not fully checked. For a hard failure, set
   `"duxit/syntax-error": { "severity": "error" }` under `rules`.
+- **Server-side templates.** CSS and JavaScript files with template code (`{% if %}`) still give a
+  syntax error. So does HTML where both sides of an `{% if %}` open the same element.
 - **Clients without a live session.** Cursor, Windsurf, Antigravity, Copilot in VS Code and the
   cloud, and Cline in VS Code were tested only with [replayed events](clients.md).
 - **Experimental features** are outside the [compatibility policy](compatibility.md#experimental-features).
