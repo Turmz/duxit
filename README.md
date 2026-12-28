@@ -208,7 +208,7 @@ recording a baseline in CI. See the [tested token rule](docs/examples/generated-
 
 ## Built in
 
-New projects start in advisory mode with the 17 rules of `@duxit/standard-rules`.
+New projects start in advisory mode with the 16 rules of `@duxit/standard-rules`.
 `duxit init` also adds the 3 rules of `@duxit/angular` if a `package.json` in the folder
 or above it lists `@angular/core`. No extra npm packages are needed. In an existing
 project, set the plugins in `duxit.json`.
@@ -219,15 +219,17 @@ project, set the plugins in `duxit.json`.
 }
 ```
 
-`@duxit/standard-rules` covers sizes in px (`duxit/no-px`, with a fix to `rem`), hover on touch
-screens, reduced motion, lists for people, keyboard navigation, small input text, page zoom,
-obsolete markup, JavaScript links, theme colors, translation markers, legacy animations and
+`@duxit/standard-rules` covers hover on touch screens, reduced motion, lists for people,
+keyboard navigation, small input text, page zoom, obsolete markup, JavaScript links, theme colors, translation markers, legacy animations and
 [restricted imports](docs/rules.md#standard-rules).
 For example, `<button aria-hidden="true">Save</button>` is still reachable by keyboard
 but hidden from screen readers. Remove `aria-hidden` to expose the control.
 
 `@duxit/angular` has three rules: `duxit/i18n-id-exists`, `duxit/no-legacy-control-flow`
 and `duxit/no-menu-role-without-keys`. See [docs/rules.md](docs/rules.md).
+
+To use `rem` in place of px, add `@duxit/no-px`. Its one rule,
+[`duxit/no-px`](docs/rules.md#px-sizes), is an error, and `--fix` converts exact values.
 
 For 39 opt-in design checks and a visual review checklist for agents, add
 [`@duxit/unslop`](docs/unslop.md) to your plugins.

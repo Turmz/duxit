@@ -410,7 +410,7 @@ fn init_creates_a_valid_project_once() {
     let out = duxit(dir.path(), &["test-rules"]);
     assert_eq!(out.status.code(), Some(0));
     assert!(
-        stdout(&out).ends_with("All 17 rules passed.\n"),
+        stdout(&out).ends_with("All 16 rules passed.\n"),
         "{}",
         stdout(&out)
     );
@@ -1015,7 +1015,7 @@ fn no_px_can_allow_properties() {
                .c { border: { width: 2px; top: { width: 3px; } radius: 9px; } a:hover { border: 2px; } }\n";
     let dir = pack_project(
         &[("a.scss", css)],
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px":
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px":
             {"allow": ["1px"], "allowProperties": ["border", "outline", "--line"]}}}"#,
     );
     let v = json(&duxit(
@@ -1056,7 +1056,7 @@ const css = "gap:0px"; log("0px"); config.width = "0px"; map.setProperty("gap", 
             ),
             ("c.vue", "<script>\nx.style.gap = '10px';\n</script>\n"),
         ],
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px": {"allowProperties": ["border", "--myVar"]}}}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px": {"allowProperties": ["border", "--myVar"]}}}"#,
     );
     let v = json(&duxit(
         dir.path(),
@@ -1108,7 +1108,7 @@ fn fix_turns_half_a_px_into_rem() {
             "a.css",
             ".a { letter-spacing: .5px; margin: -0.5px; }\n.b{margin:1px.5px}\n",
         )],
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}"#,
     );
     duxit(dir.path(), &["check", "--fix"]);
     assert_eq!(
@@ -1123,7 +1123,7 @@ fn fix_turns_px_into_rem_where_it_is_exact() {
                 @media (min-width: 768px) { .a { top: 0px; } }\n";
     let dir = pack_project(
         &[("a.scss", scss), ("b.scss", ".b { width: 7px; }\n")],
-        r#"{"mode": "strict", "plugins": ["@duxit/standard-rules", "@duxit/angular"],
+        r#"{"mode": "strict", "plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"],
             "rules": {"duxit/no-px": {"allow": ["1px"], "base": 16},
                       "duxit/reduced-motion": {"severity": "off"}}}"#,
     );
@@ -1288,7 +1288,7 @@ fn fix_keeps_css_math_and_sass_arithmetic_valid() {
                 html { font-size: 10px; }\n";
     let dir = pack_project(
         &[("a.scss", scss)],
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px": {"base": 10}}}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "rules": {"duxit/no-px": {"base": 10}}}"#,
     );
     let out = duxit(dir.path(), &["check", "--fix"]);
     assert_eq!(stderr(&out), "duxit: fixed 3 problems in 1 file.\n");
@@ -1745,7 +1745,7 @@ fn text_paths_are_relative_to_the_current_folder() {
             ("apps/web/a.scss", ".a { padding: 24px; }\n"),
             ("libs/ui/b.scss", ".b { margin: 8px; }\n"),
         ],
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}"#,
     );
     // Run in a subfolder: paths open on click from there.
     let out = duxit(&dir.path().join("apps/web"), &["check", "../.."]);
@@ -1774,7 +1774,7 @@ fn github_format_annotates_from_the_repository_root() {
     write(
         &root,
         "duxit.json",
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "mode": "strict"}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "mode": "strict"}"#,
     );
     write(&root, "src/a.scss", ".a {\n  padding: 24px;\n}\n");
     let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
@@ -2016,7 +2016,7 @@ fn vue_diagnostics_and_fixes_use_original_ranges() {
     std::fs::write(
         root.join("duxit.json"),
         r#"{
-        "plugins":["@duxit/standard-rules", "@duxit/angular"], "cap": 20,
+        "plugins":["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "cap": 20,
         "rules":{"duxit/no-restricted-import":{"paths":["legacy"]}}
     }"#,
     )
@@ -2156,7 +2156,7 @@ fn svelte_checks_script_blocks_markup_and_styles() {
     std::fs::write(
         root.join("duxit.json"),
         r#"{
-        "plugins":["@duxit/standard-rules", "@duxit/angular"], "cap": 20,
+        "plugins":["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "cap": 20,
         "rules":{"duxit/no-restricted-import":{"paths":["legacy"]}}
     }"#,
     )
@@ -2231,7 +2231,7 @@ ts.call: fetchData()
 fn pretty_report_groups_files_and_keeps_full_totals() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    std::fs::write(root.join("duxit.json"),r#"{"mode":"strict","plugins":["@duxit/standard-rules", "@duxit/angular"],"rules":{"duxit/no-join-comma":{"severity":"warning"}}}"#).unwrap();
+    std::fs::write(root.join("duxit.json"),r#"{"mode":"strict","plugins":["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"],"rules":{"duxit/no-join-comma":{"severity":"warning"}}}"#).unwrap();
     std::fs::write(
         root.join("booking.scss"),
         ".a { padding: 8px; }\n.b { margin: 4px; }",
@@ -2283,7 +2283,7 @@ fn interactive_report_respects_editor_and_agent_context() {
     let root = dir.path();
     std::fs::write(
         root.join("duxit.json"),
-        r#"{"plugins":["@duxit/standard-rules", "@duxit/angular"]}"#,
+        r#"{"plugins":["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}"#,
     )
     .unwrap();
     let src = ".a { /* 😀 */ padding: 8px; }";
@@ -2459,8 +2459,9 @@ fn standard_rules_are_on_for_new_projects_and_opt_in_for_existing_ones() {
     let check = || json(&duxit(root, &["check", "--format", "json", "--cap", "0"]));
     let out = check();
     let hits = problems(&out);
-    assert_eq!(hits.len(), 5, "{hits:?}");
-    assert_eq!(out["summary"]["warnings"], 5);
+    // `app.css` has px, but `duxit/no-px` is a plugin of its own.
+    assert_eq!(hits.len(), 4, "{hits:?}");
+    assert_eq!(out["summary"]["warnings"], 4);
     assert!(hits.contains(&(
         "duxit/no-positive-tabindex".into(),
         "View.tsx".into(),
@@ -2489,11 +2490,25 @@ fn standard_rules_are_on_for_new_projects_and_opt_in_for_existing_ones() {
         r#"{"plugins":["@duxit/standard-rules"],"rules":{"duxit/no-positive-tabindex":{"severity":"off"}}}"#,
     );
     let standard = problems(&check());
-    assert_eq!(standard.len(), 3, "{standard:?}");
+    assert_eq!(standard.len(), 2, "{standard:?}");
     assert!(standard.iter().all(|p| matches!(
         p.0.as_str(),
-        "duxit/no-javascript-url" | "duxit/no-nested-light-dark" | "duxit/no-px"
+        "duxit/no-javascript-url" | "duxit/no-nested-light-dark"
     )));
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/no-px"],"rules":{"duxit/img-alt":"off"}}"#,
+    );
+    let out = duxit(root, &["check", "--format", "json"]);
+    let px = problems(&json(&out));
+    assert_eq!(px, [("duxit/no-px".into(), "app.css".into(), 1, 19)]);
+    // Settings of a rule that is off say which plugin has it.
+    assert!(
+        stderr(&out).contains("add `@duxit/standard-rules` to `plugins`"),
+        "{}",
+        stderr(&out)
+    );
 }
 
 #[test]
@@ -2572,7 +2587,7 @@ fn review_input_size_alongside_safe_fix() {
     let source = "input { font-size: .875rem; padding: 8px; }\n";
     let dir = pack_project(
         &[("form.css", source)],
-        r#"{"plugins":["@duxit/standard-rules","@duxit/angular"]}"#,
+        r#"{"plugins":["@duxit/no-px", "@duxit/standard-rules","@duxit/angular"]}"#,
     );
     let root = dir.path();
     for format in ["pretty", "text"] {
@@ -3603,13 +3618,34 @@ fn checks_with_little_address_space() {
 /// Rule, path, line, column, severity, blocking, baselined.
 type Row = (String, String, u64, u64, String, bool, bool);
 
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let (from, to) = {
+            let entry = entry.unwrap();
+            (entry.path(), to.join(entry.file_name()))
+        };
+        if from.is_dir() {
+            copy(&from, &to);
+        } else {
+            std::fs::copy(from, to).unwrap();
+        }
+    }
+}
+
 /// The findings that `version` reported in its migration project, and those
-/// of this build. Both runs must block.
+/// of this build after the upgrade step in `docs/migration.md`: add
+/// `@duxit/no-px`. Both runs must block.
 fn upgraded(version: &str) -> (Vec<Row>, Vec<Row>) {
     let migration = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/migration");
     let before = std::fs::read_to_string(migration.join(format!("{version}.json"))).unwrap();
     let before: serde_json::Value = serde_json::from_str(&before).unwrap();
-    let out = duxit(&migration.join(version), &["check", "--format", "json"]);
+    let dir = tempfile::tempdir().unwrap();
+    copy(&migration.join(version), dir.path());
+    let config = std::fs::read_to_string(dir.path().join("duxit.json")).unwrap();
+    let config = config.replace(r#""plugins": ["#, r#""plugins": ["@duxit/no-px", "#);
+    write(dir.path(), "duxit.json", &config);
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     let after = json(&out)["problems"]
         .as_array()

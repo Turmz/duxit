@@ -7,7 +7,12 @@ use crate::{CONFIG_FILE, Error, Result};
 use std::path::{Path, PathBuf};
 
 /// The built-in plugins.
-pub const NAMES: &[&str] = &["@duxit/angular", "@duxit/standard-rules", "@duxit/unslop"];
+pub const NAMES: &[&str] = &[
+    "@duxit/angular",
+    "@duxit/no-px",
+    "@duxit/standard-rules",
+    "@duxit/unslop",
+];
 
 macro_rules! rule {
     ($plugin:literal, $file:literal) => {
@@ -24,6 +29,7 @@ pub const RULES: &[(&str, &str, &str)] = &[
     rule!("angular", "i18n-id-exists.md"),
     rule!("angular", "no-legacy-control-flow.md"),
     rule!("angular", "no-menu-role-without-keys.md"),
+    rule!("no-px", "no-px.md"),
     rule!("standard-rules", "click-needs-button.md"),
     rule!("standard-rules", "hover-needs-fallback.md"),
     rule!("standard-rules", "i18n-attribute-exists.md"),
@@ -37,7 +43,6 @@ pub const RULES: &[(&str, &str, &str)] = &[
     rule!("standard-rules", "no-nested-light-dark.md"),
     rule!("standard-rules", "no-obsolete-html.md"),
     rule!("standard-rules", "no-positive-tabindex.md"),
-    rule!("standard-rules", "no-px.md"),
     rule!("standard-rules", "no-restricted-import.md"),
     rule!("standard-rules", "no-zoom-lock.md"),
     rule!("standard-rules", "reduced-motion.md"),
@@ -247,7 +252,8 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), RULES.len(), "built-in rule IDs must be unique");
-        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 17);
+        assert_eq!(rules(&["@duxit/standard-rules".into()]).unwrap().len(), 16);
+        assert_eq!(rules(&["@duxit/no-px".into()]).unwrap().len(), 1);
         assert_eq!(url("@duxit/standard-rules/i18n-id-exists.md"), None);
         assert!(
             url("@duxit/standard-rules/no-zoom-lock.md")

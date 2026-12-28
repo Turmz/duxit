@@ -485,8 +485,13 @@ impl Project {
         let mut notes = Vec::new();
         for id in config.rules.keys() {
             if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
+                let hint = crate::plugins::RULES
+                    .iter()
+                    .find(|(_, _, text)| text.contains(&format!("\nid: {id}\n")))
+                    .map(|(plugin, ..)| format!("; to load it, add `{plugin}` to `plugins`"));
                 notes.push(format!(
-                    "{CONFIG_FILE}: rule `{id}` is not loaded; its settings are ignored"
+                    "{CONFIG_FILE}: rule `{id}` is not loaded; its settings are ignored{}",
+                    hint.unwrap_or_default()
                 ));
             }
         }
@@ -1621,7 +1626,7 @@ mod tests {
         let root = dunce::canonicalize(dir.path()).unwrap();
         std::fs::write(
             root.join(CONFIG_FILE),
-            r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+            r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}"#,
         )
         .unwrap();
         std::fs::write(root.join("a.scss"), ".a { margin: 8px; }\n").unwrap();

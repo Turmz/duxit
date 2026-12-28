@@ -8,13 +8,12 @@ duxit reports these itself. Project rules live in rule files (`.duxit/rules/*.md
 `@duxit/angular` too if a `package.json` lists `@angular/core`. To opt in on an existing project, add `@duxit/standard-rules` to the
 `plugins` array. Both plugins ship inside the binary and work independently.
 
-The 17 [standard rules](../crates/duxit-core/plugins/standard-rules/) are
-warnings, except `duxit/no-px` and `duxit/no-restricted-import`, which are
-errors. `duxit/no-restricted-import` reports nothing until you set `paths`.
+The 16 [standard rules](../crates/duxit-core/plugins/standard-rules/) are
+warnings, except `duxit/no-restricted-import`, which is an error. It reports
+nothing until you set `paths`.
 
 | Rule | What triggers it |
 | --- | --- |
-| `duxit/no-px` | A px value in a style, or in an inline style in a script. `--fix` converts it to `rem` where that is exact. |
 | `duxit/hover-needs-fallback` | `:hover` reveals something, with no `@media (hover: none)` fallback in the file. |
 | `duxit/reduced-motion` | A transition or animation, with no `prefers-reduced-motion` query in the file. |
 | `duxit/no-join-comma` | `.join(", ")`, which builds a list for people in one language only. |
@@ -31,13 +30,6 @@ errors. `duxit/no-restricted-import` reports nothing until you set `paths`.
 | `duxit/no-nested-light-dark` | Nested color choices, including references to a unique custom property defined with `light-dark()` in the same declaration block. |
 | `duxit/i18n-attribute-exists` | An Angular translation marker such as `i18n-title` has no corresponding attribute or binding. |
 | `duxit/no-legacy-animations` | An import of `@angular/animations` or one of its subpaths. |
-
-To keep thin lines in px and report every other px value, allow the
-properties, not the value:
-
-```json
-{ "rules": { "duxit/no-px": { "allowProperties": ["border", "outline"] } } }
-```
 
 For a small literal font size in a stylesheet, `duxit/min-input-font-size`
 suggests `1rem` assuming a 16px root. A root font-size declaration in the
@@ -63,6 +55,22 @@ warning and make blocked zoom an error in strict mode with these settings.
 
 Run `duxit test-rules` to verify every enabled example and
 `duxit explain duxit/no-zoom-lock` to see the guidance for one rule.
+
+## px sizes
+
+`@duxit/no-px` is a plugin with one rule, for projects that use `rem`. `duxit init`
+does not turn it on. `duxit/no-px` reports a px value in a style, or in an inline style in
+a script, as an error. `--fix` converts it to `rem` where that is exact.
+
+To keep thin lines in px and report every other px value, allow the
+properties, not the value:
+
+```json
+{
+  "plugins": ["@duxit/standard-rules", "@duxit/no-px"],
+  "rules": { "duxit/no-px": { "allowProperties": ["border", "outline"] } }
+}
+```
 
 ## Unslop plugin
 
