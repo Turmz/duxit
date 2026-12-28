@@ -241,6 +241,8 @@ fn check_changed_and_explain() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["summary"]["files"], 0);
     write(root, "a b.html", "<input type=\"checkbox\">\n");
+    // Like a folder scan, `--changed` skips minified files.
+    write(root, "a.min.html", "<input type=\"checkbox\">\n");
     let out = duxit(root, &["check", "--changed", "--format", "json"]);
     assert_eq!(out.status.code(), Some(1));
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();

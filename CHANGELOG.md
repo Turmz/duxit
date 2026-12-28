@@ -9,8 +9,8 @@
   [upgrade guide](docs/migration.md#from-060).
 - If a setting, a `duxit-ignore` comment or `duxit explain` names a built-in rule that is not
   loaded, the message names its plugin.
-- Folder scans skip minified files, such as `app.min.js` and `site.min.css`. To check
-  one, name it: `duxit check app.min.js`.
+- Folder scans and `duxit check --changed` skip minified files, such as `app.min.js` and
+  `site.min.css`. To check one, name it: `duxit check app.min.js`.
 - Fewer false syntax errors, found on 21 more public projects:
   - HTML with front matter or template code, as in Jekyll, Hugo, Django and Twig:
     `<body{% if dark %} class="dark"{% endif %}>`. Duxit skips the template code.
@@ -18,7 +18,7 @@
     A missing `</div>` is still an error.
   - `:host-context(.a .b)` in Angular styles.
 - `duxit/hover-needs-fallback` no longer reports a hover that only dims or hides, such as
-  `opacity: 0.8`, unless the file also has `opacity: 0`.
+  `opacity: 0.8`, unless the file also hides something with `opacity: 0`.
 
 ## 1.0.0-rc.3
 

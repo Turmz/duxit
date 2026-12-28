@@ -249,11 +249,17 @@ fn hover_needs_fallback(file: &FileCtx, options: &Options) -> Vec<Hit> {
         }
     };
     let text = |span: duxit_parsers::Span| &file.src[span.start..span.end];
+    let on_hover = |span| {
+        let mut all = sheet.hover_rules.iter().flat_map(|h| &h.properties);
+        all.any(|p| p.span == span)
+    };
+    // Also `0.01`, but not a hover from 1 to 0.1.
     let hidden = sheet
         .declarations
         .iter()
-        .any(|d| opacity(text(d.span)) == Some(0.));
-    // `opacity: 0.8` only dims, unless the file hides something with `0`.
+        .filter(|d| !d.in_keyframes)
+        .any(|d| opacity(text(d.span)).is_some_and(|v| v == 0. || (v <= 0.1 && !on_hover(d.span))));
+    // `opacity: 0.8` only dims, unless the file hides something.
     let dims = |v: f64| v == 0. || (v < 1. && !hidden);
     sheet
         .hover_rules
