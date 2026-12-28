@@ -998,7 +998,7 @@ fn pack_project(files: &[(&str, &str)], config: &str) -> tempfile::TempDir {
 fn a_rule_value_can_be_a_severity() {
     let dir = pack_project(
         &[("a.css", ".a { gap: 3px; transition: gap 1s; }\n")],
-        r#"{"mode": "strict", "plugins": ["@duxit/standard-rules", "@duxit/angular"],
+        r#"{"mode": "strict", "plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"],
             "rules": {"duxit/no-px": "off", "duxit/reduced-motion": "error"}}"#,
     );
     let v = json(&duxit(dir.path(), &["check", "--format", "json"]));
@@ -2498,17 +2498,31 @@ fn standard_rules_are_on_for_new_projects_and_opt_in_for_existing_ones() {
     write(
         root,
         "duxit.json",
-        r#"{"plugins":["@duxit/no-px"],"rules":{"duxit/img-alt":"off"}}"#,
+        r#"{"plugins":["@duxit/no-px"],"rules":{"duxit/img-alt":"warning","duxit/no-zoom-lock":"off"}}"#,
+    );
+    write(
+        root,
+        "b.css",
+        "/* duxit-ignore duxit/reduced-motion: ok */\n",
     );
     let out = duxit(root, &["check", "--format", "json"]);
     let px = problems(&json(&out));
-    assert_eq!(px, [("duxit/no-px".into(), "app.css".into(), 1, 19)]);
+    assert!(px.contains(&("duxit/no-px".into(), "app.css".into(), 1, 19)));
+    assert!(
+        stdout(&out).contains("which is not loaded; to load it, add `@duxit/standard-rules`"),
+        "{}",
+        stdout(&out)
+    );
     // Settings of a rule that is off say which plugin has it.
     assert!(
-        stderr(&out).contains("add `@duxit/standard-rules` to `plugins`"),
+        stderr(&out).contains("img-alt` is not loaded; its settings are ignored; to load it, add")
+            && !stderr(&out).contains("no-zoom-lock"),
         "{}",
         stderr(&out)
     );
+    let out = duxit(root, &["explain", "duxit/img-alt"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("add `@duxit/standard-rules` to `plugins`"));
 }
 
 #[test]

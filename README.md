@@ -36,6 +36,8 @@ describes the YAML front matter in Markdown rules.
 
 ![Duxit groups a blocking error and two fixable warnings by file](docs/terminal.svg)
 
+This project uses the plugins `@duxit/angular` and `@duxit/no-px`.
+
 Run `duxit check` in a terminal to group findings by file. The report shows
 the most severe findings first within the cap. The totals and most frequent
 rules cover the full check. Use `--cap 0` to see every finding.
@@ -88,7 +90,7 @@ started one editor from the terminal of another and the links open the wrong one
 ## JavaScript
 
 With `@duxit/standard-rules` enabled, duxit checks `.js`, `.mjs` and `.cjs` files for
-`no-px` in inline styles, `no-join-comma` and configured restricted imports. The existing `ts.call` and
+`no-join-comma` and configured restricted imports. `@duxit/no-px` adds px in inline styles. The existing `ts.call` and
 `ts.import` patterns work in JavaScript too. If a rule lists `files`, add the
 JavaScript globs you want, for example `["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]`.
 

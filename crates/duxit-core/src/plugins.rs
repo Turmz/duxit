@@ -87,6 +87,20 @@ pub const RULES: &[(&str, &str, &str)] = &[
     rule!("unslop", "visible-focus.md"),
 ];
 
+/// The built-in plugin that has the rule `id`.
+pub fn of(id: &str) -> Option<&'static str> {
+    let line = format!("\nid: {id}\n");
+    let (plugin, ..) = RULES.iter().find(|(_, _, text)| text.contains(&line))?;
+    Some(plugin)
+}
+
+/// `; to load it, add ...` for a built-in rule that is not loaded.
+pub fn hint(id: &str) -> String {
+    of(id).map_or_else(String::new, |plugin| {
+        format!("; to load it, add `{plugin}` to `plugins` in {CONFIG_FILE}")
+    })
+}
+
 /// Parse the rules of every built-in plugin in `plugins`. Other names are
 /// skipped (the project notes them).
 pub fn rules(plugins: &[String]) -> Result<Vec<Rule>> {

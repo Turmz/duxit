@@ -4,8 +4,11 @@
 
 - **Breaking:** `duxit/no-px` is now a plugin of its own, and `duxit init` does not turn it on.
   To keep the rule, add `@duxit/no-px` to `plugins` in `duxit.json`. Its ID, settings, fix and
-  baseline entries stay the same. See the [upgrade guide](docs/migration.md#from-060).
-- If `duxit.json` has settings for a built-in rule that is not loaded, the note names its plugin.
+  baseline entries stay the same. **Without the plugin, `duxit-ignore duxit/no-px` comments
+  block:** they give a `duxit/invalid-ignore` error, which a baseline does not record. See the
+  [upgrade guide](docs/migration.md#from-060).
+- If a setting, a `duxit-ignore` comment or `duxit explain` names a built-in rule that is not
+  loaded, the message names its plugin.
 - Folder scans skip minified files, such as `app.min.js` and `site.min.css`. To check
   one, name it: `duxit check app.min.js`.
 - Fewer false syntax errors, found on 21 more public projects:
