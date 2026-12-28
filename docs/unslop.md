@@ -5,7 +5,7 @@ release. See the [compatibility policy](compatibility.md#experimental-features).
 
 Opt in to 39 source checks and a [visual review checklist](unslop-review.md).
 The plugin ships inside Duxit. Add `@duxit/unslop` to the existing plugins in
-`duxit.json`. A project using all three built-in plugins might start here.
+`duxit.json`. An Angular project might start here.
 
 ```json
 {

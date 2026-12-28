@@ -2,8 +2,15 @@
 
 ## Unreleased
 
-- Folder scans and `duxit check --changed` skip minified files, such as `app.min.js` and `site.min.css`. To check
-  one, name it: `duxit check app.min.js`.
+- **Breaking:** `duxit/no-px` is now a plugin of its own, and `duxit init` does not turn it on.
+  To keep the rule, add `@duxit/no-px` to `plugins` in `duxit.json`. Its ID, settings, fix and
+  baseline entries stay the same. **Without the plugin, `duxit-ignore duxit/no-px` comments
+  block:** they give a `duxit/invalid-ignore` error, which a baseline does not record. See the
+  [upgrade guide](docs/migration.md#from-060).
+- If a setting, a `duxit-ignore` comment or `duxit explain` names a built-in rule that is not
+  loaded, the message names its plugin.
+- Folder scans and `duxit check --changed` skip minified files, such as `app.min.js` and
+  `site.min.css`. To check one, name it: `duxit check app.min.js`.
 - Fewer false syntax errors, found on 21 more public projects:
   - HTML with front matter or template code, as in Jekyll, Hugo, Django and Twig:
     `<body{% if dark %} class="dark"{% endif %}>`. Duxit skips the template code.

@@ -483,10 +483,16 @@ impl Project {
 
     fn with_index(root: PathBuf, config: Config, rules: Vec<Rule>, index: Index) -> Result<Self> {
         let mut notes = Vec::new();
-        for id in config.rules.keys() {
+        for (id, settings) in &config.rules {
             if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
+                // A built-in rule that is not loaded is off, as asked.
+                let off = settings.severity == Some(SeverityOverride::Off);
+                if off && crate::plugins::of(id).is_some() {
+                    continue;
+                }
                 notes.push(format!(
-                    "{CONFIG_FILE}: rule `{id}` is not loaded; its settings are ignored"
+                    "{CONFIG_FILE}: rule `{id}` is not loaded; its settings are ignored{}",
+                    crate::plugins::hint(id)
                 ));
             }
         }
@@ -1576,7 +1582,8 @@ fn apply_directives(
                 active.push((d.target_line, id, reason));
             } else {
                 invalid(format!(
-                    "`duxit-ignore` names rule `{id}`, which is not loaded"
+                    "`duxit-ignore` names rule `{id}`, which is not loaded{}",
+                    crate::plugins::hint(id)
                 ));
             }
         }
@@ -1625,7 +1632,7 @@ mod tests {
         let root = dunce::canonicalize(dir.path()).unwrap();
         std::fs::write(
             root.join(CONFIG_FILE),
-            r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+            r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}"#,
         )
         .unwrap();
         std::fs::write(root.join("a.scss"), ".a { margin: 8px; }\n").unwrap();

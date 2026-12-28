@@ -1,7 +1,7 @@
 # Rule triage on real projects
 
 This page records findings from running the default rules
-(`@duxit/standard-rules` and `@duxit/angular`) on public projects.
+(`@duxit/standard-rules`, `@duxit/angular` and `@duxit/no-px`) on public projects.
 Each fix has a test with a failing example and a nearby valid
 counterexample. Record changes to a default severity or scope in the
 [changelog](../CHANGELOG.md).

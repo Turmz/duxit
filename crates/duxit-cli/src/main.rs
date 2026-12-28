@@ -98,7 +98,7 @@ enum Command {
     },
     /// Print a rule's text, severity and options.
     Explain {
-        /// The rule id, for example duxit/no-px.
+        /// The rule id, for example duxit/img-alt.
         rule: String,
     },
     /// Run a Language Server on stdin/stdout, for editors (VS Code, Neovim,
@@ -816,8 +816,15 @@ pub fn explain_text(project: &Project, id: &str) -> Result<String, Error> {
     }
     match report::rule_info(project).get(id) {
         Some(info) => Ok(format!("{id}\n\n{}\n", info.why)),
-        None => Err(Error::new(format!(
-            "no rule `{id}` is loaded (it may be off in {CONFIG_FILE})"
-        ))),
+        None => {
+            let hint = duxit_core::plugins::hint(id);
+            Err(Error::new(if hint.is_empty() {
+                format!("no rule `{id}` is loaded (it may be off in {CONFIG_FILE})")
+            } else if project.known.contains(id) {
+                format!("rule `{id}` is off in {CONFIG_FILE}")
+            } else {
+                format!("rule `{id}` is not loaded{hint}")
+            }))
+        }
     }
 }

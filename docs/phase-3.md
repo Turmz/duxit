@@ -15,12 +15,12 @@ Status: **built, waiting for review and the check on the owner's repo.** Date: 1
 
 ## The 10 rules
 
-Rules 1, 3, 6, 7 and 8 are now in `@duxit/standard-rules`. The others are still in
+Rule 1 is now in its own plugin, `@duxit/no-px`. Rules 3, 6, 7 and 8 are in `@duxit/standard-rules`. The others are still in
 `@duxit/angular`. See [the current list](rules.md#standard-rules).
 
 | # | Rule | Where | How | Default severity |
 |---|---|---|---|---|
-| 1 | `duxit/no-px` | plugin `@duxit/standard-rules` | `builtin: no-px`; options `allow`, `allowProperties`, `base` (16); safe fix | error |
+| 1 | `duxit/no-px` | plugin `@duxit/no-px` | `builtin: no-px`; options `allow`, `allowProperties`, `base` (16); safe fix | error |
 | 2 | `duxit/no-legacy-control-flow` | plugin `@duxit/angular` | `template.element: *[*ngIf], *[*ngFor], ...` | error |
 | 3 | `duxit/no-join-comma` | plugin `@duxit/standard-rules` | `ts.call: *.join(", ")`, in TS and template expressions | warning (error in 0.5.1 and earlier) |
 | 4 | `duxit/i18n-id-exists` | plugin `@duxit/angular` | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
@@ -208,7 +208,7 @@ Phase 3 acceptance is met.
 ## Decisions I made (please confirm or change)
 
 1. The generic rules are a built-in plugin, `@duxit/angular`, turned on with `plugins` (not on by
-   default). `duxit init` turned it on. The general ones moved to `@duxit/standard-rules` later.
+   default). `duxit init` turned it on. The general ones moved to other plugins later.
 2. Heuristic rules (`no-menu-role-without-keys`, `hover-needs-fallback`, `reduced-motion`) are
    warnings; the others are errors.
 3. `no-px`: `allow` is empty by default, `base` is 16. px in `@media` is reported but not fixed.

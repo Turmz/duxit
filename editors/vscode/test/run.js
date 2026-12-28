@@ -34,7 +34,7 @@ function large(ws) {
   const suite = process.argv[3] ?? "suite";
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "duxit-vscode-"));
   const ws = path.join(work, "workspace");
-  write(ws, "duxit.json", JSON.stringify({ plugins: ["@duxit/angular", "@duxit/standard-rules"] }));
+  write(ws, "duxit.json", JSON.stringify({ plugins: ["@duxit/no-px", "@duxit/angular", "@duxit/standard-rules"] }));
   if (suite === "latency") large(ws);
   else write(ws, "a.scss", ".a { padding: 24px; }\n");
   write(ws, ".vscode/settings.json", JSON.stringify({ "duxit.path": bin }));

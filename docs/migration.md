@@ -2,11 +2,17 @@
 
 ## From 0.6.0
 
-1. Check `plugins` in `duxit.json`. Five general rules (`no-px`, `no-join-comma`,
-   `hover-needs-fallback`, `reduced-motion` and `no-restricted-import`) moved from
-   `@duxit/angular` to `@duxit/standard-rules`. With both plugins on, nothing changes. With
-   only `@duxit/angular`, add `@duxit/standard-rules`, or these rules stop running. With only
-   `@duxit/standard-rules`, they are new, and `no-px` can block in strict mode.
+1. Check `plugins` in `duxit.json`:
+   - `duxit/no-px` moved from `@duxit/angular` (from `@duxit/standard-rules` in 1.0.0-rc.2 and
+     rc.3) to its own plugin. To keep it, add `@duxit/no-px`. Its settings and baseline stay as
+     they are.
+   - If you do not add `@duxit/no-px`, remove the `duxit-ignore duxit/no-px` comments. A comment
+     that names a rule that is not loaded is an error (`duxit/invalid-ignore`), and a baseline
+     does not record it. To keep the comments, add the plugin and set `"duxit/no-px": "off"`.
+   - Four general rules (`no-join-comma`, `hover-needs-fallback`, `reduced-motion` and
+     `no-restricted-import`) moved from `@duxit/angular` to `@duxit/standard-rules`. With both
+     plugins on, nothing changes. With only `@duxit/angular`, add `@duxit/standard-rules`, or
+     these rules stop running.
 2. Upgrade `@duxit/cli` and run `duxit check`. Three changes can show new findings:
    - `duxit/no-px` also checks inline styles in scripts, such as `el.style.gap = "4px"`.
    - Six rules are new: three [standard rules](rules.md#standard-rules)
@@ -19,8 +25,8 @@
 Settings, rule files, npm plugins and the baseline stay as they are. The test
 `upgrade_from_0_6_0_adds_only_the_new_rules` checks this on a [project](../tests/migration/v0.6.0/) with
 both plugins, a project rule, an npm plugin and a baseline. The baseline and the expected findings
-were written with the published 0.6.0 binary. To go back, install 0.6.0 again: it reads a baseline
-that 1.0.0-rc.3 wrote.
+were written with the published 0.6.0 binary. To go back, remove `@duxit/no-px` from `plugins`
+and install 0.6.0 again: it reads a baseline that 1.0.0-rc.3 wrote.
 
 From 0.5.1, the 0.6.0 rows in the table below apply too. From 0.5.0, the 0.5.1 rows apply as well.
 
@@ -37,7 +43,8 @@ The table below also has changes that the fixture does not cover.
 
 ### What stays the same
 
-- `duxit.json`, rule files and plugins from 0.4.2 load without changes.
+- `duxit.json`, rule files and plugins from 0.4.2 load without changes. To keep
+  `duxit/no-px`, add `@duxit/no-px` to `plugins`, as the test does.
   The schema URLs stay the same.
 - The baseline format is unchanged, and so are the fingerprints of all rules
   except `duxit/syntax-error`. Of the 8 problems in the 0.4.2 baseline, 7 stay
@@ -56,6 +63,7 @@ The table below also has changes that the fixture does not cover.
 | Tailwind class bindings such as `[class.w-1/2]`, Tailwind at-rules such as `@apply`, and a top-level `return` in a CommonJS `.js` file no longer give `duxit/syntax-error`. | 0.6.0 | Fewer warnings. Rules now check these files fully, so they can find new problems. |
 | `duxit/no-join-comma` is a warning and skips `*.spec.*` and `*.test.*`. | 0.6.0 | Its findings no longer block. |
 | The fingerprint of `duxit/syntax-error` uses only the source lines, not the message. | 0.6.0 | **Can add blocking errors once**, if you set this rule to `error` and baselined such errors. Run `duxit baseline` again. |
+| `duxit/no-px` is in its own plugin, `@duxit/no-px`. | 1.0.0 | **Can add blocking errors.** Without the plugin the rule does not run, and each `duxit-ignore duxit/no-px` comment is an error. See [From 0.6.0](#from-060). |
 | Six new rules, such as `duxit/img-alt`. | 1.0.0 | More warnings. They do not block. |
 | Folder scans skip minified files, such as `app.min.js`. A hover that only dims, front matter, template code such as `{% if %}` and implied closing tags are no longer reported. | 1.0.0 | Fewer findings. Name a minified file to check it. |
 
@@ -63,7 +71,8 @@ See the [changelog](../CHANGELOG.md) for every change.
 
 ### Steps
 
-1. Upgrade the `@duxit/cli` package, or the binary.
+1. Upgrade the `@duxit/cli` package, or the binary. To keep `duxit/no-px`, add
+   `@duxit/no-px` to `plugins`.
 2. Build generated inputs such as token files and translations, as CI does.
 3. Run `duxit check`. Fix new errors, or run `duxit baseline` to record
    them and review the change to `.duxit/baseline.json`.
@@ -74,7 +83,7 @@ See the [changelog](../CHANGELOG.md) for every change.
 
 ### Rollback
 
-Install 0.4.2 again. It reads a baseline written by the current version.
+Remove `@duxit/no-px` from `plugins` and install 0.4.2 again. It reads a baseline written by the current version.
 Problems that the upgrade removed, such as the false syntax errors and
 `no-join-comma` findings in tests, come back and can block. Restore
 `.duxit/baseline.json` from the commit before the upgrade, or run

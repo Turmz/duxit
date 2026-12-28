@@ -139,7 +139,7 @@ fn diagnostics_while_typing_and_quick_fixes() {
     write(
         &root,
         "duxit.json",
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "ignore": ["gen/**"]}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "ignore": ["gen/**"]}"#,
     );
     // Non-ASCII before the problem: UTF-16 and byte columns differ.
     let text = "/* é😀 */ .a { padding: 24px; }\n";
@@ -164,7 +164,7 @@ fn diagnostics_while_typing_and_quick_fixes() {
         d["codeDescription"]["href"]
             .as_str()
             .unwrap()
-            .ends_with("/plugins/standard-rules/no-px.md"),
+            .ends_with("/plugins/no-px/no-px.md"),
         "{d}"
     );
 
@@ -258,7 +258,7 @@ fn watches_rule_files_and_versions_its_edits() {
     write(
         &root,
         "duxit.json",
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}"#,
     );
     let text = ".a {\r  padding: 24px;\r}\r";
     let uri = url(&root, "a.scss");
@@ -449,7 +449,7 @@ fn fix_all_keeps_only_safe_edits_when_a_preview_overlaps() {
     write(
         &root,
         "duxit.json",
-        r#"{"plugins":["@duxit/angular","@duxit/standard-rules"]}"#,
+        r#"{"plugins":["@duxit/no-px", "@duxit/angular","@duxit/standard-rules"]}"#,
     );
     let uri = url(&root, "form.scss");
     let mut c = Client::start(

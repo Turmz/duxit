@@ -2484,7 +2484,7 @@ fn codex_post_edit_shows_the_preview_without_applying_either_change() {
     write(
         root,
         "duxit.json",
-        r#"{"plugins":["@duxit/standard-rules","@duxit/angular"]}"#,
+        r#"{"plugins":["@duxit/no-px", "@duxit/standard-rules","@duxit/angular"]}"#,
     );
     let source = "input { font-size: .875rem; padding: 8px; }\r\n";
     write(root, "form.scss", source);
