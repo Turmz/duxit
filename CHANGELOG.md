@@ -1,6 +1,24 @@
 # Release notes
 
-## Unreleased
+## 1.0.0
+
+The first stable release. From here on, the [compatibility policy](docs/compatibility.md)
+applies: a 1.x upgrade keeps your commands, settings, rule IDs and baseline working.
+
+**If you come from 0.6.0,** follow the [upgrade guide](docs/migration.md#from-060). The main
+changes, with details in the notes for [rc.1](#100-rc1), [rc.2](#100-rc2) and [rc.3](#100-rc3):
+
+- General rules moved out of `@duxit/angular`: `duxit/no-px` to `@duxit/no-px`, and four
+  others to `@duxit/standard-rules`. Check `plugins` in `duxit.json`.
+- Six new rules, all warnings, and far fewer false syntax errors in Vue, Svelte, React,
+  Angular and Sass projects.
+- JavaScript rules run about three times faster.
+- A file that crashes a parser no longer stops the check, and every report says how many
+  files were not fully checked.
+
+The [release checks](docs/release.md#checks-for-100) list what was run and the known limits.
+
+### New since 1.0.0-rc.3
 
 - **Breaking:** `duxit/no-px` is now a plugin of its own, and `duxit init` does not turn it on.
   To keep the rule, add `@duxit/no-px` to `plugins` in `duxit.json`. Its ID, settings, fix and

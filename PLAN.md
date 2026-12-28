@@ -124,12 +124,12 @@ change when applying it automatically could alter behavior.
   can run without publishing, and runs all six binaries on their own platform.
   [Published packages](.github/workflows/published.yml) tests fresh-cache `npx`
   and local installs from npm on the same six. See the [record](docs/release.md#record).
-- [x] **Prepare the release candidate.** The version is 1.0.0-rc.3. The
+- [x] **Prepare the release.** The version is 1.0.0, after three candidates. The
   [release checks](docs/release.md#release-candidate) record the tests, a fresh
   project, upgrades from 0.4.2 and [0.6.0](tests/migration/v0.6.0/), rollback,
   performance and the known limits. Candidates go to npm's `next` tag.
-- [ ] **Publish the candidate, then 1.0.0.** Only the owner can tag. Resolve
-  the open review comments first.
+- [ ] **Publish 1.0.0.** Only the owner can tag. Then remove the candidate from
+  npm's `next` tag.
 
 ## Parallel work and optional features
 
