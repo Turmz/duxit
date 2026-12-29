@@ -1,11 +1,21 @@
-//! Claude Code integration (PLAN.md Phase 4): `duxit hook claude` and the
-//! hook config `duxit init --agent claude` writes.
+//! Shared coding agent project hook policy.
+pub mod antigravity;
+pub mod cline;
+pub mod codex;
+pub mod copilot;
+pub mod cursor;
+pub mod gemini;
+pub mod opencode;
+pub mod windsurf;
+use crate::Agent;
 
 use duxit_core::baseline::BASELINE_FILE;
-use duxit_core::engine::{EXTENSIONS, Project, find_root};
+use duxit_core::engine::{EXTENSIONS, Project, find_root, minified};
+use duxit_core::index::Snapshot;
 use duxit_core::policy::Phase;
 use duxit_core::{CONFIG_FILE, Error, RULES_DIR, report};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,119 +23,156 @@ use std::process::Command;
 /// The command every hook entry runs, after the path to `duxit`.
 pub const HOOK_COMMAND: &str = "duxit hook claude";
 
+/// npm, pnpm and yarn workspaces may hoist the bin to a folder above.
+fn local_bin_depth(root: &Path) -> Option<usize> {
+    root.ancestors()
+        .position(|dir| dir.join("node_modules/.bin/duxit").is_file())
+}
+
 /// The hook command for the project at `root`: npm's local `duxit` when it
 /// is installed there (hooks do not see `node_modules/.bin` on PATH), else
 /// `duxit` from PATH.
 pub fn hook_command(root: &Path) -> String {
-    // npm, pnpm and yarn workspaces may hoist the bin to a folder above.
-    for (up, dir) in root.ancestors().enumerate() {
-        if dir.join("node_modules/.bin/duxit").exists() {
-            let prefix = "../".repeat(up);
-            return format!("\"$CLAUDE_PROJECT_DIR\"/{prefix}node_modules/.bin/{HOOK_COMMAND}");
-        }
+    if let Some(up) = local_bin_depth(root) {
+        let prefix = "../".repeat(up);
+        return format!("\"$CLAUDE_PROJECT_DIR\"/{prefix}node_modules/.bin/{HOOK_COMMAND}");
     }
     HOOK_COMMAND.to_string()
 }
+
 const FILE_TOOLS: &str = "Edit|Write|MultiEdit|NotebookEdit";
 
-/// What a hook run prints on stdout. Claude Code reads it as JSON.
-pub fn hook() -> Result<Option<Value>, Error> {
+/// Read one client event and return its JSON response, if any.
+pub fn hook(agent: Agent) -> Result<Option<Value>, Error> {
     let mut input = String::new();
     std::io::stdin()
         .read_to_string(&mut input)
         .map_err(|e| Error::new(format!("hook input: {e}")))?;
     let input: Value =
         serde_json::from_str(&input).map_err(|e| Error::new(format!("hook input: {e}")))?;
+    if agent == Agent::OpenCode {
+        return opencode::hook(&input).map(Some);
+    }
+    if agent == Agent::Cline {
+        return cline::hook(&input).map(Some);
+    }
+    if agent == Agent::Windsurf {
+        return windsurf::hook(&input);
+    }
+    if agent == Agent::Antigravity {
+        return antigravity::hook(&input);
+    }
+    let event = input["hook_event_name"].as_str().unwrap_or_default();
+    let mut result = handle(agent, event, &input)?;
+    if agent == Agent::Copilot
+        && let Some(reply) = result.as_mut()
+    {
+        copilot::format_response(event, reply);
+    }
+    // Cursor permission hooks expect a valid permission response even on success.
+    if agent == Agent::Cursor && result.is_none() {
+        return Ok(Some(match event {
+            "preToolUse" | "beforeShellExecution" => json!({"permission":"allow"}),
+            _ => json!({}),
+        }));
+    }
+    Ok(result)
+}
+
+fn handle(agent: Agent, event: &str, input: &Value) -> Result<Option<Value>, Error> {
     let cwd = input["cwd"]
         .as_str()
+        .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
     let tool = input["tool_name"].as_str().unwrap_or_default();
-    let given = input["tool_input"]["file_path"]
-        .as_str()
-        .or(input["tool_input"]["notebook_path"].as_str())
-        .map(|f| lexical(&cwd.join(f)));
-    let file = given.as_deref().map(canonical);
-    match input["hook_event_name"].as_str().unwrap_or_default() {
-        "PreToolUse" if tool == "Bash" => {
-            let command = input["tool_input"]["command"].as_str().unwrap_or_default();
-            if let Some(reason) = blocked_command(command) {
-                return Ok(Some(deny(&reason)));
-            }
-            if !command.contains("git push") {
-                return Ok(None);
-            }
-            let Some((report, blocking)) = check_outgoing(&cwd)? else {
-                return Ok(None);
-            };
-            Ok((blocking > 0)
-                .then(|| deny(&format!("duxit: do not push yet.\n{report}{FIX_HINT}"))))
+    let command = if agent == Agent::Cursor {
+        &input["command"]
+    } else {
+        &input["tool_input"]["command"]
+    }
+    .as_str()
+    .unwrap_or_default();
+    let paths: Vec<PathBuf> = match agent {
+        Agent::Claude => input["tool_input"]["file_path"]
+            .as_str()
+            .or(input["tool_input"]["notebook_path"].as_str())
+            .map(|f| lexical(&cwd.join(f)))
+            .into_iter()
+            .collect(),
+        Agent::Copilot => copilot::paths(&cwd, tool, &input["tool_input"]),
+        Agent::Codex if tool == "apply_patch" => codex::paths(&cwd, command),
+        Agent::Codex | Agent::Cline | Agent::OpenCode => Vec::new(),
+        Agent::Cursor if matches!(tool, "Write" | "Delete" | "StrReplace" | "Edit") => {
+            let args = &input["tool_input"];
+            ["path", "file_path", "target_file", "filePath"]
+                .into_iter()
+                .filter_map(|key| args[key].as_str())
+                .map(|path| lexical(&cwd.join(path)))
+                .collect()
         }
-        "PreToolUse" => {
-            let (Some(given), Some(file)) = (given, file) else {
-                return Ok(None);
-            };
-            // Both forms: a symlinked `.duxit/rules` resolves to a path that
-            // is not protected, and a link to it from elsewhere to one that is.
-            // Outside a project too: `~/.claude/settings.json` can turn the
-            // hooks off.
-            // Windows and macOS ignore case: `DUXIT.JSON` is `duxit.json`.
-            let is = |p: &Path| {
-                let p = p.to_string_lossy().replace('\\', "/");
-                protected(&if cfg!(any(windows, target_os = "macos")) {
-                    p.to_lowercase()
-                } else {
-                    p
-                })
-            };
-            if !is(&given) && !is(&file) {
-                return Ok(None);
-            }
-            let rel = given
-                .strip_prefix(&cwd)
-                .unwrap_or(&given)
-                .display()
-                .to_string();
-            Ok(Some(deny(&format!(
-                "duxit: agents may not edit {rel}. To change a rule, write the rule file \
-                     somewhere else and run `duxit propose <file>`; a person accepts it with \
-                     `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline \
-                     or the Claude Code settings."
-            ))))
+        Agent::Cursor => Vec::new(),
+        Agent::Gemini | Agent::Antigravity | Agent::Windsurf => input["tool_input"]["file_path"]
+            .as_str()
+            .map(|f| lexical(&cwd.join(f)))
+            .into_iter()
+            .collect(),
+    };
+    let is_shell = match agent {
+        Agent::Cline | Agent::OpenCode => false,
+        Agent::Copilot => matches!(
+            tool,
+            "bash" | "Bash" | "powershell" | "PowerShell" | "run_in_terminal"
+        ),
+        Agent::Cursor => event == "beforeShellExecution",
+        Agent::Antigravity | Agent::Windsurf => tool == "run_command",
+        Agent::Gemini => tool == "run_shell_command",
+        Agent::Claude | Agent::Codex => tool == "Bash",
+    };
+    let deny_response = |reason: &str| {
+        if agent == Agent::Cursor {
+            json!({"permission":"deny","agent_message":reason,"user_message":reason})
+        } else if matches!(agent, Agent::Gemini | Agent::Antigravity | Agent::Windsurf) {
+            json!({"decision": "deny", "reason": reason})
+        } else {
+            deny(reason)
         }
-        "PostToolUse" => {
-            let Some(file) = file else { return Ok(None) };
-            let Some(root) = project_root(&file) else {
-                return Ok(None);
-            };
-            let checkable = file
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| EXTENSIONS.contains(&e));
-            if !checkable || !file.is_file() {
-                return Ok(None);
-            }
-            let mut project = load(&root)?;
-            project.load_baseline()?;
-            let files = project.files(&[file], &root)?;
-            let outcome = project.check_files(&files, Some(Phase::Edit))?;
-            if outcome.problems.is_empty() {
-                return Ok(None);
-            }
-            let rules = report::rule_info(&project);
-            let text = report::text(&outcome, &rules, project.config.cap as usize);
-            Ok(Some(json!({"hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": format!("duxit (advice, nothing blocks yet):\n{text}"),
-            }})))
+    };
+    match (agent, event) {
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
+        | (Agent::Gemini | Agent::Antigravity | Agent::Windsurf, "BeforeTool")
+        | (Agent::Cursor, "beforeShellExecution")
+            if is_shell =>
+        {
+            Ok(shell_denial(&cwd, command)?.as_deref().map(deny_response))
         }
-        "Stop" => {
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "PreToolUse")
+        | (Agent::Gemini | Agent::Antigravity | Agent::Windsurf, "BeforeTool")
+        | (Agent::Cursor, "preToolUse") => {
+            Ok(write_denial(&cwd, &paths).as_deref().map(deny_response))
+        }
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "PostToolUse")
+        | (Agent::Gemini, "AfterTool")
+        | (Agent::Cursor, "postToolUse") => edit_advice(agent, &cwd, paths),
+        (Agent::Claude | Agent::Codex | Agent::Copilot, "Stop")
+        | (Agent::Gemini, "AfterAgent")
+        | (Agent::Cursor, "stop") => {
+            if agent == Agent::Cursor
+                && (input["status"] != "completed" || input["loop_count"].as_u64().unwrap_or(0) > 0)
+            {
+                return Ok(None);
+            }
             let Some((report, blocking)) = check_changed(&cwd, Phase::Done)? else {
                 return Ok(None);
             };
             if blocking == 0 {
                 return Ok(None);
+            }
+            if agent == Agent::Cursor {
+                return Ok(Some(
+                    json!({"followup_message": format!("duxit: not done yet.\n{report}{FIX_HINT}")}),
+                ));
             }
             // Block once. If the agent stops again with problems left, it
             // could not fix them: let it stop and tell the person, so a
@@ -136,12 +183,123 @@ pub fn hook() -> Result<Option<Value>, Error> {
                     "duxit: the agent stopped with blocking problems left. `git push` and CI will refuse them.\n{report}"
                 )})));
             }
+            let decision = if agent == Agent::Gemini {
+                "deny"
+            } else {
+                "block"
+            };
             Ok((blocking > 0).then(|| {
-                json!({"decision": "block", "reason": format!("duxit: not done yet.\n{report}{FIX_HINT}")})
+                json!({"decision": decision, "reason": format!("duxit: not done yet.\n{report}{FIX_HINT}")})
             }))
         }
         _ => Ok(None),
     }
+}
+
+fn shell_denial(cwd: &Path, command: &str) -> Result<Option<String>, Error> {
+    if let Some(reason) = blocked_command(command) {
+        return Ok(Some(reason));
+    }
+    if !command.contains("git push") {
+        return Ok(None);
+    }
+    let Some((report, blocking)) = check_outgoing(cwd)? else {
+        return Ok(None);
+    };
+    Ok((blocking > 0).then(|| format!("duxit: do not push yet.\n{report}{FIX_HINT}")))
+}
+
+fn write_denial(cwd: &Path, paths: &[PathBuf]) -> Option<String> {
+    // Both forms: a symlinked `.duxit/rules` resolves to a path that
+    // is not protected, and a link to it from elsewhere to one that is.
+    // Outside a project too: `~/.claude/settings.json` can turn the
+    // hooks off.
+    // Windows and macOS ignore case: `DUXIT.JSON` is `duxit.json`.
+    let is = |p: &Path| {
+        let p = p.to_string_lossy().replace('\\', "/");
+        protected(&if cfg!(any(windows, target_os = "macos")) {
+            p.to_lowercase()
+        } else {
+            p
+        })
+    };
+    let given = paths.iter().find(|p| is(p) || is(&canonical(p)))?;
+    let rel = given.strip_prefix(cwd).unwrap_or(given).display();
+    Some(format!(
+        "duxit: agents may not edit {rel}. To change a rule, run `duxit propose <file>`; a person accepts it with `duxit accept <id>`. Ask the person for changes to {CONFIG_FILE}, the baseline or agent settings."
+    ))
+}
+
+// A single Codex patch can change several files, including files in
+// different Duxit projects. Load each project once and cap its own report.
+fn edit_advice(agent: Agent, cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<Value>, Error> {
+    let Some(additional) = edit_message(cwd, paths)? else {
+        return Ok(None);
+    };
+    if agent == Agent::Cursor {
+        return Ok(Some(json!({"additional_context":additional})));
+    }
+    let specific = if agent == Agent::Gemini {
+        json!({"additionalContext": additional})
+    } else {
+        json!({
+            "hookEventName": "PostToolUse",
+            "additionalContext": additional,
+        })
+    };
+    Ok(Some(json!({"hookSpecificOutput": specific})))
+}
+
+fn edit_message(cwd: &Path, paths: Vec<PathBuf>) -> Result<Option<String>, Error> {
+    let mut groups = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
+    for path in paths {
+        let file = canonical(&path);
+        if file.is_file()
+            && let Some(root) = project_root(&file)
+        {
+            groups.entry(root).or_default().push(file);
+        }
+    }
+    let mut text = String::new();
+    let mut review = String::new();
+    for (root, paths) in groups {
+        let mut project = load(&root)?;
+        project.load_baseline()?;
+        let files = project.files(&paths, &root)?;
+        if files.is_empty() {
+            continue;
+        }
+
+        let rels: Vec<_> = files.iter().map(|file| project.rel(file)).collect();
+        review.push_str(&duxit_core::review::guidance(&project, &rels));
+        let files: Vec<_> = files
+            .into_iter()
+            .filter(|file| {
+                file.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| EXTENSIONS.contains(&e))
+            })
+            .collect();
+        if files.is_empty() {
+            continue;
+        }
+        let outcome = project.check_files(&files, Some(Phase::Edit))?;
+        if !outcome.problems.is_empty() {
+            let show = crate::paths::shower(&project.root, cwd, true);
+            text.push_str(&report::text_with(
+                &outcome,
+                &report::rule_info(&project),
+                project.config.cap as usize,
+                &show,
+            ));
+        }
+    }
+    if text.is_empty() && review.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "duxit (advice, nothing blocks yet):\n{text}\n{review}"
+    )))
 }
 
 const FIX_HINT: &str = "\nFix these. If a rule is wrong, do not work around it: propose a change \
@@ -230,19 +388,53 @@ fn check_changed(cwd: &Path, phase: Phase) -> Result<Option<(String, usize)>, Er
 /// Check the committed version of each file that `git push` sends. `None`
 /// when `cwd` is not in a duxit project or nothing is outgoing.
 fn check_outgoing(cwd: &Path) -> Result<Option<(String, usize)>, Error> {
-    let Ok(root) = find_root(cwd) else {
+    let Some(top) = git_top(cwd) else {
         return Ok(None);
     };
-    let files = outgoing(&root)?;
-    if files.is_empty() {
+    let head = git_text(&top, &["rev-parse", "--verify", "HEAD"])
+        .ok_or_else(|| Error::new("cannot resolve the commit to push"))?;
+    let tree = Commit::new(top, head)?;
+    let cwd = dunce::canonicalize(cwd).map_err(|e| Error::new(e.to_string()))?;
+    let Some(root) = tree.project_root(&cwd)? else {
+        return Ok(None);
+    };
+    let base = comparison_base(root, &tree.head)?;
+    let names = git(
+        root,
+        &[
+            "diff",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=d",
+            &base,
+            &tree.head,
+        ],
+    )
+    .ok_or_else(|| Error::new("cannot list outgoing changes"))?;
+    let paths: Vec<_> = under(&tree.top, root, &names)
+        .into_iter()
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| EXTENSIONS.contains(&e))
+        })
+        .collect();
+    if paths.is_empty() {
         return Ok(None);
     }
-    let mut project = load(&root)?;
-    project.load_baseline()?;
-    let files: Vec<_> = files
-        .into_iter()
-        .filter(|(p, _)| !project.ignore.is_match(project.rel(p)))
-        .collect();
+    let mut files = Vec::new();
+    for path in paths {
+        if tree.paths.contains(&path) {
+            let bytes = tree.read(&path)?;
+            files.push((path, bytes));
+        }
+    }
+    let project = Project::load_snapshot(root, Box::new(tree))?;
+    for note in &project.notes {
+        eprintln!("duxit: note: {note}");
+    }
+    files.retain(|(p, _)| !project.ignore.is_match(project.rel(p)));
     let outcome = project.check_contents(&files, Some(Phase::Push))?;
     let rules = report::rule_info(&project);
     let text = report::text(&outcome, &rules, project.config.cap as usize);
@@ -256,6 +448,16 @@ pub fn protected(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     parts.last() == Some(&CONFIG_FILE)
         // The hooks live here; `disableAllHooks` in the local file turns them off.
+        || parts.ends_with(&[".codex", "hooks.json"])
+        || parts.ends_with(&[".codex", "config.toml"])
+        || parts.windows(3).any(|p| p[0]==".github" && p[1]=="hooks" && p[2].ends_with(".json"))
+        || parts.ends_with(&[".agents", "hooks.json"])
+        || parts.windows(2).any(|p| matches!(p[0], ".clinerules" | ".cline") && p[1]=="hooks")
+        || parts.windows(2).any(|p| p[0]==".opencode" && matches!(p[1],"plugins"|"plugin"))
+        || parts.ends_with(&[".windsurf", "hooks.json"])
+        || parts.ends_with(&[".devin", "hooks.json"])
+        || parts.ends_with(&[".cursor", "hooks.json"])
+        || parts.ends_with(&[".gemini", "settings.json"])
         || parts.ends_with(&[".claude", "settings.json"])
         || parts.ends_with(&[".claude", "settings.local.json"])
         || parts.ends_with(&[".duxit", "baseline.json"])
@@ -263,7 +465,7 @@ pub fn protected(rel: &str) -> bool {
         // person reviewed is what `duxit accept` installs.
         || parts
             .windows(3)
-            .any(|w| w[0] == ".duxit" && (w[1] == "rules" || w[1] == "proposals"))
+            .any(|w| w[0] == ".duxit" && matches!(w[1],"rules"|"proposals"|"review"))
 }
 
 /// Why a shell command is refused, if it is.
@@ -283,7 +485,19 @@ pub fn blocked_command(command: &str) -> Option<String> {
         BASELINE_FILE,
         RULES_DIR,
         ".duxit/proposals",
+        ".duxit/review",
         ".claude/settings",
+        ".codex/hooks.json",
+        ".codex/config.toml",
+        ".gemini/settings.json",
+        ".cursor/hooks.json",
+        ".windsurf/hooks.json",
+        ".opencode/plugin",
+        ".clinerules/hooks",
+        ".cline/hooks",
+        ".devin/hooks.json",
+        ".agents/hooks.json",
+        ".github/hooks/",
     ];
     let quiet = command
         .replace("2>&1", "")
@@ -303,9 +517,9 @@ pub fn blocked_command(command: &str) -> Option<String> {
     ];
     if names.iter().any(|n| quiet.contains(n)) && writes.iter().any(|w| quiet.contains(w)) {
         return Some(format!(
-            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, {BASELINE_FILE} or \
-             .claude/settings*.json, which \
-             agents may not edit. Read them with the Read tool. To change a rule, run \
+            "duxit: this command may change {CONFIG_FILE}, {RULES_DIR}/, .duxit/review/, {BASELINE_FILE}, \
+             .claude/settings*.json, .codex/hooks.json, .codex/config.toml, .gemini/settings.json, .cursor/hooks.json, .agents/hooks.json, .windsurf/hooks.json, .devin/hooks.json, .clinerules/hooks/, .cline/hooks/, .opencode/plugins/ or .github/hooks/, \
+             which agents may not edit. Read them with the Read tool. To change a rule, run \
              `duxit propose <file>`."
         ));
     }
@@ -326,6 +540,8 @@ pub fn changed_files(root: &Path) -> Result<Vec<PathBuf>, Error> {
                 && p.extension()
                     .and_then(|e| e.to_str())
                     .is_some_and(|e| EXTENSIONS.contains(&e))
+                // `duxit baseline` does not record them.
+                && !minified(p)
         })
         .collect())
 }
@@ -360,15 +576,13 @@ fn git_text(dir: &Path, args: &[&str]) -> Option<String> {
     git(dir, args).map(|b| String::from_utf8_lossy(&b).trim_end().to_string())
 }
 
-/// The repository's top folder (resolved) and the commit to compare with:
-/// the merge-base with the pull request's base branch (`GITHUB_BASE_REF`),
-/// else with the upstream branch; without one (a new branch
-/// before its first push), with the default branch; else `HEAD`.
-fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
-    let top = git_text(root, &["rev-parse", "--show-toplevel"])
-        .ok_or_else(|| Error::new("--changed needs a git repository"))?;
-    let top = PathBuf::from(top);
-    let top = dunce::canonicalize(&top).unwrap_or(top);
+fn git_top(root: &Path) -> Option<PathBuf> {
+    let top = PathBuf::from(git_text(root, &["rev-parse", "--show-toplevel"])?);
+    Some(dunce::canonicalize(&top).unwrap_or(top))
+}
+
+/// Compare against the PR base, upstream or default branch.
+fn comparison_base(root: &Path, head: &str) -> Result<String, Error> {
     // In a GitHub pull request, compare with the branch it targets, not a
     // guess: a PR into `release` must not count `main`'s files as changed.
     let pr_base = std::env::var("GITHUB_BASE_REF")
@@ -377,7 +591,7 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
     let base = match &pr_base {
         Some(b) => git_text(
             root,
-            &["merge-base", "HEAD", &format!("refs/remotes/origin/{b}")],
+            &["merge-base", head, &format!("refs/remotes/origin/{b}")],
         ),
         None => [
             "@{upstream}",
@@ -388,7 +602,7 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
             "master",
         ]
         .iter()
-        .find_map(|b| git_text(root, &["merge-base", "HEAD", b])),
+        .find_map(|b| git_text(root, &["merge-base", head, b])),
     };
     let base = match base {
         Some(b) => b,
@@ -407,17 +621,28 @@ fn top_and_base(root: &Path) -> Result<(PathBuf, String), Error> {
             )));
         }
         // A new repository, or one without a main branch: only uncommitted work.
-        None => "HEAD".into(),
+        None => head.into(),
     };
-    Ok((top, base))
+    Ok(base)
+}
+
+// Git's -z output contains native filename bytes, including tabs and newlines.
+fn git_path(name: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(name))
+    }
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(name).as_ref())
 }
 
 /// `-z` names from git, as paths under `root`.
 fn under(top: &Path, root: &Path, names: &[u8]) -> Vec<PathBuf> {
-    String::from_utf8_lossy(names)
-        .split('\0')
+    names
+        .split(|b| *b == 0)
         .filter(|n| !n.is_empty())
-        .map(|n| top.join(n))
+        .map(|n| top.join(git_path(n)))
         .filter(|p| p.starts_with(root))
         .collect()
 }
@@ -425,7 +650,8 @@ fn under(top: &Path, root: &Path, names: &[u8]) -> Vec<PathBuf> {
 /// Every changed path under `root`, deleted files included. Renames count
 /// as a delete and an add, so a rule moved away is still listed.
 fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
-    let (top, base) = top_and_base(root)?;
+    let top = git_top(root).ok_or_else(|| Error::new("--changed needs a git repository"))?;
+    let base = comparison_base(root, "HEAD")?;
     let mut names = Vec::new();
     for args in [
         &["diff", "-z", "--name-only", "--no-renames", base.as_str()][..],
@@ -449,43 +675,258 @@ fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(out)
 }
 
-/// The committed version of each file duxit checks that the commits after
-/// the base change: what `git push` sends, whatever the working copy holds.
-fn outgoing(root: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
-    let (top, base) = top_and_base(root)?;
-    let range = format!("{base}..HEAD");
-    let names = git(
-        root,
-        &[
-            "diff",
-            "-z",
-            "--name-only",
-            "--no-renames",
-            "--diff-filter=d",
-            &range,
-        ],
-    )
-    .unwrap_or_default();
-    let root = dunce::canonicalize(root).map_err(|e| Error::new(e.to_string()))?;
-    let mut out = Vec::new();
-    for path in under(&top, &root, &names) {
-        let checked = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| EXTENSIONS.contains(&e));
-        let name = path
-            .strip_prefix(&top)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if !checked {
-            continue;
+/// List the whole repository so imports can reach sibling packages. Read only the blobs needed by outgoing
+/// files and their checks. Never follow a symlink into the working tree.
+#[derive(Debug)]
+struct Commit {
+    top: PathBuf,
+    head: String,
+    paths: BTreeSet<PathBuf>,
+    links: BTreeSet<PathBuf>,
+}
+
+impl Commit {
+    fn new(top: PathBuf, head: String) -> Result<Self, Error> {
+        let listing = git(&top, &["ls-tree", "-rz", &head])
+            .ok_or_else(|| Error::new("cannot list files in the outgoing commit"))?;
+        let mut paths = BTreeSet::new();
+        let mut links = BTreeSet::new();
+        for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+            let name = entry
+                .splitn(2, |b| *b == b'\t')
+                .nth(1)
+                .ok_or_else(|| Error::new("cannot read file name in the outgoing commit"))?;
+            let path = top.join(git_path(name));
+            if entry.starts_with(b"100") {
+                paths.insert(path);
+            } else {
+                links.insert(path);
+            }
         }
-        if let Some(bytes) = git(&root, &["show", &format!("HEAD:{name}")]) {
-            out.push((path, bytes));
+        Ok(Self {
+            top,
+            head,
+            paths,
+            links,
+        })
+    }
+
+    // Local deletions and untracked nested configs must not redirect a push.
+    fn project_root<'a>(&self, cwd: &'a Path) -> Result<Option<&'a Path>, Error> {
+        for root in cwd.ancestors().take_while(|d| d.starts_with(&self.top)) {
+            let config = root.join(CONFIG_FILE);
+            if self.links.contains(&config) {
+                return Err(Error::new(format!(
+                    "{} must be a regular committed file",
+                    config.display()
+                )));
+            }
+            if self.paths.contains(&config) {
+                let rules = root.join(RULES_DIR);
+                if let Some(path) = self.links.iter().find(|p| {
+                    **p == root.join(".duxit")
+                        || **p == rules
+                        || **p == root.join(BASELINE_FILE)
+                        || (p.parent() == Some(&rules) && p.extension().is_some_and(|e| e == "md"))
+                }) {
+                    return Err(Error::new(format!(
+                        "cannot load committed policy through a link or submodule: {}",
+                        path.display()
+                    )));
+                }
+                return Ok(Some(root));
+            }
+        }
+        if find_root(cwd).is_ok() {
+            return Err(Error::new("no committed duxit.json for this push"));
+        }
+        Ok(None)
+    }
+}
+
+impl Snapshot for Commit {
+    fn paths(&self) -> &BTreeSet<PathBuf> {
+        &self.paths
+    }
+
+    fn read(&self, path: &Path) -> Result<Vec<u8>, Error> {
+        let name = path
+            .strip_prefix(&self.top)
+            .map_err(|_| Error::new("file outside repository"))?;
+        let mut object = std::ffi::OsString::from(format!("{}:", self.head));
+        #[cfg(windows)]
+        object.push(name.to_string_lossy().replace('\\', "/"));
+        #[cfg(not(windows))]
+        object.push(name);
+        Command::new("git")
+            .current_dir(&self.top)
+            .args(["cat-file", "blob"])
+            .arg(object)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| o.stdout)
+            .ok_or_else(|| Error::new(format!("cannot read committed file {}", name.display())))
+    }
+}
+
+pub struct McpSetup {
+    original: Option<String>,
+    settings: Value,
+    pub needs_path: bool,
+}
+
+fn read_settings(path: &Path) -> Result<Option<String>, Error> {
+    let error = |e| Error::new(format!("{}: {e}", path.display()));
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => std::fs::read_to_string(path).map(Some).map_err(error),
+        Ok(_) => Err(Error::new(format!(
+            "{} must be a regular file",
+            path.display()
+        ))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(error(e)),
+    }
+}
+
+/// Validate the shared config before creating a project or installing hooks.
+/// Leave an existing server alone, including custom arguments and credentials.
+pub fn prepare_mcp(root: &Path) -> Result<Option<McpSetup>, Error> {
+    let original = read_settings(&root.join(".mcp.json"))?;
+    let mut settings: Value = serde_json::from_str(original.as_deref().unwrap_or("{}"))
+        .map_err(|e| Error::new(format!(".mcp.json: {e}")))?;
+    let servers = settings
+        .as_object_mut()
+        .ok_or_else(|| Error::new(".mcp.json must be an object"))?
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| Error::new(".mcp.json: mcpServers must be an object"))?;
+    if let Some(existing) = servers.get("duxit") {
+        if !existing.is_object() {
+            return Err(Error::new(".mcp.json: mcpServers.duxit must be an object"));
+        }
+        return Ok(None);
+    }
+    // Resolve local and hoisted bins without downloading packages at startup.
+    let needs_path = local_bin_depth(root).is_none();
+    let server = if needs_path {
+        json!({"command":"duxit", "args":["mcp"]})
+    } else if cfg!(windows) {
+        json!({"command":"cmd.exe", "args":["/d", "/c", "npx", "--offline", "--no-install", "duxit", "mcp"]})
+    } else {
+        json!({"command":"npx", "args":["--offline", "--no-install", "duxit", "mcp"]})
+    };
+    servers.insert("duxit".into(), server);
+    Ok(Some(McpSetup {
+        original,
+        settings,
+        needs_path,
+    }))
+}
+
+pub fn install_mcp(root: &Path, setup: &McpSetup) -> Result<(), Error> {
+    save_settings(
+        &root.join(".mcp.json"),
+        &setup.settings,
+        &setup.original,
+        "--mcp",
+    )
+}
+
+struct SettingsLock(PathBuf);
+
+impl SettingsLock {
+    fn acquire(path: &Path, flag: &str) -> Result<Self, Error> {
+        let name = path
+            .file_name()
+            .map(|n| format!("{}.lock", n.to_string_lossy()))
+            .unwrap_or_else(|| "settings.lock".to_string());
+        let lock_path = path
+            .parent()
+            .expect("project settings have a parent directory")
+            .join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(_) => Ok(Self(lock_path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(Error::new(format!(
+                "{} is already being updated ({}). Retry duxit init {flag}.",
+                path.display(),
+                lock_path.display()
+            ))),
+            Err(e) => Err(Error::new(format!("{}: {e}", path.display()))),
         }
     }
-    Ok(out)
+}
+
+impl Drop for SettingsLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Atomically replace `path` if its contents still match `original`.
+/// Cooperating `duxit init` writers are serialized with a sibling `.lock` file;
+/// external editors writing between the final read and rename cannot be
+/// prevented without OS-level compare-and-swap.
+fn save_settings(
+    path: &Path,
+    settings: &Value,
+    original: &Option<String>,
+    flag: &str,
+) -> Result<(), Error> {
+    let text = serde_json::to_string_pretty(settings).expect("serializes");
+    save_file(path, &text, original, flag, false)
+}
+
+fn save_file(
+    path: &Path,
+    text: &str,
+    original: &Option<String>,
+    flag: &str,
+    executable: bool,
+) -> Result<(), Error> {
+    use std::io::Write;
+    let _lock = SettingsLock::acquire(path, flag)?;
+    let root = path
+        .parent()
+        .expect("project settings have a parent directory");
+    let error = |e| Error::new(format!("{}: {e}", path.display()));
+    let mut temp = tempfile::NamedTempFile::new_in(root).map_err(error)?;
+    writeln!(temp, "{text}").map_err(error)?;
+    if executable {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            temp.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o755))
+                .map_err(error)?;
+        }
+    }
+    let retry = || {
+        Error::new(format!(
+            "{} changed during setup. Retry duxit init {flag}.",
+            path.display()
+        ))
+    };
+    if let Some(original) = original {
+        if read_settings(path)?.as_ref() != Some(original) {
+            return Err(retry());
+        }
+        temp.persist(path).map_err(|e| error(e.error))?;
+    } else {
+        temp.persist_noclobber(path).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                retry()
+            } else {
+                error(e.error)
+            }
+        })?;
+    }
+    Ok(())
 }
 
 /// Add duxit's hooks to `.claude/settings.json` under `root`, keeping what
@@ -576,9 +1017,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mcp_setup_preserves_intervening_creations_and_edits() {
+        for original in [None, Some(r#"{"mcpServers":{}}"#)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(".mcp.json");
+            if let Some(text) = original {
+                std::fs::write(&path, text).unwrap();
+            }
+            let setup = prepare_mcp(dir.path()).unwrap().unwrap();
+            let edit = r#"{"mcpServers":{"other":{"command":"custom"}}}"#;
+            std::fs::write(&path, edit).unwrap();
+            let err = install_mcp(dir.path(), &setup).unwrap_err();
+            assert!(err.0.contains("Retry duxit init --mcp"));
+            assert_eq!(std::fs::read_to_string(path).unwrap(), edit);
+        }
+    }
+
+    #[test]
     fn protected_paths_and_commands() {
         assert!(protected("duxit.json"));
         assert!(protected(".duxit/rules/a.md"));
+        assert!(protected(".duxit/review/model.md"));
         assert!(protected(".duxit/baseline.json"));
         assert!(protected(".duxit/proposals/a.md"));
         assert!(!protected("src/duxit.json.ts"));
@@ -588,8 +1047,13 @@ mod tests {
         assert!(!protected("docs/.duxit/rules"));
         assert!(protected(".claude/settings.json"));
         assert!(protected(".claude/settings.local.json"));
+        assert!(protected(".codex/hooks.json"));
+        assert!(protected(".codex/config.toml"));
+        assert!(protected(".gemini/settings.json"));
         assert!(!protected(".claude/commands/a.md"));
         assert!(blocked_command("echo '{}' > .claude/settings.local.json").is_some());
+        assert!(blocked_command("echo 'hooks = false' > .codex/config.toml").is_some());
+        assert!(blocked_command("echo '{}' > .gemini/settings.json").is_some());
         for bad in [
             "duxit accept x",
             "~/duxit/target/release/duxit baseline",

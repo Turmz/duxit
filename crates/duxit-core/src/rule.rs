@@ -24,7 +24,7 @@
 //!
 //! The front matter is YAML, checked against `schema/rule.v0.json`. A
 //! fixture block may name its language after the kind: ` ```fail ts ` is a
-//! `.ts` file whose inline templates are checked; `scss` and `css` too. The
+//! `.ts` file whose inline templates are checked; `js`, `mjs`, `cjs`, `scss` and `css` too. The
 //! default is `html`. The fixture is checked as `fixture.<lang>` at the
 //! root of a temporary project.
 //!
@@ -44,9 +44,10 @@ use std::path::{Path, PathBuf};
 pub struct Rule {
     pub id: String,
     pub severity: Severity,
-    /// Globs the rule applies to. Default: [`DEFAULT_TEMPLATE_FILES`].
+    /// Globs the rule applies to. Defaults to [`DEFAULT_TEMPLATE_FILES`] for element selectors.
     pub files: Vec<String>,
     pub ignore: Vec<String>,
+    pub requires: Vec<Requirement>,
     pub fix: Fix,
     pub message: Option<String>,
     /// Options a project may set in `duxit.json`, with their defaults.
@@ -62,7 +63,17 @@ pub struct Rule {
 }
 
 /// Files a template rule applies to when it has no `files`.
-pub const DEFAULT_TEMPLATE_FILES: &[&str] = &["**/*.html", "**/*.ts"];
+pub const DEFAULT_TEMPLATE_FILES: &[&str] = &[
+    "**/*.html",
+    "**/*.ts",
+    "**/*.jsx",
+    "**/*.tsx",
+    "**/*.vue",
+    "**/*.svelte",
+    "**/*.js",
+    "**/*.mjs",
+    "**/*.cjs",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -109,6 +120,19 @@ pub enum Expect {
     Pass,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct Requirement {
+    #[serde(deserialize_with = "input_globs")]
+    pub files: Vec<String>,
+    pub run: Option<String>,
+}
+
+fn input_globs<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<String>, D::Error> {
+    Ok(Globs::deserialize(d)?.into_vec())
+}
+
 #[derive(Deserialize)]
 struct FrontMatter {
     id: String,
@@ -118,6 +142,8 @@ struct FrontMatter {
     #[serde(default)]
     ignore: Globs,
     #[serde(default)]
+    requires: Vec<Requirement>,
+    #[serde(default)]
     fix: Fix,
     message: Option<String>,
     #[serde(default)]
@@ -126,7 +152,7 @@ struct FrontMatter {
 
 #[derive(Deserialize, Default)]
 #[serde(untagged)]
-enum Globs {
+pub(crate) enum Globs {
     #[default]
     None,
     One(String),
@@ -134,13 +160,21 @@ enum Globs {
 }
 
 impl Globs {
-    fn into_vec(self) -> Vec<String> {
+    pub(crate) fn into_vec(self) -> Vec<String> {
         match self {
             Globs::None => vec![],
             Globs::One(g) => vec![g],
             Globs::Many(v) => v,
         }
     }
+}
+
+/// Does `body` have a ```check block, as [`Rule::parse`] reads it?
+pub fn has_check(body: &str) -> bool {
+    Parser::new(body).any(|event| {
+        matches!(event, Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
+            if info.split_whitespace().next() == Some("check"))
+    })
 }
 
 impl Rule {
@@ -160,6 +194,21 @@ impl Rule {
         let fm: FrontMatter =
             serde_json::from_value(value).map_err(|e| err(format!("front matter: {e}")))?;
 
+        for entry in &fm.requires {
+            for glob in &entry.files {
+                if glob.trim().is_empty()
+                    || glob.chars().any(char::is_control)
+                    || glob.starts_with('/')
+                    || glob.contains(['\\', ':'])
+                    || glob.split('/').any(|p| p == "..")
+                {
+                    return Err(err(format!(
+                        "requires.files must be project-relative: `{glob}`"
+                    )));
+                }
+            }
+            crate::engine::globs(&entry.files, &format!("{what} requires.files"))?;
+        }
         let mut check = None;
         let mut js: Option<String> = None;
         let mut fixtures = Vec::new();
@@ -203,13 +252,14 @@ impl Rule {
                     let path = lang.unwrap_or_default();
                     let safe = !path.is_empty()
                         && !path.starts_with('/')
-                        && !path.contains('\\')
+                        // Exclude Windows drive prefixes and alternate streams on every host.
+                        && !path.contains(['\\', ':'])
                         && path
                             .split('/')
                             .all(|c| !c.is_empty() && c != "." && c != "..");
                     if !safe {
                         return Err(err(format!(
-                            "line {line}: a ```file block needs a relative path without `..` (```file src/x.xlf)"
+                            "line {line}: a ```file block needs a relative path without `..` or `:` (```file src/x.xlf)"
                         )));
                     }
                     files.retain(|(p, _)| p != &path);
@@ -230,9 +280,10 @@ impl Rule {
                 }
                 _ => {
                     let lang = lang.unwrap_or_else(|| "html".into());
-                    if !matches!(lang.as_str(), "html" | "ts" | "scss" | "css") {
+                    if !crate::engine::EXTENSIONS.contains(&lang.as_str()) {
                         return Err(err(format!(
-                            "line {line}: fixture language `{lang}` is not supported (html, ts, scss, css)"
+                            "line {line}: fixture language `{lang}` is not supported ({})",
+                            crate::engine::EXTENSIONS.join(", ")
                         )));
                     }
                     fixtures.push(Fixture {
@@ -263,16 +314,39 @@ impl Rule {
 
         let mut files = fm.files.into_vec();
         if files.is_empty() {
-            files = DEFAULT_TEMPLATE_FILES
+            use crate::pattern::Pattern;
+            let scripts = check.patterns.iter().any(|p| {
+                matches!(
+                    p,
+                    Pattern::TemplateElement(_)
+                        | Pattern::Call(_)
+                        | Pattern::Import(_)
+                        | Pattern::Member(_)
+                        | Pattern::Template(_)
+                ) || matches!(p, Pattern::Builtin(name) if name == "restricted-import")
+            });
+            let styles = check
+                .patterns
                 .iter()
-                .map(|s| s.to_string())
-                .collect();
+                .any(|p| matches!(p, Pattern::AtRule(_) | Pattern::Declaration(_)));
+            let defaults = if scripts {
+                DEFAULT_TEMPLATE_FILES
+            } else if styles {
+                &["**/*.vue", "**/*.svelte"]
+            } else {
+                &["**/*.html", "**/*.ts"]
+            };
+            files = defaults.iter().map(|s| s.to_string()).collect();
+            if styles {
+                files.extend(["**/*.scss".to_string(), "**/*.css".to_string()]);
+            }
         }
         Ok(Rule {
             id: fm.id,
             severity: fm.severity,
             files,
             ignore: fm.ignore.into_vec(),
+            requires: fm.requires,
             fix: fm.fix,
             message: fm.message,
             options: fm.options,
@@ -297,6 +371,16 @@ impl Rule {
 /// own result, so `test-rules` can report every broken rule. A missing
 /// directory gives no rules.
 pub fn load_dir(dir: &Path) -> Result<Vec<(PathBuf, Result<Rule>)>> {
+    Ok(markdown_paths(dir)?
+        .into_iter()
+        .map(|p| {
+            let r = Rule::load(&p);
+            (p, r)
+        })
+        .collect())
+}
+
+pub(crate) fn markdown_paths(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
@@ -311,18 +395,12 @@ pub fn load_dir(dir: &Path) -> Result<Vec<(PathBuf, Result<Rule>)>> {
         }
     }
     paths.sort();
-    Ok(paths
-        .into_iter()
-        .map(|p| {
-            let r = Rule::load(&p);
-            (p, r)
-        })
-        .collect())
+    Ok(paths)
 }
 
 /// Split `---\n<yaml>\n---\n<body>`. Returns the YAML, the body and the
 /// 1-based line where the body starts.
-fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
+pub(crate) fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.split_inclusive('\n');
     if lines.next()?.trim_end() != "---" {
@@ -369,6 +447,20 @@ mod tests {
         ignore: \"packages/ui/**\"\n---\nUse `ui-checkbox`.\n\n\
         ```check\ntemplate.element: input[type=checkbox]\n```\n\nMore prose.\n\n\
         ```fail\n<input type=\"checkbox\">\n```\n\n```pass ts\n@Component({template: ''})\nclass A {}\n```\n";
+
+    #[test]
+    fn script_patterns_respect_explicit_files() {
+        let source = RULE.replace(
+            "template.element: input[type=checkbox]",
+            "ts.import: legacy",
+        );
+        let rule = Rule::parse(&source, "r.md").unwrap();
+        for glob in ["**/*.js", "**/*.mjs", "**/*.cjs"] {
+            assert!(rule.files.iter().any(|file| file == glob));
+        }
+        let limited = source.replace("severity: error", "severity: error\nfiles: ['**/*.ts']");
+        assert_eq!(Rule::parse(&limited, "r.md").unwrap().files, ["**/*.ts"]);
+    }
 
     #[test]
     fn parses_front_matter_check_prose_and_fixtures() {
@@ -423,6 +515,14 @@ mod tests {
             ),
             (
                 &RULE.replace("```fail\n", "```file ../x\n"),
+                "relative path",
+            ),
+            (
+                &RULE.replace("```fail\n", "```file C:/outside.ts\n"),
+                "relative path",
+            ),
+            (
+                &RULE.replace("```fail\n", "```file src/demo.ts:stream\n"),
                 "relative path",
             ),
             (&RULE.replace("input[type=checkbox]", "input["), "line 8"),

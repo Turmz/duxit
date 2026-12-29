@@ -1,6 +1,7 @@
 ---
 id: duxit/no-menu-role-without-keys
 severity: warning
+files: ["**/*.html", "**/*.ts"]
 ---
 `role="menu"`, `role="menuitem"` (and the other menu roles) and `aria-haspopup="menu"` (or
 `"true"`, which means the same; bound as `[attr.role]` too)
@@ -10,6 +11,8 @@ template or the component, or use a plain list of buttons or links without menu 
 
 duxit looks for a `(keydown...)` or `(keyup...)` binding in the template, or key handling
 (`keydown`, `keyup`, `ArrowDown`, `ArrowUp`) in the component that uses the template.
+For an external template, Duxit searches its folder and parent folders up to the
+project root for TypeScript files whose `templateUrl` resolves to that template.
 
 ```check
 builtin: menu-keys

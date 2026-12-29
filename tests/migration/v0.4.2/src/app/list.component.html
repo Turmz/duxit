@@ -1,0 +1,8 @@
+<ul>
+  <li *ngFor="let item of items">{{ item.name }}</li>
+</ul>
+<p i18n="@@greeting">Hello</p>
+<p i18n="@@missing">Bye</p>
+<input type="checkbox">
+<div (click)="open()">Open</div>
+<p>{{ tags.join(", ") }}</p>

@@ -23,7 +23,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -48,20 +48,20 @@ jobs:
     name: perf (ubuntu-latest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: One file checks well under 100 ms
         run: cargo test --release -p duxit-cli --locked -- --ignored
 
   windows-arm64:
-    # No Windows arm64 runner here: check that the release build compiles.
+    # The release runs this binary on arm64. Here, check that it compiles.
     name: build (win32-arm64)
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-pc-windows-msvc
@@ -84,27 +84,44 @@ jobs:
     env:
       EXE: ${{ matrix.os == 'windows-latest' && '.exe' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: Test release ordering and missing binaries
+        if: matrix.os == 'ubuntu-latest'
+        run: scripts/npm-publish-test.sh
       - run: cargo build --release --locked -p duxit-cli
       - name: Pack, install and run like a user
         run: scripts/npm-smoke.sh "target/release/duxit$EXE"
-      # The VS Code extension, in a real VS Code: a diagnostic and its quick fix.
+      # The packaged VS Code extension, installed in a real VS Code: problems,
+      # fixes and restart, then the edit latency in a larger workspace.
       - name: VS Code extension
         working-directory: editors/vscode
         run: |
           npm ci --no-audit --no-fund
-          npm run package
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a node test/run.js ../../target/release/duxit
-          else
-            node test/run.js "../../target/release/duxit$EXE"
-          fi
-      - uses: actions/upload-artifact@v4
+          npm run check-package
+          for suite in suite latency; do
+            if [ "$RUNNER_OS" = Linux ]; then
+              xvfb-run -a node test/run.js ../../target/release/duxit $suite
+            else
+              node test/run.js "../../target/release/duxit$EXE" $suite
+            fi
+          done
+      # The findings in a real ESLint are those of `duxit check`.
+      - name: ESLint plugin
+        working-directory: npm/eslint-plugin
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Check Pages schemas with a fresh project
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          node scripts/pages.mjs "$RUNNER_TEMP/duxit-site"
+          node editors/vscode/test/schemas.js "$RUNNER_TEMP/duxit-site" target/release/duxit
+      - uses: actions/upload-artifact@v7
         if: matrix.os == 'ubuntu-latest'
         with:
           name: duxit-vscode
@@ -124,7 +141,7 @@ jobs:
           else
             ln -s "$PWD/target/release/duxit" "$demo/node_modules/.bin/duxit"
           fi
-          echo '{"plugins": ["@duxit/angular"]}' > "$demo/app/duxit.json"
+          echo '{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}' > "$demo/app/duxit.json"
           echo '.a { padding: 24px; }' > "$demo/app/a.scss"
       - name: GitHub Action
         uses: ./

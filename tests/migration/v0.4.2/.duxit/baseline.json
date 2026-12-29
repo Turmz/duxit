@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "problems": [
+    {
+      "rule": "acme/clickable-needs-keyboard",
+      "path": "src/app/list.component.html",
+      "fingerprint": "b5bb7cfadbfd46d1",
+      "count": 1,
+      "message": "`<div>` has (click) but no keyboard handler"
+    },
+    {
+      "rule": "duxit/hover-needs-fallback",
+      "path": "src/app/list.component.scss",
+      "fingerprint": "b3bcaac8ea21b58d",
+      "count": 1,
+      "message": "`:hover` sets `opacity`, but the file has no `@media (hover: none)` fallback for touch screens"
+    },
+    {
+      "rule": "duxit/i18n-id-exists",
+      "path": "src/app/list.component.html",
+      "fingerprint": "74c6242b6b76e5fd",
+      "count": 1,
+      "message": "`@@missing` is missing in locale/messages.xlf"
+    },
+    {
+      "rule": "duxit/no-join-comma",
+      "path": "src/app/list.component.html",
+      "fingerprint": "c39ef60726e47106",
+      "count": 1,
+      "message": "`.join(\", \")` builds a list for people; use Intl.ListFormat"
+    },
+    {
+      "rule": "duxit/no-join-comma",
+      "path": "src/app/list.component.ts",
+      "fingerprint": "5807b70604587ffa",
+      "count": 1,
+      "message": "`.join(\", \")` builds a list for people; use Intl.ListFormat"
+    },
+    {
+      "rule": "duxit/no-legacy-control-flow",
+      "path": "src/app/list.component.html",
+      "fingerprint": "38b40c529c35289b",
+      "count": 1,
+      "message": "Legacy structural directive; use @if, @for or @switch"
+    },
+    {
+      "rule": "duxit/no-px",
+      "path": "src/app/list.component.scss",
+      "fingerprint": "1dbb6d8b50277990",
+      "count": 1,
+      "message": "`24px` uses px; use `1.5rem`"
+    },
+    {
+      "rule": "project/no-native-checkbox",
+      "path": "src/app/list.component.html",
+      "fingerprint": "93b31a0f08f9b3cc",
+      "count": 1,
+      "message": "Use `ui-checkbox`, not a native checkbox."
+    }
+  ]
+}

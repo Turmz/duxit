@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "problems": [
+    {
+      "rule": "duxit/min-input-font-size",
+      "path": "src/App.tsx",
+      "fingerprint": "65794150c7f6c370",
+      "count": 1,
+      "message": "iPhone Safari may automatically zoom on focus at `12px`. Use a rendered size of at least 16px"
+    },
+    {
+      "rule": "duxit/min-input-font-size",
+      "path": "src/page.html",
+      "fingerprint": "a35814e91161e10b",
+      "count": 1,
+      "message": "iPhone Safari may automatically zoom on focus at `14px`. Use a rendered size of at least 16px"
+    },
+    {
+      "rule": "duxit/no-join-comma",
+      "path": "src/dates.ts",
+      "fingerprint": "fa94550ebf07c455",
+      "count": 1,
+      "message": "`.join(\", \")` builds a list for people; use Intl.ListFormat"
+    },
+    {
+      "rule": "duxit/no-legacy-control-flow",
+      "path": "src/page.html",
+      "fingerprint": "38b40c529c35289b",
+      "count": 1,
+      "message": "Legacy structural directive; use @if, @for or @switch"
+    },
+    {
+      "rule": "duxit/no-px",
+      "path": "src/Card.svelte",
+      "fingerprint": "e314a78eed7c2602",
+      "count": 1,
+      "message": "`8px` uses px; use `0.5rem`"
+    },
+    {
+      "rule": "duxit/no-px",
+      "path": "src/Card.vue",
+      "fingerprint": "e314a78eed7c2602",
+      "count": 1,
+      "message": "`8px` uses px; use `0.5rem`"
+    },
+    {
+      "rule": "duxit/no-px",
+      "path": "src/app.scss",
+      "fingerprint": "1dbb6d8b50277990",
+      "count": 1,
+      "message": "`24px` uses px; use `1.5rem`"
+    },
+    {
+      "rule": "duxit/no-restricted-import",
+      "path": "src/dates.ts",
+      "fingerprint": "c808267a3d934fed",
+      "count": 1,
+      "message": "`moment` may not be imported here: use Intl.DateTimeFormat"
+    },
+    {
+      "rule": "duxit/reduced-motion",
+      "path": "src/app.scss",
+      "fingerprint": "71600679ee2f170d",
+      "count": 1,
+      "message": "`transition` without a `@media (prefers-reduced-motion: reduce)` query in the file"
+    },
+    {
+      "rule": "duxit/syntax-error",
+      "path": "src/broken.css",
+      "fingerprint": "1b46b850eabb4f80",
+      "count": 1,
+      "message": "SCSS syntax error: expected `}` but instead the file ends"
+    },
+    {
+      "rule": "unslop/no-decorative-gradient",
+      "path": "src/app.scss",
+      "fingerprint": "de9cbe44f0d0a834",
+      "count": 1,
+      "message": "Consider a flat background"
+    },
+    {
+      "rule": "unslop/no-infinite-animation",
+      "path": "src/app.scss",
+      "fingerprint": "2385bfcd954ce458",
+      "count": 1,
+      "message": "Limit the animation to a finite number of cycles"
+    },
+    {
+      "rule": "unslop/no-placeholder-links",
+      "path": "src/page.html",
+      "fingerprint": "042858d9677da94f",
+      "count": 1,
+      "message": "Supply a destination or use a button for an action"
+    },
+    {
+      "rule": "unslop/no-transition-all",
+      "path": "src/app.scss",
+      "fingerprint": "cecc8dc2bc740904",
+      "count": 1,
+      "message": "List only the properties that should transition"
+    }
+  ]
+}

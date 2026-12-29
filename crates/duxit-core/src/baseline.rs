@@ -6,9 +6,10 @@
 //! `duxit/invalid-ignore` is never recorded or matched: a broken exception
 //! must be fixed, not baselined.
 
-use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE};
+use crate::builtin::{INVALID_IGNORE_RULE, RULE_ERROR_RULE, SYNTAX_ERROR_RULE};
 use crate::engine::Problem;
 use crate::{Error, Result};
+use duxit_parsers::PARSER_CRASHED;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -70,7 +71,11 @@ impl Baseline {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(Error::new(format!("{BASELINE_FILE}: {e}"))),
         };
-        let b: Baseline = serde_json::from_str(&text).map_err(|e| {
+        Self::parse(&text).map(Some)
+    }
+
+    pub(crate) fn parse(text: &str) -> Result<Self> {
+        let b: Baseline = serde_json::from_str(text).map_err(|e| {
             Error::new(format!(
                 "{BASELINE_FILE}: {e} (run `duxit baseline` to rebuild it)"
             ))
@@ -81,7 +86,7 @@ impl Baseline {
                 b.version
             )));
         }
-        Ok(Some(b))
+        Ok(b)
     }
 
     pub fn write(&self, root: &Path) -> Result<()> {
@@ -122,7 +127,13 @@ impl Baseline {
 }
 
 fn baselinable(p: &Problem) -> bool {
-    p.rule != INVALID_IGNORE_RULE && p.rule != RULE_ERROR_RULE
+    // A crash has no place to recognize it by, and it hides other problems.
+    let crashed = p.rule == SYNTAX_ERROR_RULE && p.message.contains(PARSER_CRASHED);
+    !crashed
+        && !matches!(
+            p.rule.as_str(),
+            INVALID_IGNORE_RULE | RULE_ERROR_RULE | crate::builtin::MISSING_INPUT_RULE
+        )
 }
 
 /// A stable 64-bit FNV-1a hash, as 16 hex digits. Stable across platforms

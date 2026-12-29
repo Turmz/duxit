@@ -15,24 +15,111 @@ pub fn proposal_id(rule_id: &str) -> String {
     rule_id.replace('/', "--")
 }
 
+/// Can `c` make a terminal show something else than the text? Escape codes,
+/// a lone carriage return, characters that change the text direction, and
+/// characters that show nothing. Not U+200D: normal emoji use it.
+pub fn hides_text(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t'))
+        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        || matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+        // Invisible operators; tags and variation selectors that can spell text.
+        || matches!(c, '\u{2060}'..='\u{2064}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Proposal `text` for a person to read, with those characters made visible.
+pub fn visible(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.replace("\r\n", "\n").chars() {
+        if hides_text(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Parse and test the rule in `text`. Only a rule whose fixtures pass is
 /// written to `.duxit/proposals/<id>.md`. Returns the id and the test.
 pub fn propose(root: &Path, text: &str, what: &str) -> Result<(String, RuleTest)> {
-    let rule = Rule::parse(text, what)?;
-    not_built_in(&rule.id)?;
-    let id = proposal_id(&rule.id);
-    let rel = format!("{PROPOSALS_DIR}/{id}.md");
-    let test = test_rule(rule, rel.clone());
+    let (id, test) = validate(text, what)?;
     if test.ok() {
-        let path = root.join(&rel);
-        write(&path, text)?;
+        write(&root.join(&test.path), text)?;
     }
     Ok((id, test))
 }
 
-/// Move proposal `id` into `.duxit/rules/`: over the project rule with the
-/// same rule id, else as `<name>.md`. Its fixtures must still pass and the
-/// project must still load; otherwise nothing changes.
+fn validate(text: &str, what: &str) -> Result<(String, RuleTest)> {
+    let rule = Rule::parse(text, what)?;
+    not_built_in(&rule.id)?;
+    let id = proposal_id(&rule.id);
+    let rel = format!("{PROPOSALS_DIR}/{id}.md");
+    Ok((id, test_rule(rule, rel)))
+}
+
+/// Create a new proposal from an MCP client or an import. Never replace a pending draft
+/// or follow a redirected proposal directory into the active rules.
+/// The caller supplies the canonical project root.
+pub fn propose_new(root: &Path, text: &str, what: &str) -> Result<(String, RuleTest)> {
+    use std::io::Write;
+
+    let (id, test) = validate(text, what)?;
+    if !test.ok() {
+        return Ok((id, test));
+    }
+    if dunce::canonicalize(root).as_deref().ok() != Some(root) {
+        return Err(Error::new("proposal project root changed"));
+    }
+    let mut dir = root.to_path_buf();
+    for part in Path::new(PROPOSALS_DIR) {
+        dir.push(part);
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Error::new(format!("{}: {e}", dir.display()))),
+        }
+        if !dir.is_dir() || dunce::canonicalize(&dir).as_ref().ok() != Some(&dir) {
+            return Err(Error::new(format!(
+                "expected a project directory at {}",
+                dir.display()
+            )));
+        }
+    }
+    check_active_rules(&root.join(RULES_DIR), &dir)?;
+    let path = dir.join(format!("{id}.md"));
+    let error = |e: std::io::Error| Error::new(format!("{}: {e}", test.path));
+    let mut draft = tempfile::NamedTempFile::new_in(&dir).map_err(error)?;
+    draft.write_all(text.as_bytes()).map_err(error)?;
+    draft.persist_noclobber(path).map_err(|e| error(e.error))?;
+    Ok((id, test))
+}
+
+// The loader follows both directory and Markdown file links. A dangling
+// link can become an active rule as soon as the new draft appears.
+fn check_active_rules(rules: &Path, drafts: &Path) -> Result<()> {
+    let error = |e| Error::new(format!("cannot verify {}: {e}", rules.display()));
+    let active = match dunce::canonicalize(rules) {
+        Ok(path) => path,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(error(e)),
+    };
+    if active == drafts {
+        return Err(Error::new(format!(
+            "{RULES_DIR} and {PROPOSALS_DIR} must be separate directories"
+        )));
+    }
+    for entry in std::fs::read_dir(active).map_err(error)? {
+        let path = entry.map_err(error)?.path();
+        if path.extension().is_some_and(|ext| ext == "md") && !path.try_exists().map_err(error)? {
+            return Err(Error::new(format!(
+                "resolve the broken rule link at {} before proposing",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn not_built_in(rule_id: &str) -> Result<()> {
     let names: Vec<String> = crate::plugins::NAMES
         .iter()

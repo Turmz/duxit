@@ -8,6 +8,7 @@ mod agent;
 mod lsp;
 mod mcp;
 mod paths;
+mod terminal;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use duxit_core::baseline::{BASELINE_FILE, Baseline};
@@ -24,7 +25,7 @@ use std::process::ExitCode;
 #[command(
     name = "duxit",
     version,
-    about = "Fast code checks for TypeScript, Angular templates and SCSS"
+    about = "Fast code checks for JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -37,8 +38,9 @@ enum Command {
     Check {
         /// Files or folders to check (relative to the current folder).
         paths: Vec<PathBuf>,
-        #[arg(long, value_enum, default_value_t = Format::Text)]
-        format: Format,
+        /// Interactive terminals use pretty output. Pipes, CI and edit/done phases use text.
+        #[arg(long, value_enum)]
+        format: Option<Format>,
         /// Where the run happens. `edit` only advises; `done`, `push` and
         /// `ci` block in strict mode.
         #[arg(long, value_enum, default_value_t = PhaseArg::Ci)]
@@ -60,10 +62,13 @@ enum Command {
     /// recorded problems stay warnings; new ones block.
     Baseline,
     /// Create duxit.json and .duxit/rules/ in the current folder. With
-    /// `--agent claude`, also add duxit's hooks to .claude/settings.json.
+    /// `--agent`, also install project hooks for the selected client.
     Init {
         #[arg(long, value_enum)]
         agent: Option<Agent>,
+        /// Register the read-only Duxit server in the project's .mcp.json.
+        #[arg(long)]
+        mcp: bool,
     },
     /// Run as an agent hook: read the hook's JSON on stdin, answer on stdout.
     Hook {
@@ -81,9 +86,19 @@ enum Command {
         /// The proposal id (`duxit propose` prints it). Omit to list them.
         id: Option<String>,
     },
+    /// Experimental: turn an OpenPurpose export into rule proposals. Reads a
+    /// local file only. A person accepts each proposal.
+    Import {
+        /// The exported JSON file.
+        file: PathBuf,
+        /// `<organization>/<project>` or `<project>` in OpenPurpose. Default: `project` in
+        /// the .openpurpose.json beside duxit.json.
+        #[arg(long)]
+        project: Option<String>,
+    },
     /// Print a rule's text, severity and options.
     Explain {
-        /// The rule id, for example duxit/no-px.
+        /// The rule id, for example duxit/img-alt.
         rule: String,
     },
     /// Run a Language Server on stdin/stdout, for editors (VS Code, Neovim,
@@ -91,7 +106,11 @@ enum Command {
     Lsp,
     /// Run an MCP server on stdin/stdout, for AI agents: the rules for a
     /// file, a rule's text, and a check of (unsaved) text.
-    Mcp,
+    Mcp {
+        /// Allow agents to create new rule proposals for human review.
+        #[arg(long)]
+        allow_proposals: bool,
+    },
     /// Run every rule's `fail` and `pass` fixtures.
     TestRules {
         #[arg(long, value_enum, default_value_t = Format::Text)]
@@ -99,15 +118,35 @@ enum Command {
     },
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Agent {
     /// Claude Code.
     Claude,
+    /// OpenAI Codex project hooks.
+    Codex,
+    /// Gemini CLI project hooks.
+    Gemini,
+    /// Cursor project hooks.
+    Cursor,
+    /// GitHub Copilot project hooks.
+    Copilot,
+    /// Google Antigravity CLI project hooks.
+    Antigravity,
+    /// Windsurf Cascade workspace hooks.
+    Windsurf,
+    /// Cline workspace hooks.
+    Cline,
+    /// OpenCode project plugin.
+    #[value(name = "opencode")]
+    OpenCode,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Format {
+    /// Compact diagnostics with rule explanations.
     Text,
+    /// Group findings by file, with links and color on supported terminals.
+    Pretty,
     Json,
     /// GitHub Actions annotations: problems show on the PR's changed lines.
     Github,
@@ -133,6 +172,36 @@ impl From<PhaseArg> for Phase {
 }
 
 fn main() -> ExitCode {
+    // Before any other thread starts, so nothing can race with this.
+    let print = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !duxit_core::panic_is_caught() {
+            print(info);
+        }
+    }));
+    // The parsers use the stack for each nested tag, block or bracket. The
+    // system's default (1 MB on Windows, 8 MB elsewhere) overflows on deeply
+    // nested files, and a crash cannot tell an agent hook to stop a push.
+    // Only the pages that a file needs are used, but the whole size counts for
+    // a limit on address space (`ulimit -v`): leave most of that for the heap.
+    let size = address_space().map_or(512 << 20, |limit| (limit / 4).min(512 << 20));
+    match std::thread::Builder::new().stack_size(size).spawn(run) {
+        // The panic was printed. 101 is its usual exit code.
+        Ok(thread) => thread.join().unwrap_or(ExitCode::from(101)),
+        Err(_) => run(),
+    }
+}
+
+/// The limit on address space in bytes. Only Linux has this file.
+fn address_space() -> Option<usize> {
+    let limits = std::fs::read_to_string("/proc/self/limits").ok()?;
+    let line = limits
+        .lines()
+        .find_map(|l| l.strip_prefix("Max address space"))?;
+    line.split_whitespace().next()?.parse().ok()
+}
+
+fn run() -> ExitCode {
     let cli = Cli::parse();
     let cwd = match std::env::current_dir() {
         Ok(d) => d,
@@ -146,15 +215,22 @@ fn main() -> ExitCode {
             cap,
             fix,
             changed,
-        } => check(&cwd, &paths, format, phase.into(), cap, fix, changed),
+        } => check(
+            &cwd,
+            &paths,
+            format.unwrap_or_else(|| terminal::default_format(phase.into())),
+            phase.into(),
+            cap,
+            fix,
+            changed,
+        ),
         Command::Baseline => baseline(&cwd),
-        Command::Init { agent } => init(&cwd, agent),
+        Command::Init { agent, mcp } => init(&cwd, agent, mcp),
         // A hook error must not block the agent: exit 1 is a non-blocking
         // hook error in Claude Code; exit 2 would block.
-        Command::Hook {
-            agent: Agent::Claude,
-        } => {
-            return match agent::hook() {
+        Command::Hook { agent } => {
+            return match agent::hook(agent) {
+                Ok(out) if agent == Agent::Windsurf => agent::windsurf::respond(out),
                 Ok(out) => {
                     if let Some(v) = out {
                         println!("{v}");
@@ -168,16 +244,42 @@ fn main() -> ExitCode {
             };
         }
         Command::Propose { file } => propose(&cwd, &file),
+        Command::Import { file, project } => import(&cwd, &file, project),
         Command::Accept { id } => accept(&cwd, id.as_deref()),
         Command::Explain { rule } => explain(&cwd, &rule),
         Command::TestRules { format } => test_rules(&cwd, format),
-        Command::Lsp => lsp::run().map(|()| 0),
-        Command::Mcp => mcp::run().map(|()| 0),
+        Command::Lsp => {
+            waiting("an editor", "Your editor starts this command itself.");
+            lsp::run().map(|()| 0)
+        }
+        Command::Mcp { allow_proposals } => {
+            waiting(
+                "an MCP client",
+                "Your agent starts this command itself. For Claude Code, run `duxit init --mcp`.",
+            );
+            mcp::run(allow_proposals).map(|()| 0)
+        }
     };
     match result {
         Ok(code) => ExitCode::from(code),
         Err(e) => fail(e),
     }
+}
+
+/// Tells a person who starts a server by hand why it looks stuck. Clients
+/// use a pipe, so they never see it.
+fn waiting(client: &str, hint: &str) {
+    if std::io::stdin().is_terminal() {
+        eprintln!("duxit: waiting for {client}. {hint} Press Ctrl-C to stop.");
+    }
+}
+
+/// Experimental features can change in any release (docs/compatibility.md).
+fn experimental(feature: &str) -> String {
+    format!(
+        "{feature} is experimental and can change in any release; see \
+         https://github.com/Turmz/duxit/blob/master/docs/compatibility.md#experimental-features"
+    )
 }
 
 fn fail(e: Error) -> ExitCode {
@@ -190,6 +292,9 @@ fn load(cwd: &Path) -> Result<Project, Error> {
     let project = Project::load(&root)?;
     for note in &project.notes {
         eprintln!("duxit: note: {note}");
+    }
+    if project.config.plugins.iter().any(|p| p == "@duxit/unslop") {
+        eprintln!("duxit: note: {}", experimental("@duxit/unslop"));
     }
     Ok(project)
 }
@@ -244,8 +349,15 @@ fn check(
     }
     let list = outcome.protected_changes.join(", ");
     match format {
+        Format::Pretty => {
+            let ui = terminal::Terminal::new(&project.root, cwd);
+            print!("{}", ui.report(&outcome, &rules, cap));
+            if !list.is_empty() && std::env::var_os("GITHUB_ACTIONS").is_some() {
+                print!("{}", paths::github_warning(&outcome.protected_changes));
+            }
+        }
         Format::Text => {
-            let show = paths::shower(&project.root, cwd);
+            let show = paths::shower(&project.root, cwd, terminal::automation(phase));
             print!("{}", report::text_with(&outcome, &rules, cap, &show));
             if !list.is_empty() {
                 // From the current folder, like the problems; the GitHub
@@ -278,6 +390,28 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
     // No phase and no old baseline (a broken one is rebuilt): rule
     // severities, and suppressed problems are not recorded.
     let outcome = project.check_files(&files, None)?;
+    let missing: Vec<_> = outcome
+        .problems
+        .iter()
+        .filter(|p| p.rule == duxit_core::builtin::MISSING_INPUT_RULE)
+        .collect();
+    if !missing.is_empty() {
+        for p in missing {
+            eprintln!(
+                "{}:1:1  {}  {}\n  {}",
+                p.path, p.severity, p.rule, p.message
+            );
+        }
+        return Err(Error::new(
+            "baseline unchanged because required inputs are missing",
+        ));
+    }
+    if !outcome.crashed.is_empty() {
+        return Err(Error::new(format!(
+            "baseline unchanged because the parser crashed on {}: fix that code first",
+            outcome.crashed.join(", ")
+        )));
+    }
     let b = Baseline::from_problems(&outcome.problems);
     b.write(&project.root)?;
     println!(
@@ -296,20 +430,174 @@ fn baseline(cwd: &Path) -> Result<u8, Error> {
     Ok(0)
 }
 
-fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
-    let config = cwd.join(CONFIG_FILE);
+fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
+    if agent.is_none() && !mcp {
+        create_project(cwd)?;
+        return Ok(0);
+    }
+    // Install integrations at the existing project root, even from a subfolder.
+    let project = find_root(cwd).ok();
+    let root = project.as_deref().unwrap_or(cwd);
+    let codex = if matches!(agent, Some(Agent::Codex)) {
+        Some(agent::codex::prepare(root)?)
+    } else {
+        None
+    };
+    let opencode = if matches!(agent, Some(Agent::OpenCode)) {
+        Some(agent::opencode::prepare(root)?)
+    } else {
+        None
+    };
+    let cline = if matches!(agent, Some(Agent::Cline)) {
+        Some(agent::cline::prepare(root)?)
+    } else {
+        None
+    };
+    let windsurf = if matches!(agent, Some(Agent::Windsurf)) {
+        Some(agent::windsurf::prepare(root)?)
+    } else {
+        None
+    };
+    let agy = if matches!(agent, Some(Agent::Antigravity)) {
+        Some(agent::antigravity::prepare(root)?)
+    } else {
+        None
+    };
+    let copilot = if matches!(agent, Some(Agent::Copilot)) {
+        Some(agent::copilot::prepare(root)?)
+    } else {
+        None
+    };
+    let cursor = if matches!(agent, Some(Agent::Cursor)) {
+        Some(agent::cursor::prepare(root)?)
+    } else {
+        None
+    };
+    let gemini = if matches!(agent, Some(Agent::Gemini)) {
+        Some(agent::gemini::prepare(root)?)
+    } else {
+        None
+    };
+    let server = if mcp { agent::prepare_mcp(root)? } else { None };
+    if project.is_none() {
+        create_project(root)?;
+    }
+    if let Some(settings) = server {
+        agent::install_mcp(root, &settings)?;
+        println!("Added the read-only Duxit server to .mcp.json.");
+        if settings.needs_path {
+            println!("The MCP client needs duxit on its PATH.");
+        }
+    } else if mcp {
+        println!("Kept the existing duxit server in .mcp.json.");
+    }
+    if let Some(setup) = codex {
+        if setup.install(root)? {
+            println!(
+                "Added Codex hooks to .codex/hooks.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .codex/hooks.json.");
+        }
+        println!("Open the trusted project in Codex and review the hooks with /hooks before use.");
+        if mcp {
+            println!(
+                "The separate .mcp.json is for compatible clients. Codex uses config.toml for MCP."
+            );
+        }
+    }
+    if let Some(setup) = opencode {
+        if setup.install(root)? {
+            println!("Installed .opencode/plugins/duxit.js.");
+        } else {
+            println!("Duxit is already in .opencode/plugins/duxit.js.");
+        }
+        println!(
+            "Review the plugin before opening the project in OpenCode. Restart OpenCode to load it."
+        );
+    }
+    if let Some(setup) = cline {
+        if setup.install(root)? {
+            println!("Installed Cline PreToolUse and PostToolUse in .clinerules/hooks/.");
+        } else {
+            println!("Duxit hooks are already in .clinerules/hooks/.");
+        }
+        println!("Review both scripts before enabling Hooks in Cline. Start a new task.");
+    }
+    if let Some(setup) = windsurf {
+        if setup.install(root)? {
+            println!(
+                "Added Windsurf Cascade hooks to {}. They run `{}`.",
+                setup.file, setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in {}.", setup.file);
+        }
+        println!(
+            "Review the hooks and reload the editor window. Cascade cannot enforce a stop check."
+        );
+    }
+    if let Some(setup) = agy {
+        if setup.install(root)? {
+            println!(
+                "Added Antigravity CLI hooks to .agents/hooks.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .agents/hooks.json.");
+        }
+        println!("Review the hooks before trusting the workspace. Start a new agy session.");
+        eprintln!("duxit: note: {}", experimental("Antigravity CLI support"));
+    }
+    if let Some(setup) = copilot {
+        if setup.install(root)? {
+            println!(
+                "Added GitHub Copilot hooks to .github/hooks/duxit.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .github/hooks/duxit.json.");
+        }
+        println!("Review the hooks before trusting the repository. Start a new Copilot session.");
+    }
+    if let Some(setup) = cursor {
+        if setup.install(root)? {
+            println!(
+                "Added Cursor hooks to .cursor/hooks.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .cursor/hooks.json.");
+        }
+        println!("Review the hooks in Cursor Settings > Hooks before trusting this workspace.");
+        if mcp {
+            println!(
+                "Cursor uses .cursor/mcp.json. The separate .mcp.json is for compatible clients."
+            );
+        }
+    }
+    if let Some(setup) = gemini {
+        if setup.install(root)? {
+            println!(
+                "Added Gemini CLI hooks to .gemini/settings.json. They run `{}`.",
+                setup.command
+            );
+        } else {
+            println!("Duxit hooks are already in .gemini/settings.json.");
+        }
+        println!(
+            "Open the trusted project in Gemini CLI and review the hooks with /hooks before use."
+        );
+        if mcp {
+            println!(
+                "The separate .mcp.json is for compatible clients. Gemini CLI uses mcpServers in .gemini/settings.json."
+            );
+        }
+    }
     if let Some(Agent::Claude) = agent {
-        // In a project already (maybe from a subfolder): add the hooks at
-        // its root. A new duxit.json here would replace its rules below cwd.
-        let root = match find_root(cwd) {
-            Ok(root) => root,
-            Err(_) => {
-                init(cwd, None)?;
-                cwd.to_path_buf()
-            }
-        };
-        if agent::install_claude_hooks(&root)? {
-            let command = agent::hook_command(&root);
+        if agent::install_claude_hooks(root)? {
+            let command = agent::hook_command(root);
             println!("Added duxit hooks to .claude/settings.json. They run `{command}`.");
             if command == agent::HOOK_COMMAND {
                 println!("duxit is not in node_modules here, so it must be on your PATH.");
@@ -317,19 +605,34 @@ fn init(cwd: &Path, agent: Option<Agent>) -> Result<u8, Error> {
         } else {
             println!("The duxit hooks are in .claude/settings.json already.");
         }
-        return Ok(0);
     }
+    Ok(0)
+}
+
+/// Does a `package.json` here, or above for a workspace, list `@angular/core`?
+fn uses_angular(cwd: &Path) -> bool {
+    cwd.ancestors().any(|dir| {
+        let package = std::fs::read_to_string(dir.join("package.json")).unwrap_or_default();
+        let package: serde_json::Value = serde_json::from_str(&package).unwrap_or_default();
+        ["dependencies", "devDependencies", "peerDependencies"]
+            .iter()
+            .any(|kind| !package[kind]["@angular/core"].is_null())
+    })
+}
+
+fn create_project(cwd: &Path) -> Result<(), Error> {
+    let config = cwd.join(CONFIG_FILE);
     if config.exists() {
         return Err(Error::new(format!("{} already exists", config.display())));
     }
     // Check our own template before writing it.
-    config::Config::parse(config::INIT_CONFIG, CONFIG_FILE)?;
+    let text = config::init_config(uses_angular(cwd));
+    config::Config::parse(&text, CONFIG_FILE)?;
     let rules = cwd.join(RULES_DIR);
     std::fs::create_dir_all(&rules).map_err(|e| Error::new(format!("{}: {e}", rules.display())))?;
-    std::fs::write(&config, config::INIT_CONFIG)
-        .map_err(|e| Error::new(format!("{}: {e}", config.display())))?;
+    std::fs::write(&config, text).map_err(|e| Error::new(format!("{}: {e}", config.display())))?;
     println!("Created {CONFIG_FILE} and {RULES_DIR}/.");
-    Ok(0)
+    Ok(())
 }
 
 fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
@@ -348,7 +651,7 @@ fn test_rules(cwd: &Path, format: Format) -> Result<u8, Error> {
             println!("{}", serde_json::to_string_pretty(&v).expect("serializes"));
         }
         // Rule tests have no file positions to annotate.
-        Format::Text | Format::Github => {
+        Format::Text | Format::Pretty | Format::Github => {
             for r in &results {
                 if r.ok() {
                     println!(
@@ -399,6 +702,56 @@ fn propose(cwd: &Path, file: &Path) -> Result<u8, Error> {
     Ok(0)
 }
 
+fn import(cwd: &Path, file: &Path, project: Option<String>) -> Result<u8, Error> {
+    use duxit_core::import::{Outcome, openpurpose};
+    eprintln!("duxit: note: {}", experimental("`duxit import`"));
+    let root = find_root(cwd)?;
+    let read = |path: &Path| {
+        std::fs::read_to_string(path).map_err(|e| Error::new(format!("{}: {e}", path.display())))
+    };
+    // OpenPurpose's own file in a repository: `{"project": "org/slug"}`.
+    let identity = root.join(".openpurpose.json");
+    let project = match project {
+        None if identity.is_file() => {
+            let value: serde_json::Value = serde_json::from_str(&read(&identity)?)
+                .map_err(|e| Error::new(format!("{}: {e}", identity.display())))?;
+            value["project"].as_str().map(String::from)
+        }
+        project => project,
+    };
+    let import = openpurpose(&root, &read(&cwd.join(file))?, project.as_deref())
+        .map_err(|e| Error::new(terminal::clean(&proposal::visible(&e.to_string()))))?;
+    let (mut saved, mut refused) = (0, 0);
+    for r in &import.rules {
+        // The export can hold escape codes and new lines.
+        let show = |text: &str| terminal::clean(&proposal::visible(text));
+        let rule = show(&r.rule);
+        let review = format!("Review: duxit accept {}", proposal::proposal_id(&rule));
+        match &r.outcome {
+            Outcome::Proposed => println!("{rule}: proposed. {review}"),
+            Outcome::Update => println!(
+                "{rule}: proposed. It differs from the active rule, and accepting it replaces that rule. {review}"
+            ),
+            Outcome::Unchanged => println!("{rule}: unchanged"),
+            Outcome::Refused(why) => println!("{rule}: not imported: {}", show(why)),
+        }
+        if matches!(r.outcome, Outcome::Proposed | Outcome::Update) {
+            saved += 1;
+            for note in &r.notes {
+                println!("  {}", show(note));
+            }
+        }
+        refused += usize::from(matches!(r.outcome, Outcome::Refused(_)));
+    }
+    println!(
+        "{}: {saved} proposed, {} unchanged, {refused} not imported. {} without a check.",
+        plural(import.rules.len(), "rule"),
+        import.rules.len() - saved - refused,
+        plural(import.guidance, "guideline"),
+    );
+    Ok(if refused > 0 { 1 } else { 0 })
+}
+
 fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
     let root = find_root(cwd)?;
     let Some(id) = id else {
@@ -420,7 +773,7 @@ fn accept(cwd: &Path, id: Option<&str>) -> Result<u8, Error> {
     }
     // Show the rule as it is now: what is accepted is what the person read.
     let text = proposal::read(&root, id)?;
-    println!("{}", text.trim_end());
+    println!("{}", proposal::visible(text.trim_end()));
     print!("\nAccept this rule into {RULES_DIR}/? [y/N] ");
     std::io::Write::flush(&mut std::io::stdout()).ok();
     let mut answer = String::new();
@@ -463,8 +816,15 @@ pub fn explain_text(project: &Project, id: &str) -> Result<String, Error> {
     }
     match report::rule_info(project).get(id) {
         Some(info) => Ok(format!("{id}\n\n{}\n", info.why)),
-        None => Err(Error::new(format!(
-            "no rule `{id}` is loaded (it may be off in {CONFIG_FILE})"
-        ))),
+        None => {
+            let hint = duxit_core::plugins::hint(id);
+            Err(Error::new(if hint.is_empty() {
+                format!("no rule `{id}` is loaded (it may be off in {CONFIG_FILE})")
+            } else if project.known.contains(id) {
+                format!("rule `{id}` is off in {CONFIG_FILE}")
+            } else {
+                format!("rule `{id}` is not loaded{hint}")
+            }))
+        }
     }
 }

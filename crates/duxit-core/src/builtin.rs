@@ -8,6 +8,9 @@ pub const INVALID_IGNORE_RULE: &str = "duxit/invalid-ignore";
 /// A JS rule failed: it threw, ran too long or reported a bad range.
 pub const RULE_ERROR_RULE: &str = "duxit/rule-error";
 
+/// A rule could not run because an input file is missing.
+pub const MISSING_INPUT_RULE: &str = "duxit/missing-input";
+
 pub struct Builtin {
     pub id: &'static str,
     pub why: &'static str,
@@ -16,9 +19,15 @@ pub struct Builtin {
 
 pub const BUILTINS: &[Builtin] = &[
     Builtin {
+        id: MISSING_INPUT_RULE,
+        why: "Checking without required inputs can produce false results. Generate the missing files or correct the configured paths. Duxit never runs build commands.",
+        link: "https://github.com/Turmz/duxit/blob/master/docs/rules.md#duxitmissing-input",
+    },
+    Builtin {
         id: SYNTAX_ERROR_RULE,
-        why: "duxit could not fully parse this file, so rules may miss problems in it. Fix the \
-              syntax error first. Set the severity or ignore paths with \
+        why: "duxit could not fully parse this file, so rules may miss problems in it. The \
+              cause is a syntax error, text that is not UTF-8, or nesting that is too deep. \
+              Fix it first. Set the severity or ignore paths with \
               `rules.\"duxit/syntax-error\"` in duxit.json.",
         link: "https://github.com/Turmz/duxit/blob/master/docs/rules.md#duxitsyntax-error",
     },
@@ -33,7 +42,7 @@ pub const BUILTINS: &[Builtin] = &[
         id: RULE_ERROR_RULE,
         why: "A JS rule failed on this file, so it did not check it. Fix the rule (run \
               `duxit test-rules`). This problem is never baselined and cannot be ignored.",
-        link: "https://github.com/Turmz/duxit/blob/master/docs/phase-5.md#writing-a-js-rule",
+        link: "https://github.com/Turmz/duxit/blob/master/docs/rule-api.md#limits-and-errors",
     },
 ];
 

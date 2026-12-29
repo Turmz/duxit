@@ -1,0 +1,6 @@
+<li *ngFor="let item of items">{{ item }}</li>
+<!-- duxit-ignore duxit/no-legacy-control-flow: removed with the old page -->
+<p *ngIf="open">Open</p>
+<input style="font-size: 14px">
+<div [class.w-1/2]="half"></div>
+<a href="#" (click)="go()">Go</a>

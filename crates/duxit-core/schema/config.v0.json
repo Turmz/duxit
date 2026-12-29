@@ -17,7 +17,7 @@
       "minimum": 0
     },
     "plugins": {
-      "description": "Rule plugins to load: built in (@duxit/angular) or npm packages in node_modules. A plugin that is not installed is an error.",
+      "description": "Rule plugins to load: built in (@duxit/standard-rules, @duxit/angular, @duxit/no-px and @duxit/unslop) or npm packages in node_modules. A plugin that is not installed is an error.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true
@@ -26,6 +26,11 @@
       "description": "Globs, relative to the project root, of files that no rule checks (for example a non-Angular site). Rule `ignore` lists add to this per rule.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
+    },
+    "includeNodeModules": {
+      "description": "Scan node_modules during folder checks. Normal ignore rules still apply.",
+      "type": "boolean",
+      "default": false
     },
     "scss": {
       "description": "How SCSS imports resolve.",
@@ -40,11 +45,13 @@
       }
     },
     "rules": {
-      "description": "Per-rule settings, keyed by rule id: severity, ignore, and the options the rule declares. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",
+      "description": "Per-rule settings, keyed by rule id: a severity alone, or an object with severity, ignore, and the options the rule declares. duxit/syntax-error (syntax errors and unreadable files) takes severity and ignore too.",
       "type": "object",
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$" },
       "additionalProperties": {
-        "type": "object",
+        "type": ["object", "string"],
+        "if": { "type": "string" },
+        "then": { "enum": ["off", "warning", "error"] },
         "properties": {
           "severity": { "enum": ["off", "warning", "error"] },
           "ignore": { "type": "array", "items": { "type": "string", "minLength": 1 } }

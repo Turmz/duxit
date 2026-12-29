@@ -47,8 +47,8 @@ ts/quoted-template.component.ts:5:37  error  opticaal/no-native-checkbox
 `ruleSeverity`, `blocking`, `baselined`, location, `message`, `fingerprint`), `suppressed`
 (capped the same way; each with `reason`),
 `rules` (full prose as `why`, `link`, `fix` for each rule used), and `summary` (`files`,
-`problems`, `shown`, `omitted`, `errors`, `warnings`, `blocking`, `baselined`, `suppressed`),
-plus `mode` and `phase`. `severity` is after mode and baseline (always `warning` in advisory
+`problems`, `shown`, `omitted`, `errors`, `warnings`, `blocking`, `baselined`, `suppressed`,
+`notFullyChecked`: files with a `duxit/syntax-error`), plus `mode` and `phase`. `severity` is after mode and baseline (always `warning` in advisory
 mode); `ruleSeverity` is the rule's own severity, so tools can still tell errors apart.
 
 ## Modes and phases
@@ -94,8 +94,9 @@ exit 0. One entry:
 - Key: rule id + file + fingerprint. The fingerprint is a stable 64-bit FNV-1a hash of the rule
   id and the problem's source text with whitespace collapsed (for templates: the opening tag).
   No line numbers, so edits elsewhere in the file keep the problem baselined; re-indenting or
-  re-wrapping the tag does too. For `duxit/syntax-error` the text is the diagnostic plus the
-  source lines it points at, so the same diagnostic in another template is a new problem.
+  re-wrapping the tag does too. For `duxit/syntax-error` the text is the source lines
+  it points at, so the same diagnostic on another line is a new problem. The diagnostic's
+  wording is not part of it.
 - Identical problems in one file share a key; `count` says how many are known. One more
   identical problem is new and blocks. Problems are matched in source order, so if the new one
   is added above the known ones, the report marks the last one as new: the count is right, the
@@ -110,7 +111,7 @@ exit 0. One entry:
 
 1. **Rule options.** A rule declares options with defaults in its front matter; a project sets
    them in `duxit.json`. Unknown options and wrong JSON types are errors (exit 2), also for a
-   rule with `"severity": "off"`.
+   rule with `"severity": "off"` (or `"off"` for short).
 
    ```yaml
    options:

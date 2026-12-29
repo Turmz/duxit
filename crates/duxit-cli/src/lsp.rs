@@ -4,11 +4,11 @@
 
 use duxit_core::engine::{EXTENSIONS, Project, find_root};
 use duxit_core::policy::Phase;
-use duxit_core::{CONFIG_FILE, Error, plugins, report};
+use duxit_core::{CONFIG_FILE, Error, report};
 use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Files that change what the rules are, so the project loads again. Other
 /// files (token sources, translations) are re-read by the index when their
@@ -20,7 +20,9 @@ const WATCHED: &[&str] = &[
     "**/*.xlf",
 ];
 
-/// A safe fix shown as a quick fix, for the document version it came from.
+const FIX_ALL: &str = "source.fixAll.duxit";
+
+/// A safe fix for the document version it came from.
 struct Fix {
     range: Value,
     diagnostic: Value,
@@ -51,7 +53,7 @@ pub fn run() -> Result<(), Error> {
     let result = json!({
         "capabilities": {
             "textDocumentSync": {"openClose": true, "change": 1, "save": {"includeText": false}},
-            "codeActionProvider": {"codeActionKinds": ["quickfix"]},
+            "codeActionProvider": {"codeActionKinds": ["quickfix", FIX_ALL]},
         },
         "serverInfo": {"name": "duxit", "version": duxit_core::VERSION},
     });
@@ -97,41 +99,54 @@ pub fn run() -> Result<(), Error> {
 }
 
 impl Server {
+    fn workspace_edit(&self, uri: &str, fixes: &[&Fix]) -> Value {
+        let edits: Vec<_> = fixes
+            .iter()
+            .map(|f| json!({"range": f.range, "newText": f.text}))
+            .collect();
+        if self.versioned_edits {
+            json!({"documentChanges": [{
+                "textDocument": {"uri": uri, "version": fixes[0].version},
+                "edits": edits,
+            }]})
+        } else {
+            json!({"changes": {uri: edits}})
+        }
+    }
+
     fn request(&mut self, req: Request) -> Response {
         match req.method.as_str() {
             "textDocument/codeAction" => {
                 let uri = req.params["textDocument"]["uri"].as_str().unwrap_or("");
                 let want = &req.params["range"];
-                // Kinds are hierarchical: "" and "quickfix" include ours.
-                let wanted = match req.params["context"]["only"].as_array() {
-                    Some(only) => only.iter().any(|k| k == "" || k == "quickfix"),
-                    None => true,
-                };
-                let actions: Vec<Value> = self
-                    .fixes
-                    .get(uri)
-                    .into_iter()
-                    .flatten()
-                    .filter(|f| wanted && overlaps(&f.range, want))
-                    .map(|f| {
+                let only = req.params["context"]["only"].as_array();
+                let fixes = self.fixes.get(uri).map(Vec::as_slice).unwrap_or_default();
+                let mut actions = Vec::new();
+                if only.is_none_or(|kinds| kinds.iter().any(|k| k == "" || k == "quickfix")) {
+                    for f in fixes.iter().filter(|f| overlaps(&f.range, want)) {
                         let rule = f.diagnostic["code"].as_str().unwrap_or("duxit");
-                        let edits = json!([{"range": f.range, "newText": f.text}]);
-                        let edit = match self.versioned_edits {
-                            true => json!({"documentChanges": [{
-                                "textDocument": {"uri": uri, "version": f.version},
-                                "edits": edits,
-                            }]}),
-                            false => json!({"changes": {uri: edits}}),
-                        };
-                        json!({
+                        actions.push(json!({
                             "title": format!("Fix {rule}: replace with `{}`", f.text),
                             "kind": "quickfix",
                             "isPreferred": true,
                             "diagnostics": [f.diagnostic],
-                            "edit": edit,
-                        })
+                            "edit": self.workspace_edit(uri, &[f]),
+                        }));
+                    }
+                }
+                // Source actions are opt-in and cover the entire document.
+                if only.is_some_and(|kinds| {
+                    kinds.iter().any(|k| {
+                        matches!(k.as_str(), Some("" | "source" | "source.fixAll" | FIX_ALL))
                     })
-                    .collect();
+                }) && !fixes.is_empty()
+                {
+                    actions.push(json!({
+                        "title": "Fix all safe Duxit problems",
+                        "kind": FIX_ALL,
+                        "edit": self.workspace_edit(uri, &compatible_fixes(fixes)),
+                    }));
+                }
                 Response::new_ok(req.id, actions)
             }
             _ => Response::new_err(
@@ -248,16 +263,34 @@ impl Server {
         let lines = Lines::new(&doc.text);
         let mut diagnostics = Vec::new();
         let mut fixes = Vec::new();
-        for p in outcome.problems.iter().filter(|p| p.path == rel) {
+        for p in outcome
+            .problems
+            .iter()
+            .filter(|p| p.path == rel || p.rule == duxit_core::builtin::MISSING_INPUT_RULE)
+        {
             let range = json!({"start": lines.position(p.start), "end": lines.position(p.end)});
+            // Suggestions are diagnostic text only. Never add them to the
+            // cache that supplies quick fixes and source.fixAll.
+            let preview = p.suggestion.as_ref().map(|suggestion| {
+                let before = preview_side(&suggestion.original);
+                let after = preview_side(&suggestion.replacement);
+                format!(
+                    "{}\n{}\n- {before}\n+ {after}",
+                    p.message,
+                    duxit_core::engine::Suggestion::LABEL
+                )
+            });
             let mut d = json!({
                 "range": range,
                 "severity": if p.severity == "error" { 1 } else { 2 },
                 "code": p.rule,
                 "source": "duxit",
-                "message": p.message,
+                "message": preview.as_deref().unwrap_or(&p.message),
             });
-            if let Some(href) = info.get(&p.rule).and_then(|i| link(&root, &i.link)) {
+            if let Some(href) = info
+                .get(&p.rule)
+                .and_then(|i| crate::paths::rule_url(&root, &i.link))
+            {
                 d["codeDescription"] = json!({"href": href});
             }
             if let Some(fix) = &p.fix {
@@ -273,6 +306,23 @@ impl Server {
         self.fixes.insert(uri.to_string(), fixes);
         Some(publish(uri, diagnostics))
     }
+}
+
+// Bound the work as well as the payload for whole-file suggestions.
+// Stop before an escape that would straddle the limit.
+fn preview_side(text: &str) -> String {
+    let mut remaining = 120;
+    let mut out = String::new();
+    for c in text.chars() {
+        let escaped = c.escape_debug();
+        if escaped.len() > remaining {
+            out.push_str("… [truncated]");
+            break;
+        }
+        remaining -= escaped.len();
+        out.extend(escaped);
+    }
+    out
 }
 
 fn publish(uri: &str, diagnostics: Vec<Value>) -> Notification {
@@ -323,40 +373,77 @@ impl<'a> Lines<'a> {
     }
 }
 
-fn overlaps(a: &Value, b: &Value) -> bool {
-    let pos = |v: &Value| {
-        (
-            v["line"].as_u64().unwrap_or(0),
-            v["character"].as_u64().unwrap_or(0),
-        )
-    };
-    pos(&a["start"]) <= pos(&b["end"]) && pos(&b["start"]) <= pos(&a["end"])
+fn pos(v: &Value) -> (u64, u64) {
+    (
+        v["line"].as_u64().unwrap_or(0),
+        v["character"].as_u64().unwrap_or(0),
+    )
 }
 
-/// A rule's link as a URI: web links as they are, built-in rules on
-/// GitHub, the project's rule files as `file:`.
-fn link(root: &Path, link: &str) -> Option<String> {
-    if link.starts_with("http://") || link.starts_with("https://") {
-        return Some(link.to_string());
-    }
-    if let Some(url) = plugins::url(link) {
-        return Some(url);
-    }
-    let path = root.join(link);
-    path.is_file().then(|| path_to_uri(&path))
+// Match Project::apply_fixes: start at the end and skip overlapping edits.
+// Individual quick fixes remain available even when they conflict.
+fn compatible_fixes(fixes: &[Fix]) -> Vec<&Fix> {
+    let mut sorted: Vec<_> = fixes.iter().collect();
+    sorted.sort_by_key(|f| std::cmp::Reverse((pos(&f.range["start"]), pos(&f.range["end"]))));
+    let mut limit = (u64::MAX, u64::MAX);
+    sorted.retain(|f| {
+        if pos(&f.range["end"]) > limit {
+            return false;
+        }
+        limit = pos(&f.range["start"]);
+        true
+    });
+    sorted
+}
+
+fn overlaps(a: &Value, b: &Value) -> bool {
+    pos(&a["start"]) <= pos(&b["end"]) && pos(&b["start"]) <= pos(&a["end"])
 }
 
 fn uri_to_path(uri: &str) -> Option<PathBuf> {
     crate::paths::url_path(uri, cfg!(windows)).map(PathBuf::from)
 }
 
-fn path_to_uri(path: &Path) -> String {
-    crate::paths::file_url(&path.to_string_lossy(), cfg!(windows))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_limits_escaped_text_without_splitting_characters() {
+        let full = "😃".repeat(120);
+        assert_eq!(preview_side(&full), full);
+        assert_eq!(
+            preview_side(&format!("{full}x")),
+            format!("{full}… [truncated]")
+        );
+        let prefix = "a".repeat(119);
+        assert_eq!(
+            preview_side(&format!("{prefix}\n")),
+            format!("{prefix}… [truncated]")
+        );
+    }
+
+    #[test]
+    fn fix_all_skips_conflicts_but_keeps_adjacent_edits() {
+        let fix = |start, end, text: &str| Fix {
+            range: json!({"start":{"line":0,"character":start},"end":{"line":0,"character":end}}),
+            diagnostic: Value::Null,
+            text: text.to_owned(),
+            version: json!(1),
+        };
+        let fixes = [
+            fix(0, 3, "adjacent"),
+            fix(2, 5, "overlapping"),
+            fix(3, 5, "shorter"),
+            fix(3, 6, "first"),
+            fix(3, 6, "second"),
+        ];
+        let edits = compatible_fixes(&fixes);
+        assert_eq!(
+            edits.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(),
+            ["first", "adjacent"]
+        );
+    }
 
     #[test]
     fn positions_count_utf16_units_and_every_line_break() {

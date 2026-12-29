@@ -1,0 +1,6 @@
+{
+  "name": "duxit-test-host",
+  "publisher": "duxit",
+  "version": "0.0.0",
+  "engines": { "vscode": "^1.91.0" }
+}

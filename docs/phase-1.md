@@ -57,6 +57,7 @@ Schema: `crates/duxit-core/schema/config.v0.json` (`$id` `https://duxit.dev/sche
 ```
 
 - `rules.<id>.severity`: `off`, `warning` or `error` (overrides the rule file).
+  With no other settings, `"<id>": "off"` is the short form.
 - `rules.<id>.ignore`: extra globs, added to the rule's own `ignore`.
 - Other keys in `rules.<id>` are rule options (for example `allow`), stored for Phase 3.
 - `rules."duxit/syntax-error"`: `severity` (`off`, `warning`, `error`) and `ignore` for the
@@ -103,7 +104,9 @@ template.element: input[type=checkbox], input[type=radio]
 
 ### Pattern syntax v1: `template.element`
 
-A comma list of selectors, a small subset of CSS:
+For classes, IDs, attribute operators, combinators and pseudo-classes,
+see the [current selector reference](patterns.md#template-elements).
+These basic selectors can be combined in a comma list.
 
 | Selector | Matches |
 |---|---|

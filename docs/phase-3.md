@@ -15,16 +15,19 @@ Status: **built, waiting for review and the check on the owner's repo.** Date: 1
 
 ## The 10 rules
 
+Rule 1 is now in its own plugin, `@duxit/no-px`. Rules 3, 6, 7 and 8 are in `@duxit/standard-rules`. The others are still in
+`@duxit/angular`. See [the current list](rules.md#standard-rules).
+
 | # | Rule | Where | How | Default severity |
 |---|---|---|---|---|
-| 1 | `duxit/no-px` | plugin `@duxit/angular` | `builtin: no-px`; options `allow`, `base` (16); safe fix | error |
-| 2 | `duxit/no-legacy-control-flow` | plugin | `template.element: *[*ngIf], *[*ngFor], ...` | error |
-| 3 | `duxit/no-join-comma` | plugin | `ts.call: *.join(", ")`, in TS and template expressions | error |
-| 4 | `duxit/i18n-id-exists` | plugin | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
-| 5 | `duxit/no-menu-role-without-keys` | plugin | `builtin: menu-keys` | warning |
-| 6 | `duxit/hover-needs-fallback` | plugin | `builtin: hover-needs-fallback`; option `properties` | warning |
-| 7 | `duxit/reduced-motion` | plugin | `builtin: reduced-motion` | warning |
-| 8 | `duxit/no-restricted-import` | plugin | `builtin: restricted-import`; option `paths` | error |
+| 1 | `duxit/no-px` | plugin `@duxit/no-px` | `builtin: no-px`; options `allow`, `allowProperties`, `base` (16); safe fix | error |
+| 2 | `duxit/no-legacy-control-flow` | plugin `@duxit/angular` | `template.element: *[*ngIf], *[*ngFor], ...` | error |
+| 3 | `duxit/no-join-comma` | plugin `@duxit/standard-rules` | `ts.call: *.join(", ")`, in TS and template expressions | warning (error in 0.5.1 and earlier) |
+| 4 | `duxit/i18n-id-exists` | plugin `@duxit/angular` | `builtin: i18n-id-exists`; option `files` (`**/*.xlf`) | error |
+| 5 | `duxit/no-menu-role-without-keys` | plugin `@duxit/angular` | `builtin: menu-keys` | warning |
+| 6 | `duxit/hover-needs-fallback` | plugin `@duxit/standard-rules` | `builtin: hover-needs-fallback`; option `properties` | warning |
+| 7 | `duxit/reduced-motion` | plugin `@duxit/standard-rules` | `builtin: reduced-motion` | warning |
+| 8 | `duxit/no-restricted-import` | plugin `@duxit/standard-rules` | `builtin: restricted-import`; option `paths` | error |
 | 9 | `opticaal/no-native-checkbox` | project rule (corpus) | `template.element` (Phase 1) | error |
 | 10 | `opticaal/known-op-token` | project rule (corpus) | `builtin: custom-property-defined`; options `prefix`, `sources` | error |
 
@@ -36,14 +39,15 @@ Opticaal rules, so they stay project rules until the plugin loader in Phase 5 (d
 `duxit.json`:
 
 ```json
-{ "plugins": ["@duxit/angular"] }
+{ "plugins": ["@duxit/standard-rules", "@duxit/angular"] }
 ```
 
-The plugin is compiled into the binary until npm plugins load in Phase 5. `duxit init` adds it.
+Both plugins are compiled into the binary. `duxit init` adds `@duxit/angular` only if a
+`package.json` lists `@angular/core`.
 Another plugin name gives a note and is skipped.
 
-A glob option (`files`, `sources`) set in a project rule or in `duxit.json` that matches no
-files gives a note on stderr. A `**` search skips git-ignored folders, so name a generated
+If a configured `files` option for `i18n-id-exists` or `sources` for
+`custom-property-defined` matches no files, Duxit skips the rule with [`duxit/missing-input`](rules.md#duxitmissing-input). A `**` search skips git-ignored folders, so name a generated
 file (for example a `dist` token file) by its folder or exact path.
 
 Top-level `ignore` in `duxit.json`: globs of files that no rule checks, also when you name
@@ -61,12 +65,14 @@ builtin: no-px                               # a Rust check, set up by the rule'
 ```
 
 - `ts.import` matches a specifier and its subpaths, in `import`, `export ... from` and
-  `import()`.
-- `ts.call` arguments are string literals that must match, or `*` for any; extra arguments
-  are allowed. In templates it checks interpolations, bound attribute values, `*ngIf` /
+  `import()`. In JavaScript it also matches direct `require("module")` calls with a
+  static string. This is a syntax check, so a locally defined `require` also matches.
+- See [script patterns](patterns.md#scripts) for named imports, globs, constructors,
+  identifiers, string wildcards, template literals and member access.
+  In templates `ts.call` checks interpolations, bound attribute values, `*ngIf` /
   `*ngFor` expressions, `@if` / `@for` / `@switch` / `@case` conditions and `@let` values,
   with pipes cut off.
-- Fixtures may be `html`, `ts`, `scss` or `css`. A ` ```file <path> ` block adds a file to the
+- Fixtures may be `html`, `ts`, `js`, `mjs`, `cjs`, `jsx`, `tsx`, `vue`, `svelte`, `scss` or `css`. A ` ```file <path> ` block adds a file to the
   temporary project of the fixtures **after** it: an XLF file, a token stylesheet, a component,
   or `duxit.json` to set the rule's options. Each fixture runs in its own temporary project, as
   `fixture.<lang>`.
@@ -79,18 +85,24 @@ builtin: no-px                               # a Rust check, set up by the rule'
   `tsconfig.json`. Partials (`_x.scss`) and index files (`x/_index.scss`) count. An exact alias
   that maps to `index.ts` resolves next to that file. `sass:` modules and URLs are skipped.
 - Custom properties: defined in the file, in every file it imports (directly or not), and in
-  the rule's `sources`. A definition with an interpolation (`--op-space-#{$i}`) covers every
+  the rule's `sources`. The check reads `var()` in ordinary declarations and
+  custom property values, including fallback references. In
+  `--button-color: var(--unknown)`, the diagnostic points to `--unknown`.
+  A definition with an interpolation (`--op-space-#{$i}`) covers every
   name with that prefix, if the prefix is longer than the rule's `prefix`: `--op-#{$name}`
   proves nothing, so the uses are still checked (and reported if no file defines them).
-- `@import` loads import-only files first (`_x.import.scss`), as Sass does; `@use` and
-  `@forward` never do. An exact tsconfig alias to a stylesheet (`"@theme": ["styles/tokens.scss"]`)
+- Both `@import 'x'` and `@import 'x.scss'` prefer `_x.import.scss` when present.
+  `@use 'x.scss'` and `@forward 'x.scss'` select the ordinary stylesheet. An exact tsconfig alias to a stylesheet (`"@theme": ["styles/tokens.scss"]`)
   loads that file.
 - XLF: `<trans-unit id>` (XLIFF 1.2) and `<unit id>` (XLIFF 2). Comments and CDATA are skipped;
   `id = "x"` with spaces counts.
 - Glob options (`files` of `i18n-id-exists`, `sources` of `custom-property-defined`) are
   checked when the rule loads: a bad glob is an error (exit 2), not a silent pass.
-- Template ↔ component: for an `.html` file, the `.ts` files in the same folder whose
-  `templateUrl` points at it.
+- For an Angular menu in an external template, Duxit checks TypeScript files in
+  the template folder and its ancestors up to the project root. It resolves each
+  literal `templateUrl` relative to the component. For example, a handler in
+  `menu.ts` with `templateUrl: './views/menu.html'` counts for `views/menu.html`
+  and leaves `other/menu.html` unaffected.
 - Cache: `.duxit/cache/index.json` keeps each file's facts with its size and modification time.
   A changed file is read again; entries of deleted files are dropped. The folder holds its own
   `.gitignore` (`*`), so git never shows it, also in projects made before Phase 3. Delete the
@@ -100,7 +112,7 @@ builtin: no-px                               # a Rust check, set up by the rule'
 
 `duxit check --fix` applies safe fixes (rules with `fix: safe`; now only `duxit/no-px`), writes
 the files, checks again and reports what is left. Without `--fix`, each fixable problem shows
-`fix: replace with `1.5rem` (duxit check --fix)`, and JSON has a `fix` field. The px fix:
+`fix: replace with `1.5rem` (rerun the same check with --fix)`, and JSON has a `fix` field. The px fix:
 
 - `24px` → `1.5rem` with `base` 16; `0px` → `0rem` (a bare `0` is a number in `calc()` and
   custom properties).
@@ -196,7 +208,7 @@ Phase 3 acceptance is met.
 ## Decisions I made (please confirm or change)
 
 1. The generic rules are a built-in plugin, `@duxit/angular`, turned on with `plugins` (not on by
-   default). `duxit init` turns it on.
+   default). `duxit init` turned it on. The general ones moved to other plugins later.
 2. Heuristic rules (`no-menu-role-without-keys`, `hover-needs-fallback`, `reduced-motion`) are
    warnings; the others are errors.
 3. `no-px`: `allow` is empty by default, `base` is 16. px in `@media` is reported but not fixed.
@@ -211,9 +223,10 @@ Phase 3 acceptance is met.
   expression (`*ngFor="let x of xs; trackBy: f"` → `xs`). `$localize` ids in TS are not checked
   by `i18n-id-exists`.
 - `no-menu-role-without-keys` finds key handling by text (`keydown`, `keyup`, `ArrowDown`,
-  `ArrowUp`) in the template's component, and the component only in the same folder.
+  `ArrowUp`) in the owning component class. Components in sibling folders are outside
+  the search, and a comment containing a key name can still count as a handler.
 - An import that does not resolve is skipped, so `known-op-token` may report a token that is
   defined in it. Add the folder to `scss.loadPaths`.
 - XLF ids are read by a small scanner, not an XML parser (entities stay as written).
-- Only safe fixes exist; `fix: patch` output comes later.
+- For review-only suggestions, see [the rule API](rule-api.md#fixes).
 - The SCSS indented syntax (`.sass`) is not supported.

@@ -375,7 +375,7 @@ impl Report {
 
 /// `None` when there is nothing to measure (render it as `n/a`).
 pub fn pct(a: usize, b: usize) -> Option<f64> {
-    (b > 0).then(|| a as f64 * 100.0 / b as f64)
+    (b > 0).then_some(a as f64 * 100.0 / b as f64)
 }
 
 fn quantile(times: &[Duration], q: f64) -> Option<f64> {

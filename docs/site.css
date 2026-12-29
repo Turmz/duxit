@@ -22,7 +22,7 @@ small{font:bold 12px monospace;letter-spacing:1.4px;text-transform:uppercase;col
 i{background:var(--accent);width:9px;height:9px;border-radius:50%}
 h1,h2,h3{letter-spacing:-.061em;line-height:1.02;margin:23px 0}
 h1{font-size:clamp(48px,5.85vw,81px)}
-em,b{color:var(--accent);font-style:normal}
+h1 em,b{color:var(--accent);font-style:normal}
 p,td{color:#55554f}
 .hero p{font-size:clamp(18px,1.48vw,21px);line-height:1.5;max-width:510px;letter-spacing:-.016em}
 .actions{gap:12px;margin-top:32px;flex-wrap:wrap}
@@ -35,7 +35,7 @@ button:hover{border-color:#777}
 output{position:absolute;top:106%;left:0}
 h2{font-size:clamp(37px,4vw,54px);margin:16px 0 32px}
 .steps{grid-template-columns:repeat(3,1fr);align-items:start;gap:5%;margin-top:42px}
-strong{font:bold 26px monospace;color:var(--accent)}
+article strong{font:bold 26px monospace;color:var(--accent)}
 h3{font-size:24px;letter-spacing:-.04em;margin:18px 0 12px}
 article p{margin:0}
 .split{grid-template-columns:41% 52%;gap:7%}
@@ -63,3 +63,8 @@ pre{padding:18px;font-size:13px}
 td{overflow-wrap:anywhere;padding-right:10px}
 footer .brand{width:100%}
 }
+.agents{padding:0;list-style:none}
+.agents li{display:grid;grid-template-columns:1fr 2fr 3fr;gap:16px;padding:18px 0;border-top:1px solid var(--line)}
+section{overflow-wrap:anywhere}
+.compare td{padding-right:14px}
+@media(max-width:760px){.agents li{grid-template-columns:1fr;gap:4px}}

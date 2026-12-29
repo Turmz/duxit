@@ -17,59 +17,7 @@ Status: **built, waiting for review.** Branch `phase-5/js-plugins-npm`. PLAN.md 
 
 ## Writing a JS rule
 
-A JS rule is still one Markdown file: the function goes in a ` ```js rule ` block, and the check
-block names it. A plain ` ```js ` block is only an example in the text.
-
-````md
----
-id: team/clickable-needs-keyboard
-severity: error
----
-Why the rule exists.
-
-```check
-js: check
-```
-
-```js rule
-function check(file, report) {
-  for (const el of file.elements) {
-    const click = el.attrs.find((a) => a.name === '(click)');
-    if (click && el.name !== 'button') report(click, 'use a <button>');
-  }
-}
-```
-
-```fail
-<div (click)="open()">Open</div>
-```
-
-```pass
-<button (click)="open()">Open</button>
-```
-````
-
-`check(file, report)` is called once per file the rule applies to.
-
-| `file.` | What |
-|---|---|
-| `path`, `lang` | Path from the project root; `html`, `ts`, `scss` or `css`. |
-| `source` | The whole file. |
-| `options` | The rule's options, with `duxit.json` values applied. |
-| `elements` | Template elements: `{name, start, end, attrs: [{name, value, start, end}]}`. Inline templates in `.ts` files too. |
-| `imports` | TS imports: `{source, start, end}`. |
-| `calls` | TS calls: `{name, member, args, start, end}` (`args`: string values, else `null`). |
-
-`start` and `end` are offsets in `file.source` in UTF-16 code units, as JS string indexes
-count them (`file.source.slice(el.start, el.end)` is the element), also for inline templates,
-so a report points into the `.ts` file. `report(node, message, fix)` takes anything with
-whole-number `start` and `end`. With no `message`, the rule's `message:` is used. `fix` is the
-replacement text; it is applied by `--fix` only when the rule has `fix: safe`. The function
-must be synchronous: an `async` function is an error.
-
-A rule that throws, reports outside the file or runs longer than 1 s per file gives one
-problem under the built-in rule `duxit/rule-error` instead of a crash. It is never baselined,
-and its fixtures fail in `test-rules`.
+See the [JavaScript rule API](rule-api.md).
 
 ## Making a plugin
 
@@ -117,7 +65,7 @@ See `docs/release.md`: repository protection, the `npm` environment and the rele
    your repo. Keep `"private": true`.
 2. Add it as a dev dependency of the root (`"@opticaal/duxit-rules": "file:packages/duxit-rules"`
    or your workspace protocol) and run `npm install`.
-3. In `duxit.json`: `"plugins": ["@duxit/angular", "@opticaal/duxit-rules"]`, and set
+3. In `duxit.json`: `"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular", "@opticaal/duxit-rules"]`, and set
    `"opticaal/known-op-token": { "sources": ["packages/config/style-dictionary-config/dist/style-dictionary.css"] }`.
 4. In CI: `npx duxit check` (with `fetch-depth: 0`, see `docs/phase-4.md`).
 
@@ -147,8 +95,6 @@ See `docs/release.md`: repository protection, the `npm` environment and the rele
 
 - Each JS rule runs in a new QuickJS runtime per file (about a millisecond). The
   `shortcut:` comment in `js.rs` says when to keep one per thread.
-- JS rules do not get SCSS facts or template expressions yet.
-- `release.yml` has not run yet; the first tag is its first test. linux-arm64 and darwin-x64
-  are cross-built and not run in the release job. The linux-arm64 zig build was checked
-  locally (a static aarch64 binary), but not run.
-- Cross-file facts (`index`) for the push check still come from disk, not from the commit.
+- JS rules do not get SCSS facts or template expressions yet. See
+  [not yet supported](rule-api.md#not-yet-supported).
+- What the release runs on each platform is in the [release record](release.md#record).
