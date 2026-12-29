@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>duxit: code checks for JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS</title>
 <meta name="description" content="duxit is one fast Rust binary that checks JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS. Rules live in Markdown, with the why, the check and tests together.">
+<meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://duxit.dev/">
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
@@ -17,12 +18,12 @@
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange checkmark appears beside the name.">
+<meta property="og:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange arrow mark appears beside the name.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="duxit — Fast checks for scripts, templates and styles">
 <meta name="twitter:description" content="Check JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS with one Rust binary. Write rules and tests together in Markdown.">
 <meta name="twitter:image" content="https://duxit.dev/social-preview.jpg">
-<meta name="twitter:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange checkmark appears beside the name.">
+<meta name="twitter:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange arrow mark appears beside the name.">
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="site.css">
 </head>
@@ -39,7 +40,7 @@
 <h1>Code checks for<br>humans and<br><em>AI agents.</em></h1>
 <p>Check scripts, templates, styles and the links between them with one fast Rust binary. Write your rules in Markdown.</p>
 <div class="actions"><a class="button" href="#start">Get started <span>→</span></a>
-<button aria-label="Copy install command"><b>$</b> <code>npm i -D @duxit/cli</code> <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="10" height="11" rx="2"/><path d="M4 13H3Q2 13 2 11V4Q2 2 4 2H11Q13 2 13 4V5"/></svg><output></output></button></div>
+<div class="copy"><button aria-label="Copy install command"><b>$</b> <code>npm i -D @duxit/cli</code> <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="10" height="11" rx="2"/><path d="M4 13H3Q2 13 2 11V4Q2 2 4 2H11Q13 2 13 4V5"/></svg></button><output></output></div></div>
 </div>
 <img class="engine" src="engine.svg" alt="Duxit connects TypeScript, Angular templates and SCSS in one engine.">
 </section>
@@ -55,9 +56,9 @@
 <div><small>02 / Quick start</small><h2>Run your first check</h2><p>In your project directory, install the CLI and initialize Duxit. Run <code>check</code> to see findings, then rerun it after making changes.</p>
 <p>npm installs the native binary for Linux, macOS or Windows on x64 or arm64.</p>  <p><code>duxit init</code> links <code>duxit.json</code> to the <a href="/schema/v0.json">config schema</a> for editor suggestions and validation. Writing a rule? See the <a href="/schema/rule.v0.json">rule front matter schema</a>.</p>
 </div>
-<pre><code><b>$</b> npm i -D @duxit/cli
-<b>$</b> npx duxit init
-<b>$</b> npx duxit check</code></pre>
+<pre><code><b>$ </b>npm i -D @duxit/cli
+<b>$ </b>npx duxit init
+<b>$ </b>npx duxit check</code></pre>
 </section>
 <section id="rules" class="split">
 <div><small>03 / Rule example</small><h2>Teach Duxit a team convention</h2>
@@ -66,8 +67,8 @@
 <details><summary>Match the problem</summary><p>The <code>check</code> block selects native checkbox inputs. The file patterns cover standalone HTML and inline Angular templates.</p></details>
 <details><summary>Test both cases</summary><p>Run <code>npx duxit test-rules</code>. The native input should trigger the rule in the <code>fail</code> example. The design system component should pass.</p></details>
 <p>You can also write JavaScript rules or share rule sets through npm. <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md">Explore built-in rules <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a></p></div>
-<pre><code><span class="c">&lt;!-- .duxit/rules/no-native-checkbox.md --&gt;</span>
----
+<div><p><code>.duxit/rules/no-native-checkbox.md</code></p>
+<pre><code>---
 id: acme/no-native-checkbox
 severity: error
 files: ["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte"]
@@ -86,7 +87,7 @@ template.element: input[type=checkbox]
 
 ```pass
 &lt;ui-checkbox [(checked)]="remember" /&gt;
-```</code></pre>
+```</code></pre></div>
 </section><section><h2>More examples</h2><details><summary>Choose plugins and configure rules</summary>  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable the 16 rules of <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a>, such as <code>duxit/reduced-motion</code>, <code>duxit/img-alt</code>, small input text, hidden keyboard controls and disabled zoom. Angular projects also get the three rules of <code>@duxit/angular</code>. For 39 opt-in design checks and a visual review checklist for agents, add the experimental <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
   <p>To use <code>rem</code> in place of px, add the plugin <code>@duxit/no-px</code>. It finds px in stylesheets and in inline styles, such as <code>el.style.gap = "4px"</code>, and converts exact values with <code>--fix</code>. To keep px for thin lines only, set <code>allowProperties</code> in <code>duxit.json</code>. To turn a rule off, set it to <code>"off"</code>.</p>
 <pre><code>"plugins": ["@duxit/standard-rules", "@duxit/no-px"],
@@ -224,7 +225,7 @@ const errorColor = "var(--app-danger)";</code></pre>
 <a href="https://buymeacoffee.com/turmz">Buy me a coffee <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a></footer>
 <script>
 const button = document.querySelector('button')
-const result = button.querySelector('output')
+const result = document.querySelector('output')
 let timer
 button.onclick = async () => {
   const command = button.querySelector('code')
@@ -241,5 +242,11 @@ button.onclick = async () => {
   clearTimeout(timer)
   timer = setTimeout(() => result.textContent = '', 2500)
 }
+const openTarget = () => {
+  const details = document.getElementById(location.hash.slice(1))?.closest('details')
+  if (details) details.open = true
+}
+openTarget()
+addEventListener('hashchange', openTarget)
 </script>
 </body></html>

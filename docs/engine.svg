@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 470">
+<style>.wires{stroke:#252420}@media(prefers-color-scheme:dark){.wires{stroke:#a8a397}}</style>
 <defs>
  <pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#bcb8af"/></pattern>
  <radialGradient id="fade"><stop offset=".68" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
@@ -18,8 +19,8 @@
 </defs>
 <path fill="url(#dots)" mask="url(#field)" d="M0 0h580v470H0z"/>
 <g stroke="#252420" fill="none" stroke-width="1.7">
- <path stroke-dasharray="5 5" d="M295 270L65 141V94M295 270l220-124V98M290 290l-180 100H45M295 270V35M300 290l185 104h63"/>
- <path d="M40 232h66l75 42M558 246h-67l-72 41M175 98l118-66 111 62"/>
+ <path class="wires" stroke-dasharray="5 5" d="M295 270L65 141V94M295 270l220-124V98M290 290l-180 100H45M295 270V35M300 290l185 104h63"/>
+ <path class="wires" d="M40 232h66l75 42M558 246h-67l-72 41M175 98l118-66 111 62"/>
  <g fill="#fa5925"><circle cx="40" cy="232" r="5"/><circle cx="558" cy="246" r="5"/><circle cx="548" cy="394" r="5"/><circle cx="293" cy="32" r="5"/></g>
  <path d="M152 322l160-89 160 89-160 90Z" fill="url(#stripe)" stroke="none"/>
  <g transform="translate(295 278)">
@@ -43,5 +44,5 @@
   <text transform="translate(89 367) matrix(.88 .49 -.88 .49 0 0)" y="7" font-size="19">SCSS</text>
   <path transform="translate(514 99) matrix(1 -.56 1 .56 0 0)" fill-rule="evenodd" d="M0-22L20-15 17 12 0 22-17 12-20-15ZM0-16L-13 12H-7L-5 6H5L7 12H13ZM0-6L3 2H-3Z"/>
  </g>
- <path d="M154 40h12m-6-6v12M438 424h12m-6-6v12M512 315h12m-6-6v12M76 285h12m-6-6v12"/>
+ <path class="wires" d="M154 40h12m-6-6v12M438 424h12m-6-6v12M512 315h12m-6-6v12M76 285h12m-6-6v12"/>
 </g></svg>
