@@ -3824,13 +3824,13 @@ fn fix_leaves_px_when_the_file_changes_the_root_size() {
     let css = "html { font-size: 62.5%; }\n.a { gap: 20px; }\n";
     let dir = pack_project(
         &[("a.css", css)],
-        r#"{"plugins": ["@duxit/no-px"]}"#,
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"]}"#,
     );
     let read = || std::fs::read_to_string(dir.path().join("a.css")).unwrap();
     duxit(dir.path(), &["check", "--fix"]);
     assert_eq!(read(), css);
     // The project says what a rem is.
-    let config = r#"{"plugins": ["@duxit/no-px"],
+    let config = r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"],
         "rules": {"duxit/no-px": {"base": 10}}}"#;
     write(dir.path(), "duxit.json", config);
     duxit(dir.path(), &["check", "--fix"]);
@@ -3851,7 +3851,7 @@ fn json_files_can_start_with_a_byte_order_mark() {
 fn a_closed_pipe_is_not_a_crash() {
     let dir = pack_project(
         &[("a.css", &".a { gap: 20px; }\n".repeat(3000))],
-        r#"{"plugins": ["@duxit/no-px"]}"#,
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"]}"#,
     );
     let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
         .args(["check", "--cap", "0", "--format", "json"])
