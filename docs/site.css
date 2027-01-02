@@ -87,18 +87,80 @@ section{overflow-wrap:anywhere}
 .compare td:not(:first-child){border:0;padding-top:4px}
 }
 
-#commands summary{font-size:19px;letter-spacing:-.025em}
-#commands summary::marker{color:var(--accent)}
-#commands dl{display:grid;grid-template-columns: minmax(350px,38%) 1fr;align-items:center;gap:12px 24px}
-#commands dt{display:flex;align-items:center;gap:8px;position:relative;font-size:14px}
-#commands dd{margin:0;color:var(--muted)}
-#commands button{height:36px;padding:8px}
-#commands output:not(:empty){top:0;left:auto;right:0;background:var(--ink);color:var(--bg);padding:7px 10px;border-radius:6px;pointer-events:none}
+#commands h2{margin-bottom:14px}
+#commands > p{max-width:62ch;margin:0 0 24px}
+#commands summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  list-style:none;
+  font-size:18px;
+  line-height:1.35;
+  letter-spacing:-.025em;
+}
+#commands summary::-webkit-details-marker{display:none}
+#commands summary::after{
+  content:"";
+  flex:none;
+  width:8px;
+  height:8px;
+  margin-right:6px;
+  border:solid var(--accent-text);
+  border-width:0 2px 2px 0;
+  transform:rotate(45deg);
+}
+#commands details[open] summary::after{transform:rotate(225deg)}
+#commands dl{
+  display:grid;
+  grid-template-columns:minmax(350px,40%) 1fr;
+  align-items:center;
+  gap:16px 28px;
+  margin:20px 0 8px;
+}
+#commands dt{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  position:relative;
+  padding-left:12px;
+  min-height:46px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--control);
+  font-size:14px;
+  line-height:1.5;
+}
+#commands dt code{padding:9px 0;text-wrap:balance}
+#commands dt span{display:inline-block}
+#commands dd{margin:0;color:var(--muted);line-height:1.5}
+#commands button{
+  flex:0 0 44px;
+  justify-content:center;
+  height:44px;
+  padding:0;
+  background:transparent;
+  border:0;
+  color:var(--muted);
+}
+#commands button:hover{color:var(--accent-text);background:var(--control)}
+#commands output:not(:empty){
+  top:auto;
+  bottom:calc(100% - 4px);
+  left:auto;
+  right:0;
+  background:var(--ink);
+  color:var(--bg);
+  padding:4px 10px;
+  border-radius:6px;
+  pointer-events:none;
+}
 @media(max-width:820px){
   nav{column-gap:12px}
   #commands dl{display:block}
-  #commands dt{margin-top:20px;justify-content:space-between}
-  #commands dd{margin-top:4px}
+  #commands dt{margin-top:20px}
+  #commands dd{margin-top:6px;font-size:15px}
 }
 @media(max-width:385px){
   nav{font-size:12px;column-gap:8px}
