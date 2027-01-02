@@ -1,1 +1,1 @@
-<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><path fill="#fa5524" d="M2 3h20l16 17-16 17H2l16-17z"/><path fill="#201f1d" d="M2 10l10 10L2 30z"/></svg>
+<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><style>.notch{fill:#201f1d}@media(prefers-color-scheme:dark){.notch{fill:#ece9e2}}</style><path fill="#fa5524" d="M2 3h20l16 17-16 17H2l16-17z"/><path class="notch" d="M2 10l10 10L2 30z"/></svg>
