@@ -1,7 +1,7 @@
 # Rule triage on real projects
 
 This page records findings from running the default rules
-(`@duxit/standard-rules` and `@duxit/angular`) on public projects.
+(`@duxit/standard-rules`, `@duxit/angular` and `@duxit/no-px`) on public projects.
 Each fix has a test with a failing example and a nearby valid
 counterexample. Record changes to a default severity or scope in the
 [changelog](../CHANGELOG.md).
@@ -20,7 +20,7 @@ Projects, checked with `duxit check .` and default settings:
 | --- | --- | --- | --- |
 | `duxit/syntax-error` | 11 | All 7 in Bitwarden are false: Tailwind class bindings such as `[class.tw-h-1/2]` (2), Tailwind `@apply` in CSS (4) and a top-level `return` in a CommonJS `.js` script (1). The 4 in ngx-admin come from minified vendor CSS. | Parser fixes: Bitwarden now has none. Tests: `accepts_tailwind_class_bindings`, `scss_parses_and_recovers`, `javascript_imports_and_spans`. |
 | `duxit/no-join-comma` | 85 | 6 in test files are false. Many others build developer text: thrown errors, logs, CLI help and CSS selector lists. | Test files (`*.spec.*`, `*.test.*`) are out of scope. The default severity is now a warning. |
-| `duxit/no-px` | 1,301 | 828 in ngx-admin come from minified vendor stylesheets. The rest are correct. | The [README](../README.md#upgrading-an-existing-project) bundle example now ignores `**/*.min.css`. With it, ngx-admin goes from 901 to 73. |
+| `duxit/no-px` | 1,301 | 828 in ngx-admin come from minified vendor stylesheets. The rest are correct. | Folder scans now skip `*.min.css`. ngx-admin goes from 901 to 73. |
 | `duxit/no-legacy-control-flow` | 714 | Correct. | None. |
 | `duxit/reduced-motion` | 17 | Correct; 2 come from minified vendor CSS. | None. |
 | `duxit/hover-needs-fallback` | 9 | Correct; 6 come from minified vendor CSS. | None. |

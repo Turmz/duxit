@@ -36,6 +36,8 @@ describes the YAML front matter in Markdown rules.
 
 ![Duxit groups a blocking error and two fixable warnings by file](docs/terminal.svg)
 
+This project uses the plugins `@duxit/angular` and `@duxit/no-px`.
+
 Run `duxit check` in a terminal to group findings by file. The report shows
 the most severe findings first within the cap. The totals and most frequent
 rules cover the full check. Use `--cap 0` to see every finding.
@@ -88,7 +90,7 @@ started one editor from the terminal of another and the links open the wrong one
 ## JavaScript
 
 With `@duxit/standard-rules` enabled, duxit checks `.js`, `.mjs` and `.cjs` files for
-`no-px` in inline styles, `no-join-comma` and configured restricted imports. The existing `ts.call` and
+`no-join-comma` and configured restricted imports. `@duxit/no-px` adds px in inline styles. The existing `ts.call` and
 `ts.import` patterns work in JavaScript too. If a rule lists `files`, add the
 JavaScript globs you want, for example `["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"]`.
 
@@ -123,14 +125,12 @@ Folder scans also skip files that `.gitignore` names and folders that start with
 a dot. To check one, such as `.vitepress` or `.storybook`, name it too:
 `duxit check . docs/.vitepress`.
 
-Committed bundles can slow checks and trigger new errors in strict mode. To skip
-minified files and third-party scripts, add these patterns to the top-level
-`ignore` list in `duxit.json`. Adjust `vendor/**` to match your project.
+Folder scans and `--changed` skip minified files, such as `app.min.js` and `site.min.css`. To check one,
+name it. Other committed bundles and third-party files can slow checks and trigger new
+errors in strict mode. Add them to the top-level `ignore` list in `duxit.json`:
 
 ```json
-{
-  "ignore": ["**/*.min.js", "**/*.min.mjs", "**/*.min.cjs", "**/*.min.css", "vendor/**"]
-}
+{ "ignore": ["vendor/**"] }
 ```
 
 ## Vue single-file components
@@ -210,7 +210,7 @@ recording a baseline in CI. See the [tested token rule](docs/examples/generated-
 
 ## Built in
 
-New projects start in advisory mode with the 17 rules of `@duxit/standard-rules`.
+New projects start in advisory mode with the 16 rules of `@duxit/standard-rules`.
 `duxit init` also adds the 3 rules of `@duxit/angular` if a `package.json` in the folder
 or above it lists `@angular/core`. No extra npm packages are needed. In an existing
 project, set the plugins in `duxit.json`.
@@ -221,15 +221,17 @@ project, set the plugins in `duxit.json`.
 }
 ```
 
-`@duxit/standard-rules` covers sizes in px (`duxit/no-px`, with a fix to `rem`), hover on touch
-screens, reduced motion, lists for people, keyboard navigation, small input text, page zoom,
-obsolete markup, JavaScript links, theme colors, translation markers, legacy animations and
+`@duxit/standard-rules` covers hover on touch screens, reduced motion, lists for people,
+keyboard navigation, small input text, page zoom, obsolete markup, JavaScript links, theme colors, translation markers, legacy animations and
 [restricted imports](docs/rules.md#standard-rules).
 For example, `<button aria-hidden="true">Save</button>` is still reachable by keyboard
 but hidden from screen readers. Remove `aria-hidden` to expose the control.
 
 `@duxit/angular` has three rules: `duxit/i18n-id-exists`, `duxit/no-legacy-control-flow`
 and `duxit/no-menu-role-without-keys`. See [docs/rules.md](docs/rules.md).
+
+To use `rem` in place of px, add `@duxit/no-px`. Its one rule,
+[`duxit/no-px`](docs/rules.md#px-sizes), is an error, and `--fix` converts exact values.
 
 For 39 opt-in design checks and a visual review checklist for agents, add
 [`@duxit/unslop`](docs/unslop.md) to your plugins.

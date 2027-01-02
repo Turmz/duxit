@@ -20,7 +20,7 @@ const write = (rel, text) => {
 };
 
 const FILES = {
-  "duxit.json": '{ "mode": "strict", "plugins": ["@duxit/angular", "@duxit/standard-rules"], "ignore": ["gen/**"] }',
+  "duxit.json": '{ "mode": "strict", "plugins": ["@duxit/no-px", "@duxit/angular", "@duxit/standard-rules"], "ignore": ["gen/**"] }',
   "src/list.html": '<p>Ærlig 😀</p><li *ngFor="let a of b">😀</li>\n<input style="font-size: 14px">\n',
   "src/list.scss": ".a { padding: 24px 16px; }\n",
   "src/old.html": '<li *ngFor="let a of b"></li>\n',

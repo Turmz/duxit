@@ -18,7 +18,7 @@ fn agents_ask_for_rules_explanations_and_checks() {
     write(
         root,
         "duxit.json",
-        r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"], "ignore": ["gen/**"]}"#,
+        r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"], "ignore": ["gen/**"]}"#,
     );
     write(root, "src/a.scss", ".a { padding: 1rem; }\n");
     let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
@@ -143,7 +143,7 @@ fn agents_ask_for_rules_explanations_and_checks() {
     write(
         root,
         "duxit.json",
-        r#"{"plugins":["@duxit/standard-rules","@duxit/angular"]}"#,
+        r#"{"plugins":["@duxit/no-px", "@duxit/standard-rules","@duxit/angular"]}"#,
     );
     let draft = call(
         "tools/call",
@@ -160,7 +160,11 @@ fn agents_ask_for_rules_explanations_and_checks() {
         ".a { padding: 1rem; }\n"
     );
 
-    write(root, "duxit.json", r#"{"plugins":["@duxit/unslop"]}"#);
+    write(
+        root,
+        "duxit.json",
+        r#"{"plugins":["@duxit/no-px", "@duxit/unslop"]}"#,
+    );
     let r = call(
         "tools/call",
         json!({"name":"rules_for_file","arguments":{"path":"page.vue"}}),

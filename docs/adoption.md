@@ -28,7 +28,8 @@ Commit the config, baseline and project rules together so colleagues and
 
 ## Verify the change
 
-With the default plugins, suppose you started with this line in `cart.scss`.
+This example needs the plugin `@duxit/no-px`. Add it to `plugins` in `duxit.json` before you
+record the baseline. Suppose you started with this line in `cart.scss`.
 
 ```scss
 .cart { padding: 8px; }

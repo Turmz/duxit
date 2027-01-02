@@ -35,6 +35,8 @@ try {
   const config = join(root, "duxit.json");
   writeFileSync(source, old);
   run(["init"]);
+  const created = JSON.parse(readFileSync(config, "utf8"));
+  writeFileSync(config, JSON.stringify({ ...created, plugins: [...created.plugins, "@duxit/no-px"] }));
   const initial = check(0);
   assert.equal(initial.mode, "advisory");
   assert.equal(initial.summary.problems, 1);

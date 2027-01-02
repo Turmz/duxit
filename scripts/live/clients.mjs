@@ -168,7 +168,7 @@ exit $code
   const git = (...args) => execFileSync("git", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
   const init = agent => execFileSync("duxit", ["init", "--agent", agent], { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
 
-  write(root, "duxit.json", '{\n  "mode": "strict",\n  "plugins": ["@duxit/standard-rules", "@duxit/angular"]\n}\n')
+  write(root, "duxit.json", '{\n  "mode": "strict",\n  "plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]\n}\n')
   const marker = path.join(work, "team-hook")
   if (client.custom) write(root, client.custom.file, JSON.stringify(client.custom.json(`echo ran >> ${marker}`)))
   // Another agent first, then this one twice: setup must keep every hook.

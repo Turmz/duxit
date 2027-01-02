@@ -132,7 +132,7 @@ fn tools(allow_proposals: bool) -> Vec<Value> {
             "name": "explain_rule",
             "title": "Explain a rule",
             "description": "The full text of a duxit rule: why it exists, what to do instead, its options.",
-            "inputSchema": {"type": "object", "properties": {"rule": {"type": "string", "description": "Rule id, for example duxit/no-px."}}, "required": ["rule"]},
+            "inputSchema": {"type": "object", "properties": {"rule": {"type": "string", "description": "Rule id, for example duxit/img-alt."}}, "required": ["rule"]},
             "annotations": read_only,
         }),
         json!({

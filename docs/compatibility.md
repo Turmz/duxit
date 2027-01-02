@@ -24,7 +24,7 @@ Before 1.0.0, a minor release (0.x) can break any of the following. The
 
 ## What can change in a minor release
 
-- **New rules** in `@duxit/standard-rules` and `@duxit/angular` start as
+- **New rules** in `@duxit/standard-rules`, `@duxit/angular` and `@duxit/no-px` start as
   warnings. A later major release can make one an error.
 - **Lower severity or narrower scope** for a built-in rule. Neither can
   add a blocking problem.

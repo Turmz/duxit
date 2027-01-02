@@ -483,10 +483,16 @@ impl Project {
 
     fn with_index(root: PathBuf, config: Config, rules: Vec<Rule>, index: Index) -> Result<Self> {
         let mut notes = Vec::new();
-        for id in config.rules.keys() {
+        for (id, settings) in &config.rules {
             if id != SYNTAX_ERROR_RULE && !rules.iter().any(|r| &r.id == id) {
+                // A built-in rule that is not loaded is off, as asked.
+                let off = settings.severity == Some(SeverityOverride::Off);
+                if off && crate::plugins::of(id).is_some() {
+                    continue;
+                }
                 notes.push(format!(
-                    "{CONFIG_FILE}: rule `{id}` is not loaded; its settings are ignored"
+                    "{CONFIG_FILE}: rule `{id}` is not loaded; its settings are ignored{}",
+                    crate::plugins::hint(id)
                 ));
             }
         }
@@ -596,8 +602,8 @@ impl Project {
     }
 
     /// The files to check. With no `args`, every checkable file under the
-    /// root (respecting `.gitignore`, skipping hidden folders and, by default,
-    /// node_modules). Each arg is a
+    /// root (respecting `.gitignore`, skipping hidden folders, minified files
+    /// and, by default, node_modules). Each arg is a
     /// file or folder, relative to `cwd`. Files matching `duxit.json`
     /// `ignore` are left out.
     pub fn files(&self, args: &[PathBuf], cwd: &Path) -> Result<Vec<PathBuf>> {
@@ -885,6 +891,13 @@ fn json_type(v: &serde_json::Value) -> &'static str {
     }
 }
 
+/// `app.min.js`, `site.min.css`: a tool made it, so nobody fixes it by hand.
+pub fn minified(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|s| Path::new(s).extension())
+        .is_some_and(|e| e == "min")
+}
+
 /// Collect checkable files under `dir`. A folder that cannot be read is an
 /// error: skipping it would report "No problems" for files never checked.
 pub(crate) fn walk(dir: &Path, out: &mut Vec<PathBuf>, include_node_modules: bool) -> Result<()> {
@@ -904,6 +917,7 @@ pub(crate) fn walk(dir: &Path, out: &mut Vec<PathBuf>, include_node_modules: boo
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| EXTENSIONS.contains(&e))
+            && !minified(path)
         {
             out.push(path.to_path_buf());
         }
@@ -986,7 +1000,7 @@ pub(crate) fn parse_file(
             }
             for tpl in std::mem::take(&mut m.templates) {
                 templates.push(Parsed {
-                    template: template::parse(tpl.text()),
+                    template: template::parse_component(tpl.text()),
                     inline: Some(tpl),
                 });
             }
@@ -1024,7 +1038,11 @@ pub(crate) fn parse_file(
         }
         "html" => templates.push(Parsed {
             inline: None,
-            template: template::parse(src),
+            template: if rel.ends_with(".component.html") {
+                template::parse_component(src)
+            } else {
+                template::parse(src)
+            },
         }),
         "scss" | "css" => {
             let s = scss::stylesheet_as(src, extension(rel) == "scss");
@@ -1564,7 +1582,8 @@ fn apply_directives(
                 active.push((d.target_line, id, reason));
             } else {
                 invalid(format!(
-                    "`duxit-ignore` names rule `{id}`, which is not loaded"
+                    "`duxit-ignore` names rule `{id}`, which is not loaded{}",
+                    crate::plugins::hint(id)
                 ));
             }
         }
@@ -1613,7 +1632,7 @@ mod tests {
         let root = dunce::canonicalize(dir.path()).unwrap();
         std::fs::write(
             root.join(CONFIG_FILE),
-            r#"{"plugins": ["@duxit/standard-rules", "@duxit/angular"]}"#,
+            r#"{"plugins": ["@duxit/no-px", "@duxit/standard-rules", "@duxit/angular"]}"#,
         )
         .unwrap();
         std::fs::write(root.join("a.scss"), ".a { margin: 8px; }\n").unwrap();

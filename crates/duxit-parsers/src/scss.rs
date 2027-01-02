@@ -77,6 +77,18 @@ fn mask(src: &str, sass: bool) -> String {
                 edits.push((i + name + args..end, " "));
             }
             i = end;
+        } else if rest.starts_with(b":host-context(") {
+            // Angular also accepts `:host-context(.a .b)`.
+            i += ":host-context(".len();
+            let start = i;
+            let mut depth = 0;
+            while i < b.len() && !b"{};".contains(&b[i]) && (depth > 0 || b[i] != b')') {
+                depth += i32::from(b[i] == b'(') - i32::from(b[i] == b')');
+                i += 1;
+            }
+            if b.get(i) == Some(&b')') {
+                edits.push((start..i, "_"));
+            }
         } else if rest.starts_with(b"::highlight(") {
             // Sass: `::highlight(syntax-#{$name})`.
             i += "::highlight(".len();
@@ -174,8 +186,9 @@ pub struct Px {
 pub struct HoverRule {
     /// The selector.
     pub span: Span,
-    /// Properties declared directly in the rule's block.
-    pub properties: Vec<String>,
+    /// Properties declared directly in the rule's block, with the span of
+    /// the whole declaration.
+    pub properties: Vec<Named>,
     /// Every selector styles a part of a scrollbar.
     pub scrollbar: bool,
 }
@@ -669,8 +682,12 @@ fn stylesheet_inner(src: &str, sass: bool) -> Stylesheet {
                                     .find(|a| a.kind() == K::CSS_DECLARATION_OR_RULE_BLOCK)
                                     .is_some_and(|b| b == block)
                             })
-                            .and_then(|p| p.children().next())
-                            .map(|id| id.text_trimmed().to_string())
+                            .and_then(|p| {
+                                Some(Named {
+                                    name: p.children().next()?.text_trimmed().to_string(),
+                                    span: span(&p),
+                                })
+                            })
                     })
                     .collect();
                 let scrollbar = selector.children().all(|one| {
@@ -712,6 +729,19 @@ fn stylesheet_inner(src: &str, sass: bool) -> Stylesheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_context_takes_any_selector() {
+        let src = ":host-context(.a .b:not(.c)) .d { gap: 4px; }";
+        let s = stylesheet(src);
+        assert!(s.errors.is_empty(), "{:?}", s.errors);
+        assert_eq!(&src[s.px[0].span.start..s.px[0].span.end], "4px");
+        assert!(
+            !stylesheet(":host-context(.a .b { gap: 4px; }")
+                .errors
+                .is_empty()
+        );
+    }
 
     #[test]
     fn scss_parses_and_recovers() {
@@ -861,7 +891,8 @@ mod tests {
         assert_eq!(uses, ["--op-y", "--op-z"]);
         assert_eq!(s.hover_rules.len(), 1);
         assert_eq!(text(s.hover_rules[0].span), "&:hover .b");
-        assert_eq!(s.hover_rules[0].properties, ["opacity"]);
+        assert_eq!(s.hover_rules[0].properties.len(), 1);
+        assert_eq!(text(s.hover_rules[0].properties[0].span), "opacity: 1");
         assert_eq!(s.motion[0].name, "transition");
         assert!(s.media_hover_none && s.media_reduced_motion);
         assert!(!stylesheet("@media (hover: hover) { a { b: c } }").media_hover_none);

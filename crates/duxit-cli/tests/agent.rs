@@ -241,6 +241,8 @@ fn check_changed_and_explain() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["summary"]["files"], 0);
     write(root, "a b.html", "<input type=\"checkbox\">\n");
+    // Like a folder scan, `--changed` skips minified files.
+    write(root, "a.min.html", "<input type=\"checkbox\">\n");
     let out = duxit(root, &["check", "--changed", "--format", "json"]);
     assert_eq!(out.status.code(), Some(1));
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -2482,7 +2484,7 @@ fn codex_post_edit_shows_the_preview_without_applying_either_change() {
     write(
         root,
         "duxit.json",
-        r#"{"plugins":["@duxit/standard-rules","@duxit/angular"]}"#,
+        r#"{"plugins":["@duxit/no-px", "@duxit/standard-rules","@duxit/angular"]}"#,
     );
     let source = "input { font-size: .875rem; padding: 8px; }\r\n";
     write(root, "form.scss", source);
@@ -2642,7 +2644,7 @@ fn changed_ignores_git_settings_and_hook_variables() {
     write(
         &main,
         "app/duxit.json",
-        r#"{"plugins": ["@duxit/standard-rules"]}"#,
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"]}"#,
     );
     write(&main, "app/old.css", ".a { gap: 20px; }\n");
     git(&main, &["init", "-q", "-b", "main"]);
