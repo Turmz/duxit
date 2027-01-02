@@ -51,3 +51,21 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// `text` without the byte order mark that some Windows editors write.
+pub fn no_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+/// `git` in `dir`, with the same answers in every setup.
+pub fn git_command(dir: &std::path::Path) -> std::process::Command {
+    let mut git = std::process::Command::new("git");
+    // `diff.relative` makes paths relative to `dir`, not to the repository.
+    git.current_dir(dir).args(["-c", "diff.relative=false"]);
+    // In a linked worktree, git sets GIT_DIR for its hooks. In a subfolder, git
+    // then takes that folder for the top of the repository.
+    if std::env::var_os("GIT_WORK_TREE").is_none() {
+        git.env_remove("GIT_DIR");
+    }
+    git
+}

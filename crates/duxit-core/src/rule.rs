@@ -401,7 +401,7 @@ pub(crate) fn markdown_paths(dir: &Path) -> Result<Vec<PathBuf>> {
 /// Split `---\n<yaml>\n---\n<body>`. Returns the YAML, the body and the
 /// 1-based line where the body starts.
 pub(crate) fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let text = crate::no_bom(text);
     let mut lines = text.split_inclusive('\n');
     if lines.next()?.trim_end() != "---" {
         return None;

@@ -204,7 +204,7 @@ pub(crate) fn package(root: &Path, name: &str) -> Result<(PathBuf, serde_json::V
     let manifest = pkg.join("package.json");
     let json: serde_json::Value = std::fs::read_to_string(&manifest)
         .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+        .and_then(|t| serde_json::from_str(crate::no_bom(&t)).ok())
         .ok_or_else(|| Error::new(format!("{}: not valid JSON", manifest.display())))?;
 
     Ok((pkg, json))

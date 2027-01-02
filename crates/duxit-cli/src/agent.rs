@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The command every hook entry runs, after the path to `duxit`.
 pub const HOOK_COMMAND: &str = "duxit hook claude";
@@ -200,7 +199,7 @@ fn shell_denial(cwd: &Path, command: &str) -> Result<Option<String>, Error> {
     if let Some(reason) = blocked_command(command) {
         return Ok(Some(reason));
     }
-    if !command.contains("git push") {
+    if !runs(command, &["git"], "push") {
         return Ok(None);
     }
     let Some((report, blocking)) = check_outgoing(cwd)? else {
@@ -314,7 +313,7 @@ fn deny(reason: &str) -> Value {
 }
 
 /// `path` with `.` and `..` resolved by hand; links are kept.
-fn lexical(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
@@ -366,11 +365,15 @@ fn load(root: &Path) -> Result<Project, Error> {
 }
 
 /// Check the changed files of the project around `cwd`. `None` when `cwd`
-/// is not in a duxit project.
+/// is not in a duxit project or not in git.
 fn check_changed(cwd: &Path, phase: Phase) -> Result<Option<(String, usize)>, Error> {
     let Ok(root) = find_root(cwd) else {
         return Ok(None);
     };
+    // Without git nothing tells what changed. Advice on edits still works.
+    if git_top(&root).is_none() {
+        return Ok(None);
+    }
     let changed = changed_files(&root)?;
     // An empty list would mean "the whole project" to `Project::files`.
     if changed.is_empty() {
@@ -468,13 +471,48 @@ pub fn protected(rel: &str) -> bool {
             .any(|w| w[0] == ".duxit" && matches!(w[1],"rules"|"proposals"|"review"))
 }
 
+/// Does a shell command run one of `programs` with the subcommand `sub`? Also
+/// with options between them (`git -C app push`), a path or an npm version
+/// (`npx duxit@latest accept`).
+// shortcut: a word match, not a shell parser, see `blocked_command`. An option
+// value with a space in it hides the subcommand.
+fn runs(command: &str, programs: &[&str], sub: &str) -> bool {
+    let words: Vec<&str> = command
+        .split(|c: char| c.is_whitespace() || ";&|()`\"'".contains(c))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let is_program = |word: &str| {
+        let word = word
+            .rfind('@')
+            .filter(|at| *at > 0)
+            .map_or(word, |at| &word[..at])
+            .trim_end_matches(".exe")
+            .trim_end_matches(".cmd");
+        programs.contains(&word) || word.rsplit(['/', '\\']).next() == Some(programs[0])
+    };
+    words.iter().enumerate().any(|(i, word)| {
+        let mut rest = words[i + 1..].iter();
+        is_program(word)
+            && loop {
+                match rest.next() {
+                    Some(&("-C" | "-c" | "--git-dir" | "--work-tree")) => {
+                        rest.next();
+                    }
+                    // `\\` continues the line.
+                    Some(w) if w.starts_with('-') || *w == "\\" => {}
+                    w => break w == Some(&sub),
+                }
+            }
+    })
+}
+
 /// Why a shell command is refused, if it is.
 // shortcut: a text match, not a shell parser; it stops an agent that follows
 // the rules by mistake, not one that hides a write. Upgrade with a real
 // parser if agents get around it.
 pub fn blocked_command(command: &str) -> Option<String> {
     for sub in ["accept", "baseline", "init"] {
-        if command.contains(&format!("duxit {sub}")) {
+        if runs(command, &["duxit", "@duxit/cli"], sub) {
             return Some(format!(
                 "duxit: `duxit {sub}` is for a person, not an agent. Ask the person to run it."
             ));
@@ -563,9 +601,8 @@ pub fn protected_changes(root: &Path) -> Result<Vec<String>, Error> {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    Command::new("git")
+    duxit_core::git_command(dir)
         .args(args)
-        .current_dir(dir)
         .output()
         .ok()
         .filter(|o| o.status.success())
@@ -665,7 +702,14 @@ fn changed_paths(root: &Path) -> Result<Vec<PathBuf>, Error> {
             "--full-name",
         ],
     ] {
-        names.extend(git(root, args).unwrap_or_default());
+        match git(root, args) {
+            Some(found) => names.extend(found),
+            // A failure must not look like "nothing changed".
+            None if git_text(root, &["rev-parse", "--verify", "HEAD"]).is_some() => {
+                return Err(Error::new(format!("`git {}` failed", args.join(" "))));
+            }
+            None => {}
+        }
         names.push(0);
     }
     let root = dunce::canonicalize(root).map_err(|e| Error::new(e.to_string()))?;
@@ -758,8 +802,7 @@ impl Snapshot for Commit {
         object.push(name.to_string_lossy().replace('\\', "/"));
         #[cfg(not(windows))]
         object.push(name);
-        Command::new("git")
-            .current_dir(&self.top)
+        duxit_core::git_command(&self.top)
             .args(["cat-file", "blob"])
             .arg(object)
             .output()
@@ -779,7 +822,9 @@ pub struct McpSetup {
 fn read_settings(path: &Path) -> Result<Option<String>, Error> {
     let error = |e| Error::new(format!("{}: {e}", path.display()));
     match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_file() => std::fs::read_to_string(path).map(Some).map_err(error),
+        Ok(meta) if meta.is_file() => std::fs::read_to_string(path)
+            .map(|t| Some(duxit_core::no_bom(&t).to_owned()))
+            .map_err(error),
         Ok(_) => Err(Error::new(format!(
             "{} must be a regular file",
             path.display()
@@ -931,12 +976,11 @@ fn save_file(
 
 /// Add duxit's hooks to `.claude/settings.json` under `root`, keeping what
 /// is there. Returns false when they were there already.
-pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
+pub fn prepare_claude_hooks(root: &Path) -> Result<Option<Value>, Error> {
     let path = root.join(".claude/settings.json");
     let mut settings: Value = match std::fs::read_to_string(&path) {
-        Ok(t) => {
-            serde_json::from_str(&t).map_err(|e| Error::new(format!("{}: {e}", path.display())))?
-        }
+        Ok(t) => serde_json::from_str(duxit_core::no_bom(&t))
+            .map_err(|e| Error::new(format!("{}: {e}", path.display())))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
         Err(e) => return Err(Error::new(format!("{}: {e}", path.display()))),
     };
@@ -1003,13 +1047,15 @@ pub fn install_claude_hooks(root: &Path) -> Result<bool, Error> {
         list.push(entry);
         added = true;
     }
-    if added {
-        std::fs::create_dir_all(root.join(".claude"))
-            .map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
-        let text = serde_json::to_string_pretty(&settings).expect("serializes") + "\n";
-        std::fs::write(&path, text).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
-    }
-    Ok(added)
+    Ok(added.then_some(settings))
+}
+
+pub fn install_claude_hooks(root: &Path, settings: &Value) -> Result<(), Error> {
+    let path = root.join(".claude/settings.json");
+    let error = |e| Error::new(format!("{}: {e}", path.display()));
+    std::fs::create_dir_all(root.join(".claude")).map_err(error)?;
+    let text = serde_json::to_string_pretty(settings).expect("serializes") + "\n";
+    std::fs::write(&path, text).map_err(error)
 }
 
 #[cfg(test)]
@@ -1060,6 +1106,9 @@ mod tests {
             "echo '{}' > duxit.json",
             "sed -i 's/error/off/' .duxit/rules/a.md",
             "rm .duxit/baseline.json",
+            "npx @duxit/cli accept x",
+            "npx duxit@latest  baseline",
+            "npm exec @duxit/cli@next -- init --mcp",
         ] {
             assert!(blocked_command(bad).is_some(), "{bad}");
         }
@@ -1069,8 +1118,21 @@ mod tests {
             "duxit propose /tmp/rule.md",
             "duxit explain duxit/no-px",
             "npm test > out.txt",
+            "npx @duxit/cli check src/init",
         ] {
             assert!(blocked_command(ok).is_none(), "{ok}");
+        }
+        for push in [
+            "git push",
+            "git  push origin x",
+            "cd a && /usr/bin/git -C ../b -c a.b=c --no-pager push",
+            "bash -c \"git push\"",
+            "git \\\n push",
+        ] {
+            assert!(runs(push, &["git"], "push"), "{push}");
+        }
+        for other in ["git stash push", "git -C push status", "git log push"] {
+            assert!(!runs(other, &["git"], "push"), "{other}");
         }
     }
 }

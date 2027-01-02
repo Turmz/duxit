@@ -175,6 +175,22 @@ fn main() -> ExitCode {
     // Before any other thread starts, so nothing can race with this.
     let print = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // `print!` panics when it cannot write.
+        if let Some(why) = info
+            .payload_as_str()
+            .filter(|m| m.starts_with("failed printing to stdout"))
+        {
+            // The reader stopped early, as in `duxit check | head`: end like
+            // other commands do (128 + SIGPIPE). 109 and 232 are for Windows.
+            if ["(os error 32)", "(os error 109)", "(os error 232)"]
+                .iter()
+                .any(|code| why.ends_with(code))
+            {
+                std::process::exit(141);
+            }
+            eprintln!("duxit: {why}");
+            std::process::exit(2);
+        }
         if !duxit_core::panic_is_caught() {
             print(info);
         }
@@ -478,6 +494,11 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
     } else {
         None
     };
+    let claude = if matches!(agent, Some(Agent::Claude)) {
+        Some(agent::prepare_claude_hooks(root)?)
+    } else {
+        None
+    };
     let server = if mcp { agent::prepare_mcp(root)? } else { None };
     if project.is_none() {
         create_project(root)?;
@@ -595,8 +616,9 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
             );
         }
     }
-    if let Some(Agent::Claude) = agent {
-        if agent::install_claude_hooks(root)? {
+    if let Some(settings) = claude {
+        if let Some(settings) = settings {
+            agent::install_claude_hooks(root, &settings)?;
             let command = agent::hook_command(root);
             println!("Added duxit hooks to .claude/settings.json. They run `{command}`.");
             if command == agent::HOOK_COMMAND {
@@ -613,7 +635,8 @@ fn init(cwd: &Path, agent: Option<Agent>, mcp: bool) -> Result<u8, Error> {
 fn uses_angular(cwd: &Path) -> bool {
     cwd.ancestors().any(|dir| {
         let package = std::fs::read_to_string(dir.join("package.json")).unwrap_or_default();
-        let package: serde_json::Value = serde_json::from_str(&package).unwrap_or_default();
+        let package: serde_json::Value =
+            serde_json::from_str(duxit_core::no_bom(&package)).unwrap_or_default();
         ["dependencies", "devDependencies", "peerDependencies"]
             .iter()
             .any(|kind| !package[kind]["@angular/core"].is_null())

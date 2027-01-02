@@ -75,7 +75,7 @@ impl Baseline {
     }
 
     pub(crate) fn parse(text: &str) -> Result<Self> {
-        let b: Baseline = serde_json::from_str(text).map_err(|e| {
+        let b: Baseline = serde_json::from_str(crate::no_bom(text)).map_err(|e| {
             Error::new(format!(
                 "{BASELINE_FILE}: {e} (run `duxit baseline` to rebuild it)"
             ))

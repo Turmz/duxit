@@ -1,5 +1,5 @@
 name: duxit
-description: Check TypeScript, Angular templates and SCSS with duxit, and show problems as notes on the pull request.
+description: Check JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS with duxit, and show problems as notes on the pull request.
 branding:
   icon: check-square
   color: green
@@ -47,7 +47,7 @@ runs:
           duxit=(npx --yes --package "@duxit/cli@$DUXIT_VERSION" duxit)
         fi
         echo "Running ${duxit[*]}"
-        # Split args on spaces, but pass globs such as `src/**/*.scss` to duxit.
+        # Split args on spaces and line breaks, but pass globs such as `src/**/*.scss` to duxit.
         set -f
-        read -ra args <<< "$DUXIT_ARGS"
+        read -r -d '' -a args <<< "$DUXIT_ARGS" || true
         "${duxit[@]}" check --format github "${args[@]}"

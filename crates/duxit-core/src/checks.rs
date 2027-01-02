@@ -177,7 +177,10 @@ fn no_px(file: &FileCtx, options: &Options) -> Vec<Hit> {
     let base = options
         .get("base")
         .and_then(Value::as_f64)
-        .filter(|b| *b > 0.0);
+        .filter(|b| *b > 0.0)
+        // `html { font-size: 62.5% }` without a `base` for it: a rem is not
+        // 16px here, so the fix would change every size.
+        .filter(|b| *b != 16.0 || !file.sheet.is_some_and(|s| s.sets_root_font_size));
     let sheet = file.sheet.into_iter().flat_map(|s| &s.px);
     let script = file.module.into_iter().flat_map(|m| &m.style_px);
     sheet
@@ -295,7 +298,10 @@ fn reduced_motion(file: &FileCtx) -> Vec<Hit> {
     let first = sheet.motion.iter().find(|m| {
         let text = &file.src[m.span.start..m.span.end];
         let value = text.split_once(':').map_or("", |(_, v)| v);
-        !matches!(value.trim(), "none" | "paused")
+        !matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "none" | "paused"
+        )
     });
     first
         .map(|m| {

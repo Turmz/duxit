@@ -3818,3 +3818,65 @@ fn upgrade_from_0_4_2_changes_only_documented_findings() {
     // Every other problem the 0.4.2 baseline recorded is still baselined.
     assert_eq!(after.iter().filter(|r| r.6).count(), 7);
 }
+
+#[test]
+fn fix_leaves_px_when_the_file_changes_the_root_size() {
+    let css = "html { font-size: 62.5%; }\n.a { gap: 20px; }\n";
+    let dir = pack_project(
+        &[("a.css", css)],
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"]}"#,
+    );
+    let read = || std::fs::read_to_string(dir.path().join("a.css")).unwrap();
+    duxit(dir.path(), &["check", "--fix"]);
+    assert_eq!(read(), css);
+    // The project says what a rem is.
+    let config = r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"],
+        "rules": {"duxit/no-px": {"base": 10}}}"#;
+    write(dir.path(), "duxit.json", config);
+    duxit(dir.path(), &["check", "--fix"]);
+    assert_eq!(read(), css.replace("20px", "2rem"));
+}
+
+#[test]
+fn json_files_can_start_with_a_byte_order_mark() {
+    let dir = pack_project(
+        &[("a.css", ".a { gap: 20px; }\n")],
+        "\u{feff}{\"plugins\": [\"@duxit/no-px\"]}",
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(problems(&json(&out)).len(), 1, "{}", stderr(&out));
+}
+
+#[test]
+fn a_closed_pipe_is_not_a_crash() {
+    let dir = pack_project(
+        &[("a.css", &".a { gap: 20px; }\n".repeat(3000))],
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"]}"#,
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .args(["check", "--cap", "0", "--format", "json"])
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(141));
+    assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn translations_in_node_modules_are_not_the_projects() {
+    let xlf = |id: &str| format!("<trans-unit id=\"{id}\"></trans-unit>");
+    let dir = pack_project(
+        &[
+            ("a.html", "<p i18n=\"@@mine\">x</p>"),
+            ("messages.xlf", &xlf("mine")),
+            ("node_modules/lib/messages.xlf", &xlf("theirs")),
+        ],
+        r#"{"plugins": ["@duxit/angular"]}"#,
+    );
+    let out = duxit(dir.path(), &["check", "--format", "json"]);
+    assert_eq!(problems(&json(&out)), []);
+}

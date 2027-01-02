@@ -143,7 +143,7 @@ pub struct Stylesheet {
     pub nested_light_dark: Vec<Span>,
     /// Font-size values declared on native form field selectors.
     pub field_font_sizes: Vec<Span>,
-    /// A root font-size declaration makes a 16px rem unsafe to assume.
+    /// A root font-size other than the browser's default makes a 16px rem unsafe to assume.
     pub sets_root_font_size: bool,
     /// Style rules whose selector has `:hover`.
     pub hover_rules: Vec<HoverRule>,
@@ -294,7 +294,7 @@ fn convertible(n: &CssSyntaxNode) -> bool {
     false
 }
 
-/// `font-size` in a rule for `html` or `:root`: there `rem` means the
+/// `font-size` or `font` in a rule for `html` or `:root`: there `rem` means the
 /// browser's initial size, not the page's root size.
 fn root_font_size(declaration: &CssSyntaxNode) -> bool {
     let property = declaration
@@ -302,9 +302,8 @@ fn root_font_size(declaration: &CssSyntaxNode) -> bool {
         .find(|d| d.kind() == K::CSS_GENERIC_PROPERTY)
         .and_then(|p| p.children().next())
         .is_some_and(|name| {
-            name.text_trimmed()
-                .to_string()
-                .eq_ignore_ascii_case("font-size")
+            let name = name.text_trimmed().to_string();
+            name.eq_ignore_ascii_case("font-size") || name.eq_ignore_ascii_case("font")
         });
     property
         && declaration
@@ -537,6 +536,11 @@ fn stylesheet_inner(src: &str, sass: bool) -> Stylesheet {
                 }
             }
             K::CSS_REGULAR_DIMENSION => {
+                // The initial value of an `@property` must not depend on a font
+                // size, so there is no `rem` to use.
+                if n.ancestors().any(|a| a.kind() == K::CSS_PROPERTY_AT_RULE) {
+                    continue;
+                }
                 let text = n.text_trimmed().to_string();
                 if text.len() > 2 && text[text.len() - 2..].eq_ignore_ascii_case("px") {
                     out.px.push(Px {
@@ -556,10 +560,10 @@ fn stylesheet_inner(src: &str, sass: bool) -> Stylesheet {
                 let in_query = n
                     .ancestors()
                     .any(|a| format!("{:?}", a.kind()).contains("QUERY"));
-                if !in_query
-                    && text.eq_ignore_ascii_case("font-size")
-                    && n.parent().is_some_and(|d| root_font_size(&d))
-                {
+                let browser_default = n.children().nth(1).is_some_and(|value| {
+                    ["100%", "16px", "1rem"].contains(&value.text_trimmed().to_string().as_str())
+                });
+                if !in_query && !browser_default && n.parent().is_some_and(|d| root_font_size(&d)) {
                     out.sets_root_font_size = true;
                 }
                 if text.eq_ignore_ascii_case("font-size")
@@ -892,6 +896,20 @@ mod tests {
         assert_eq!(s.motion[0].name, "transition");
         assert!(s.media_hover_none && s.media_reduced_motion);
         assert!(!stylesheet("@media (hover: hover) { a { b: c } }").media_hover_none);
+    }
+
+    #[test]
+    fn property_initial_values_and_root_sizes() {
+        let px = "@property --a { syntax: '<length>'; inherits: true; initial-value: 8px; }";
+        assert!(stylesheet(px).px.is_empty());
+        for (src, sets) in [
+            ("html { font-size: 62.5%; }", true),
+            (":root { font: 62.5%/1 x; }", true),
+            ("html { font-size: 100%; }", false),
+            (".a { font: 62.5%/1 x; }", false),
+        ] {
+            assert_eq!(stylesheet(src).sets_root_font_size, sets, "{src}");
+        }
     }
 
     #[test]

@@ -2613,3 +2613,63 @@ fn push_scopes_ignored_imports_to_the_declaring_rule_in_both_file_orders() {
         );
     }
 }
+
+#[test]
+fn stop_outside_git_is_silent() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "duxit.json", "{}");
+    for (agent, event) in [
+        ("claude", "Stop"),
+        ("codex", "Stop"),
+        ("gemini", "AfterAgent"),
+    ] {
+        let out = raw_hook(dir.path(), agent, json!({"hook_event_name": event}));
+        assert_eq!(out.status.code(), Some(0), "{agent}: {}", text(&out.stderr));
+    }
+}
+
+#[test]
+fn broken_claude_settings_leave_no_half_made_project() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".claude/settings.json", "{bad");
+    let out = duxit(dir.path(), &["init", "--agent", "claude"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.path().join("duxit.json").exists());
+}
+
+#[test]
+fn changed_ignores_git_settings_and_hook_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("main");
+    write(
+        &main,
+        "app/duxit.json",
+        r#"{"plugins": ["@duxit/standard-rules", "@duxit/no-px"]}"#,
+    );
+    write(&main, "app/old.css", ".a { gap: 20px; }\n");
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "one"]);
+    git(&main, &["config", "diff.relative", "true"]);
+    git(&main, &["worktree", "add", "-q", "../tree", "-b", "topic"]);
+    let app = dir.path().join("tree/app");
+    write(&app, "new.css", ".a { gap: 20px; }\n");
+    git(&app, &["add", "-A"]);
+    // As git runs a hook in a linked worktree.
+    let out = Command::new(env!("CARGO_BIN_EXE_duxit"))
+        .env_remove("GITHUB_BASE_REF")
+        .env("GIT_DIR", main.join(".git/worktrees/tree"))
+        .args(["check", "--changed", "--format", "json"])
+        .current_dir(&app)
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["summary"]["files"], 1, "{v}");
+    assert_eq!(v["summary"]["problems"], 1, "{v}");
+    assert!(
+        v["protected_changes"]
+            .as_array()
+            .is_none_or(|p| p.is_empty()),
+        "{v}"
+    );
+}

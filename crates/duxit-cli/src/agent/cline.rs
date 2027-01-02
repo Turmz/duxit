@@ -183,8 +183,6 @@ pub(super) fn hook(input: &Value) -> Result<Value, Error> {
         "submit_and_exit" | "attempt_completion" if before => {
             // Cancellation ends the run. Cline has no automatic stop retry.
             if !ambiguous
-                && super::git_text(&cwd, &["rev-parse", "--is-inside-work-tree"]).as_deref()
-                    == Some("true")
                 && let Some((report, blocking)) = check_changed(&cwd, Phase::Done)?
                 && blocking > 0
             {

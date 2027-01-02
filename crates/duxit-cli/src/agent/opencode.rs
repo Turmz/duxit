@@ -76,8 +76,7 @@ pub(super) fn hook(input: &Value) -> Result<Value, Error> {
     let cwd = std::env::current_dir().map_err(|e| Error::new(e.to_string()))?;
     let event = input["event"].as_str().unwrap_or_default();
     if event == "idle" {
-        if super::git_text(&cwd, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true")
-            && let Some((_, blocking)) = check_changed(&cwd, Phase::Done)?
+        if let Some((_, blocking)) = check_changed(&cwd, Phase::Done)?
             && blocking > 0
         {
             return Ok(
