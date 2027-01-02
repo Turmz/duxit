@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 470">
+<style>.wires{stroke:#252420}@media(prefers-color-scheme:dark){.wires{stroke:#a8a397}}</style>
+<defs>
+ <pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#bcb8af"/></pattern>
+ <radialGradient id="fade"><stop offset=".68" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+ <mask id="field"><ellipse cx="290" cy="235" rx="340" ry="280" fill="url(#fade)"/></mask>
+ <pattern id="stripe" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 5L5 0" stroke="#958d7f"/></pattern>
+ <g id="case" stroke-linejoin="round" stroke-width="2">
+  <path fill="currentColor" d="M-148 0v34q0 7 9 12L-10 118q10 6 20 0l129-72q9-5 9-12V0Z"/>
+  <path fill="#110900" opacity=".19" stroke="none" d="M0 85v36l10-3 129-72q9-5 9-12V0Z"/>
+  <path fill="currentColor" d="M-139-9L-10-81q10-6 20 0L139-9q18 9 0 18L10 81q-10 6-20 0L-139 9q-18-9 0-18Z"/>
+ </g>
+ <path id="vent" d="M0 0v15" stroke-width="4" stroke-linecap="round"/>
+ <g id="vents"><use href="#vent"/><use href="#vent" x="8"/><use href="#vent" x="16"/><use href="#vent" x="24"/><use href="#vent" x="32"/><use href="#vent" x="40"/><use href="#vent" x="48"/><use href="#vent" x="56"/><use href="#vent" x="64"/></g>
+ <g id="chip" stroke-width="1.8">
+  <path fill="#cac6bc" d="M-61 0v12q0 4 6 8l47 26q8 4 16 0l47-26q6-4 6-8V0Z"/>
+  <path fill="#fffdf7" d="M-55-7l47-26q8-4 16 0L55-7q12 7 0 14L8 33q-8 4-16 0L-55 7q-12-7 0-14Z"/>
+ </g>
+</defs>
+<path fill="url(#dots)" mask="url(#field)" d="M0 0h580v470H0z"/>
+<g stroke="#252420" fill="none" stroke-width="1.7">
+ <path class="wires" stroke-dasharray="5 5" d="M295 270L65 141V94M295 270l220-124V98M290 290l-180 100H45M295 270V35M300 290l185 104h63"/>
+ <path class="wires" d="M40 232h66l75 42M558 246h-67l-72 41M175 98l118-66 111 62"/>
+ <g fill="#fa5925"><circle cx="40" cy="232" r="5"/><circle cx="558" cy="246" r="5"/><circle cx="548" cy="394" r="5"/><circle cx="293" cy="32" r="5"/></g>
+ <path d="M152 322l160-89 160 89-160 90Z" fill="url(#stripe)" stroke="none"/>
+ <g transform="translate(295 278)">
+  <use href="#case" color="#302f2b"/>
+  <use href="#vents" transform="translate(43 75) skewY(-29)" stroke="#111"/>
+  <use href="#case" y="-49" color="#f4f0e5"/>
+  <use href="#vents" transform="translate(-121 -14) skewY(29)"/>
+  <g transform="translate(37 34) skewY(-29)" fill="#ff5a21"><circle r="5"/><circle cx="16" r="5"/><circle cx="32" r="5"/></g>
+  <use href="#case" y="-99" color="#ff6027"/>
+  <use href="#vents" transform="translate(43 -24) skewY(-29)"/>
+  <path d="M-118-60l48 27" stroke-width="7" stroke-linecap="round"/>
+  <g transform="translate(0 -99) matrix(1 .56 -1 .56 0 0)">
+   <rect x="-78" y="-78" width="156" height="156" rx="10" stroke="#ae3711"/>
+   <path fill="#24231f" stroke="none" d="M-43-42H6L48 0 6 42h-49L-1 0ZM-43-25l25 25-25 25Z"/>
+   <g fill="#ffb28a"><circle cx="-67" cy="-67" r="3"/><circle cx="67" cy="-67" r="3"/><circle cx="-67" cy="67" r="3"/><circle cx="67" cy="67" r="3"/></g>
+  </g>
+ </g>
+ <use href="#chip" x="68" y="95"/><use href="#chip" x="514" y="99"/><use href="#chip" x="89" y="367"/>
+ <g fill="#24231f" stroke="none" font-family="monospace" font-size="25" font-weight="bold" text-anchor="middle">
+  <text transform="translate(68 95) matrix(.88 .49 -.88 .49 0 0)" y="8">TS</text>
+  <text transform="translate(89 367) matrix(.88 .49 -.88 .49 0 0)" y="7" font-size="19">SCSS</text>
+  <path transform="translate(514 99) matrix(1 -.56 1 .56 0 0)" fill-rule="evenodd" d="M0-22L20-15 17 12 0 22-17 12-20-15ZM0-16L-13 12H-7L-5 6H5L7 12H13ZM0-6L3 2H-3Z"/>
+ </g>
+ <path class="wires" d="M154 40h12m-6-6v12M438 424h12m-6-6v12M512 315h12m-6-6v12M76 285h12m-6-6v12"/>
+</g></svg>

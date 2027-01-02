@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>duxit: code checks for JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS</title>
 <meta name="description" content="duxit is one fast Rust binary that checks JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS. Rules live in Markdown, with the why, the check and tests together.">
+<meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://duxit.dev/">
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
@@ -17,110 +18,57 @@
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange checkmark appears beside the name.">
+<meta property="og:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange arrow mark appears beside the name.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="duxit — Fast checks for scripts, templates and styles">
 <meta name="twitter:description" content="Check JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS with one Rust binary. Write rules and tests together in Markdown.">
 <meta name="twitter:image" content="https://duxit.dev/social-preview.jpg">
-<meta name="twitter:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange checkmark appears beside the name.">
-<meta name="color-scheme" content="light dark">
-<style>
-  :root {
-    --bg: #fbfaf7; --fg: #1c1b19; --muted: #5d5a53; --accent: #9a3412;
-    --line: rgb(28 27 25 / 0.12); --code-bg: rgb(28 27 25 / 0.05);
-    --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #151412; --fg: #ece9e2; --muted: #a8a397; --accent: #fb923c;
-      --line: rgb(236 233 226 / 0.14); --code-bg: rgb(236 233 226 / 0.06);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  main { max-width: 46rem; margin: 0 auto; padding: 4rem 1.25rem 3rem; }
-  a { color: var(--accent); text-underline-offset: 0.18em; }
-  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
-  h1 { font: 700 3rem/1 var(--mono); letter-spacing: -0.04em; margin: 0 0 0.5rem; }
-  h1 span { color: var(--accent); }
-  .lead { font-size: 1.3rem; line-height: 1.45; margin: 0 0 0.6rem; text-wrap: balance; }
-  .intro { color: var(--fg); margin: 0 0 0.75rem; }
-  .meta { color: var(--muted); margin: 0 0 2rem; }
-  h2 { font-size: 1.2rem; margin: 3rem 0 0.75rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
-  pre, code { font-family: var(--mono); font-size: 0.88em; }
-  code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 4px; }
-  pre {
-    background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
-    padding: 1rem 1.1rem; overflow-x: auto; line-height: 1.5;
-  }
-  pre code { background: none; padding: 0; font-size: 1em; }
-  .c { color: var(--muted); }
-  .note { color: var(--muted); font-size: 0.95rem; margin-top: 1rem; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-  th, td { text-align: left; padding: 0.5rem 0.6rem 0.5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-weight: 600; }
-  td code { white-space: normal; overflow-wrap: anywhere; }
-  .agents { margin: 0; padding: 0; list-style: none; }
-  .agents li {
-    display: grid; grid-template-columns: 11rem 1fr; gap: 0.2rem 1rem;
-    padding: 0.8rem 0; border-bottom: 1px solid var(--line);
-  }
-  .agents a { font-weight: 600; }
-  .agents span { grid-column: 2; color: var(--muted); font-size: 0.93rem; }
-  .agents code { justify-self: start; }
-  @media (max-width: 38rem) {
-    .agents li { grid-template-columns: 1fr; gap: 0.4rem; }
-    .agents span { grid-column: 1; }
-    .compare tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.6rem; }
-    .compare th:first-child { display: none; }
-    .compare td:first-child { grid-column: 1 / -1; border: 0; padding-bottom: 0; }
-    .compare th, .compare td { padding-right: 0; overflow-wrap: anywhere; }
-    .compare thead, .compare tbody, .compare { display: block; }
-  }
-  .coffee {
-    display: inline-block; margin-top: 0.25rem; padding: 0.55rem 1rem; border-radius: 8px;
-    border: 1px solid var(--line); background: var(--code-bg); color: var(--fg); text-decoration: none; font-weight: 600;
-  }
-  .coffee:hover { border-color: var(--accent); }
-  footer { color: var(--muted); font-size: 0.9rem; margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
-</style>
+<meta name="twitter:image:alt" content="duxit — Fast checks for scripts, templates and styles. An orange arrow mark appears beside the name.">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="site.css">
 </head>
-<body>
+<body id="top">
+<header><nav>
+<a class="brand" href="#top"><img src="mark.svg" alt="">duxit</a>
+<a href="#how">How it works</a><a href="#rules">Rules</a><a href="#integrations">Integrations</a>
+<a class="github" href="https://github.com/Turmz/duxit">GitHub <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+</nav></header>
 <main>
-  <header>
-    <h1>dux<span>it</span></h1>
-    <p class="lead">One fast linter for scripts, templates and styles — built for teams and coding agents.</p>
-    <p class="intro">ESLint checks your JS and TS. Stylelint checks your CSS and SCSS. Your HTML templates, inline Angular templates, cross-file rules and AI coding agents end up caught in between. <strong>duxit</strong> reads JavaScript, TypeScript, Angular, React, Vue, Svelte, CSS and SCSS in a single Rust binary, with every rule written as a readable Markdown file.</p>
-    <p class="meta">One Rust binary · No Node runtime · Linux, macOS, Windows · MIT · <a href="https://github.com/Turmz/duxit">GitHub</a> · <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md#100">1.0.0 release notes</a></p>
-  </header>
-
-<pre><code>npm i -D @duxit/cli
-npx duxit init
-npx duxit check</code></pre>
-
-  <p><code>duxit init</code> links <code>duxit.json</code> to the <a href="/schema/v0.json">config schema</a> for editor suggestions and validation. Writing a rule? See the <a href="/schema/rule.v0.json">rule front matter schema</a>.</p>
-
-  <h2>Why not just ESLint and Stylelint?</h2>
-  <p>ESLint and Stylelint are great at what they do, and you don't have to rip them out. They just weren't designed to check your whole frontend together — or to tell both a teammate and an AI agent <em>why</em> your team has a rule.</p>
-  <table class="compare">
-    <thead><tr><th scope="col"></th><th scope="col">ESLint + Stylelint</th><th scope="col">duxit</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Languages</strong></td><td>Separate tools, configs and plugins for JS/TS and CSS/SCSS; templates often need extra glue</td><td>One binary and one <code>duxit.json</code> for scripts, HTML/JSX/Vue/Svelte templates, inline Angular templates and styles</td></tr>
-      <tr><td><strong>Cross-file checks</strong></td><td>Mostly one file at a time</td><td>Checks across files — e.g. an i18n <code>@@id</code> missing from <code>.xlf</code>, or a CSS <code>--token</code> nobody defines</td></tr>
-      <tr><td><strong>Custom rules</strong></td><td>AST boilerplate, plugin packaging and separate test files</td><td>One Markdown file with the <em>why</em>, a simple check selector (or small JS function) and inline <code>fail</code>/<code>pass</code> tests</td></tr>
-      <tr><td><strong>Speed</strong></td><td>Runs on Node with a plugin graph</td><td>One native Rust binary (npm only installs it; no Node process runs the checks)</td></tr>
-      <tr><td><strong>Coding agents</strong></td><td>Verbose output without team rationale</td><td>Capped output with the reason for every finding, safe fixes, <a href="#agents">native agent hooks</a>, plus an MCP server</td></tr>
-    </tbody>
-  </table>
-  <p class="note"><a href="https://github.com/Turmz/duxit/blob/master/docs/adoption.md">Adding Duxit to an existing project?</a> Run <code>npx duxit baseline</code> before switching to strict mode. Existing findings stay warnings while new errors block CI.</p>
-
-  <h2>A rule is a Markdown file</h2>
-  <p>Instead of writing a custom ESLint plugin with AST code and a separate test suite, a team rule looks like this:</p>
-<pre><code><span class="c">&lt;!-- .duxit/rules/no-native-checkbox.md --&gt;</span>
----
+<section class="hero">
+<div>
+<small><i></i> Open source &nbsp; / &nbsp; v1.0.0</small>
+<h1>Code checks for<br>humans and<br><em>AI agents.</em></h1>
+<p>Check scripts, templates, styles and the links between them with one fast Rust binary. Write your rules in Markdown.</p>
+<div class="actions"><a class="button" href="#start">Get started <span>→</span></a>
+<div class="copy"><button aria-label="Copy install command"><b>$</b> <code>npm i -D @duxit/cli</code> <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="10" height="11" rx="2"/><path d="M4 13H3Q2 13 2 11V4Q2 2 4 2H11Q13 2 13 4V5"/></svg></button><output></output></div></div>
+</div>
+<img class="engine" src="engine.svg" alt="Duxit connects TypeScript, Angular templates and SCSS in one engine.">
+</section>
+<section id="how">
+<small>01 / Overview</small>
+<h2>How it works</h2>
+<div class="steps">
+<article><strong><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6 1 12l5 6M18 6l5 6-5 6M15 2 9 22"/></svg></strong><h3>Read the project</h3><p>Duxit reads JavaScript, TypeScript, CSS and SCSS, plus Angular, React, Vue and Svelte templates.</p></article>
+<article><strong><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 8H6a4 4 0 0 0 0 8h4M14 8h4a4 4 0 0 1 0 8h-4M7 12h10"/></svg></strong><h3>Check across files</h3><p>Enable <code>@duxit/angular</code> to catch a translation ID used in a template but missing from your <code>.xlf</code> file.</p></article>
+<article><strong><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4v11h17m-6-6 6 6-6 6"/></svg></strong><h3>Explain the fix</h3><p>Each finding comes with the reason behind the rule. Developers and agents get the same guidance in the editor, terminal and CI.</p></article>
+</div></section>
+<section id="start" class="split">
+<div><small>02 / Quick start</small><h2>Run your first check</h2><p>In your project directory, install the CLI and initialize Duxit. Run <code>check</code> to see findings, then rerun it after making changes.</p>
+<p>npm installs the native binary for Linux, macOS or Windows on x64 or arm64.</p>  <p><code>duxit init</code> links <code>duxit.json</code> to the <a href="/schema/v0.json">config schema</a> for editor suggestions and validation. Writing a rule? See the <a href="/schema/rule.v0.json">rule front matter schema</a>.</p>
+</div>
+<pre><code><b>$ </b>npm i -D @duxit/cli
+<b>$ </b>npx duxit init
+<b>$ </b>npx duxit check</code></pre>
+</section>
+<section id="rules" class="split">
+<div><small>03 / Rule example</small><h2>Teach Duxit a team convention</h2>
+<p>Suppose your design system has an accessible checkbox. How do you help everyone use it consistently?</p>
+<details open><summary>Describe the reason</summary><p>Save this Markdown file in <code>.duxit/rules/</code>. The message suggests a replacement and the paragraph explains why it matters.</p></details>
+<details><summary>Match the problem</summary><p>The <code>check</code> block selects native checkbox inputs. The file patterns cover standalone HTML and inline Angular templates.</p></details>
+<details><summary>Test both cases</summary><p>Run <code>npx duxit test-rules</code>. The native input should trigger the rule in the <code>fail</code> example. The design system component should pass.</p></details>
+<p>You can also write JavaScript rules or share rule sets through npm. <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md">Explore built-in rules <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a></p></div>
+<div><p><code>.duxit/rules/no-native-checkbox.md</code></p>
+<pre><code>---
 id: acme/no-native-checkbox
 severity: error
 files: ["**/*.html", "**/*.ts", "**/*.jsx", "**/*.tsx", "**/*.vue", "**/*.svelte"]
@@ -139,8 +87,8 @@ template.element: input[type=checkbox]
 
 ```pass
 &lt;ui-checkbox [(checked)]="remember" /&gt;
-```</code></pre>
-  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable the 16 rules of <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a>, such as <code>duxit/reduced-motion</code>, <code>duxit/img-alt</code>, small input text, hidden keyboard controls and disabled zoom. Angular projects also get the three rules of <code>@duxit/angular</code>. For 39 opt-in design checks and a visual review checklist for agents, add the experimental <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
+```</code></pre></div>
+</section><section><h2>More examples</h2><details><summary>Choose plugins and configure rules</summary>  <p><code>npx duxit test-rules</code> runs every example. Rules can also be small JavaScript functions, and rule sets can come from npm packages. New projects enable the 16 rules of <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md"><code>@duxit/standard-rules</code></a>, such as <code>duxit/reduced-motion</code>, <code>duxit/img-alt</code>, small input text, hidden keyboard controls and disabled zoom. Angular projects also get the three rules of <code>@duxit/angular</code>. For 39 opt-in design checks and a visual review checklist for agents, add the experimental <a href="https://github.com/Turmz/duxit/blob/master/docs/unslop.md"><code>@duxit/unslop</code></a>.</p>
   <p>To use <code>rem</code> in place of px, add the plugin <code>@duxit/no-px</code>. It finds px in stylesheets and in inline styles, such as <code>el.style.gap = "4px"</code>, and converts exact values with <code>--fix</code>. To keep px for thin lines only, set <code>allowProperties</code> in <code>duxit.json</code>. To turn a rule off, set it to <code>"off"</code>.</p>
 <pre><code>"plugins": ["@duxit/standard-rules", "@duxit/no-px"],
 "rules": {
@@ -150,7 +98,7 @@ template.element: input[type=checkbox]
 
   <p>To find forms without a submit handler, use <code>template.element: form:not([(ngSubmit)])</code>. To flag narrow-screen media queries, try <code>scss.atrule: @media (max-width: *)</code>. See the <a href="https://github.com/Turmz/duxit/blob/master/docs/patterns.md">pattern reference</a> for selectors, script checks and stylesheet examples.</p>
 
-  <h2 id="review-questions">Give your agent review questions</h2>
+</details>  <details><summary id="review-questions">Give your agent review questions</summary>
   <p>What happens if a customer switches accounts while a request is in flight? Put the question in <code>.duxit/review/view-model.md</code> so the agent sees it when it edits a matching file.</p>
 <pre><code>---
 id: team/view-model
@@ -161,7 +109,7 @@ Point to the guard or test that prevents it.</code></pre>
   <p>Post-edit hooks and MCP’s <code>rules_for_file</code> show these questions even when all checks pass. They never block a push. <a href="https://github.com/Turmz/duxit/blob/master/docs/review.md">Share a checklist across projects</a> with a plugin.</p>
   <p>To require a test file, use the <a href="https://github.com/Turmz/duxit/blob/master/docs/examples/test-file-exists.md"><code>test-file-exists</code> example rule</a>. It checks that <code>CartViewModelTest.ts</code> exists for <code>CartViewModel.ts</code>. The review question asks the agent to verify what the test covers.</p>
 
-  <h2 id="design-tokens">Catch a missing color before it ships</h2>
+</details>  <details><summary id="design-tokens">Catch a missing color before it ships</summary>
   <p>Suppose your design system retires <code>--app-danger</code>. An offline message still uses it. With <code>custom-property-defined</code>, Duxit points to the missing name wherever your rule checks for it.</p>
 <pre><code>/* toast.scss */
 .toast { --message-color: var(--app-danger); }
@@ -174,18 +122,34 @@ const errorColor = "var(--app-danger)";</code></pre>
   <p><a href="https://github.com/Turmz/duxit/blob/master/docs/examples/generated-tokens.md">Copy the tested rule</a> and set your token prefix. Include templates and scripts in <code>files</code> to check them. A parent template can supply a token through <code>sources</code>. Optional <code>readers</code> help catch misspelled assignments that no component reads. <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md#design-tokens-in-styles-templates-and-scripts">Configure token checks</a>.</p>
   <p>For a generated palette, add <a href="https://github.com/Turmz/duxit/blob/master/docs/rules.md#generated-inputs"><code>requires</code></a>. If the file is missing, Duxit reports it once per rule, shows your build command and leaves the baseline intact. It never runs the command.</p>
 
-  <h2>Follow a rule across files</h2>
+</details>  <details><summary>Follow a rule across files</summary>
   <p>If <code>menu.ts</code> points to <code>./views/menu.html</code>, Duxit looks for keyboard handling in that component before flagging a menu in the template. A handler for another template with the same filename won’t clear the warning.</p>
   <p>For projects that check design tokens, <code>@import 'theme.scss'</code> prefers <code>_theme.import.scss</code> when present. <code>@use</code> and <code>@forward</code> load the ordinary stylesheet. See <a href="https://github.com/Turmz/duxit/blob/master/docs/phase-3.md">how Duxit resolves cross-file rules</a>.</p>
 
-  <h2>Review a suggested change</h2>
+</details>  <details><summary>Review a suggested change</summary>
   <p>Small input text can make iPhone Safari zoom in on focus. For <code>input { font-size: .875rem; }</code>, Duxit previews <code>1rem</code> assuming a 16px root. Check the rendered size and layout before accepting.</p>
 <pre><code>Review only (not applied)
   - .875rem
   + 1rem</code></pre>
   <p>Editor diagnostics, MCP and post-edit hooks show the preview. Editor Fix All and <code>duxit check --fix</code> apply safe edits such as converting padding from <code>8px</code> to <code>0.5rem</code>. You decide whether to change the font size. <a href="https://github.com/Turmz/duxit/blob/master/docs/rule-api.md#fixes">Rule authors can offer a preview with <code>fix: patch</code></a>.</p>
 
-  <h2>Where it runs</h2>
+</details>  <details><summary>Why not just ESLint and Stylelint?</summary>
+  <p>ESLint and Stylelint are great at what they do, and you don't have to rip them out. They just weren't designed to check your whole frontend together — or to tell both a teammate and an AI agent <em>why</em> your team has a rule.</p>
+  <table class="compare">
+    <thead><tr><th scope="col"></th><th scope="col">ESLint + Stylelint</th><th scope="col">duxit</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Languages</strong></td><td>Separate tools, configs and plugins for JS/TS and CSS/SCSS; templates often need extra glue</td><td>One binary and one <code>duxit.json</code> for scripts, HTML/JSX/Vue/Svelte templates, inline Angular templates and styles</td></tr>
+      <tr><td><strong>Cross-file checks</strong></td><td>Mostly one file at a time</td><td>Checks across files — e.g. an i18n <code>@@id</code> missing from <code>.xlf</code>, or a CSS <code>--token</code> nobody defines</td></tr>
+      <tr><td><strong>Custom rules</strong></td><td>AST boilerplate, plugin packaging and separate test files</td><td>One Markdown file with the <em>why</em>, a simple check selector (or small JS function) and inline <code>fail</code>/<code>pass</code> tests</td></tr>
+      <tr><td><strong>Speed</strong></td><td>Runs on Node with a plugin graph</td><td>One native Rust binary (npm only installs it; no Node process runs the checks)</td></tr>
+      <tr><td><strong>Coding agents</strong></td><td>Verbose output without team rationale</td><td>Capped output with the reason for every finding, safe fixes, <a href="#agents">native agent hooks</a>, plus an MCP server</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><a href="https://github.com/Turmz/duxit/blob/master/docs/adoption.md">Adding Duxit to an existing project?</a> Run <code>npx duxit baseline</code> before switching to strict mode. Existing findings stay warnings while new errors block CI.</p>
+
+</details></section><section id="integrations">
+<small>04 / Integrations</small>
+<h2>Where Duxit runs</h2>
   <table>
     <thead><tr><th scope="col">Where</th><th scope="col">How</th></tr></thead>
     <tbody>
@@ -197,7 +161,7 @@ const errorColor = "var(--app-danger)";</code></pre>
     </tbody>
   </table>
 
-  <h2 id="agents">Set up your coding agent</h2>
+</section><section><small>05 / Agent hooks</small>  <h2 id="agents">Set up your coding agent</h2>
   <p>Run the setup command yourself from the project root. With a local npm install, prefix it with <code>npx</code>. Open your agent’s guide to review the hooks before enabling them.</p>
   <p>When an agent checks a push, Duxit reads outgoing files and their translations, style tokens and component handlers from the same commit. The hook also uses committed settings, rules and baselines. Commit a local translation fix before pushing. If an input glob has no committed match, the hook can read Git-ignored build outputs. Ordinary untracked files still need to be committed. External plugins come from your local installation.</p>
   <ul class="agents">
@@ -248,17 +212,41 @@ const errorColor = "var(--app-danger)";</code></pre>
     </li>
   </ul>
 
-  <h2>What stays the same after 1.0</h2>
+</section><section>  <h2>What stays the same after 1.0</h2>
   <p>The <a href="https://github.com/Turmz/duxit/blob/master/docs/compatibility.md">compatibility policy</a> lists what an upgrade can change. Within 1.x, commands, exit codes, JSON output, rule IDs and your settings keep working, and new default rules start as warnings. Features marked experimental, such as <code>@duxit/unslop</code>, can change in any release.</p>
 
   <h2>Project links</h2>
   <p><a href="https://www.npmjs.com/package/@duxit/cli">npm package</a> · <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md">Release notes</a> · <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">Roadmap</a> · <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a></p>
 
-  <h2>Support</h2>
-  <p>duxit is free and open source. If it helps you, you can buy me a coffee.</p>
-  <a class="coffee" href="https://buymeacoffee.com/turmz">☕ Buy me a coffee</a>
-
-  <footer>duxit · MIT license · <a href="https://github.com/Turmz/duxit">github.com/Turmz/duxit</a></footer>
-</main>
-</body>
-</html>
+</section></main>
+<footer><a class="brand" href="#top"><img src="mark.svg" alt="">duxit</a> MIT license
+<a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">Roadmap</a>
+<a href="https://github.com/Turmz/duxit/issues">GitHub issues</a>
+<a href="https://buymeacoffee.com/turmz">Buy me a coffee <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a></footer>
+<script>
+const button = document.querySelector('button')
+const result = document.querySelector('output')
+let timer
+button.onclick = async () => {
+  const command = button.querySelector('code')
+  try {
+    await navigator.clipboard.writeText(command.textContent)
+    result.textContent = 'Copied!'
+  } catch {
+    const range = document.createRange()
+    range.selectNodeContents(command)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    result.textContent = 'Select and copy the command'
+  }
+  clearTimeout(timer)
+  timer = setTimeout(() => result.textContent = '', 2500)
+}
+const openTarget = () => {
+  const details = document.getElementById(location.hash.slice(1))?.closest('details')
+  if (details) details.open = true
+}
+openTarget()
+addEventListener('hashchange', openTarget)
+</script>
+</body></html>
