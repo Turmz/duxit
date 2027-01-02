@@ -30,7 +30,7 @@
 <body id="top">
 <header><nav>
 <a class="brand" href="#top"><img src="mark.svg" alt="">duxit</a>
-<a href="#how">How it works</a><a href="#rules">Rules</a><a href="#integrations">Integrations</a>
+<a href="#how">How it works</a><a href="#commands">Commands</a><a href="#rules">Rules</a><a href="#integrations">Integrations</a>
 <a class="github" href="https://github.com/Turmz/duxit">GitHub <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
 </nav></header>
 <main>
@@ -60,8 +60,74 @@
 <b>$ </b>npx duxit init
 <b>$ </b>npx duxit check</code></pre>
 </section>
+<section id="commands">
+<small>03 / CLI reference</small>
+<h2>Available commands</h2>
+<p>Run these from your project directory after <a href="#start">installing Duxit</a>. Replace sample filenames and IDs with your own.</p>
+<details open>
+  <summary>Set up and check a project</summary>
+  <dl>
+    <dt><code>npx duxit init</code></dt>
+    <dd>Create <code>duxit.json</code> and the <code>.duxit/rules/</code> directory.</dd>
+    <dt><code>npx duxit check</code></dt>
+    <dd>Check the whole project. Add a path like <code>src/</code> to narrow the scan.</dd>
+    <dt><code>npx duxit check --changed</code></dt>
+    <dd>Check unpushed commits, staged and unstaged changes, and untracked files.</dd>
+    <dt><code>npx duxit check --fix</code></dt>
+    <dd>Write safe fixes to your files, then check again and report remaining issues.</dd>
+    <dt><code>npx duxit check --format json --cap 0</code></dt>
+    <dd>Get all findings as JSON for scripts and CI. Without <code>--cap 0</code>, Duxit uses the limit in <code>duxit.json</code> (5 by default).</dd>
+    <dt><code>npx duxit baseline</code></dt>
+    <dd>Save current findings in <code>.duxit/baseline.json</code>. In strict mode, these stay warnings while new errors block CI.</dd>
+  </dl>
+</details>
+<details>
+  <summary>Understand and test rules</summary>
+  <dl>
+    <dt><code>npx duxit explain duxit/img-alt</code></dt>
+    <dd>Read the image alt text rule, its severity and its options.</dd>
+    <dt><code>npx duxit test-rules</code></dt>
+    <dd>Run the pass and fail examples for every rule. Try it with the <a href="#rules">checkbox example</a>.</dd>
+  </dl>
+</details>
+<details>
+  <summary>Propose and accept rules</summary>
+  <dl>
+    <dt><code>npx duxit propose rule.md</code></dt>
+    <dd>Test a Markdown rule and save it for review if its examples pass.</dd>
+    <dt><code>npx duxit accept</code></dt>
+    <dd>List pending proposals. Append a proposal ID to move that rule into <code>.duxit/rules/</code>.</dd>
+    <dt><code>npx duxit import export.json --project acme/shop</code></dt>
+    <dd>Import rule proposals from a local OpenPurpose export. Replace <code>acme/shop</code> with your project, or omit <code>--project</code> if <code>.openpurpose.json</code> names it. This command is experimental.</dd>
+  </dl>
+</details>
+<details>
+  <summary>Connect editors and coding agents</summary>
+  <dl>
+    <dt><code>npx duxit init --agent codex</code></dt>
+    <dd>Install project hooks for Codex. See <a href="#agents">setup commands for other agents</a>.</dd>
+    <dt><code>npx duxit hook codex</code></dt>
+    <dd>Handle a JSON event from Codex. The installed hook runs this automatically.</dd>
+    <dt><code>npx duxit lsp</code></dt>
+    <dd>Start the language server for an editor to request diagnostics and quick fixes.</dd>
+    <dt><code>npx duxit mcp</code></dt>
+    <dd>Start the MCP server so agents can read rules and check unsaved code.</dd>
+  </dl>
+</details>
+<details>
+  <summary>Look up options and versions</summary>
+  <dl>
+    <dt><code>npx duxit help</code></dt>
+    <dd>List commands. Append a command name to see its options.</dd>
+    <dt><code>npx duxit check --help</code></dt>
+    <dd>See all check flags, output formats and defaults.</dd>
+    <dt><code>npx duxit --version</code></dt>
+    <dd>Print the CLI version.</dd>
+  </dl>
+</details>
+</section>
 <section id="rules" class="split">
-<div><small>03 / Rule example</small><h2>Teach Duxit a team convention</h2>
+<div><small>04 / Rule example</small><h2>Teach Duxit a team convention</h2>
 <p>Suppose your design system has an accessible checkbox. How do you help everyone use it consistently?</p>
 <details open><summary>Describe the reason</summary><p>Save this Markdown file in <code>.duxit/rules/</code>. The message suggests a replacement and the paragraph explains why it matters.</p></details>
 <details><summary>Match the problem</summary><p>The <code>check</code> block selects native checkbox inputs. The file patterns cover standalone HTML and inline Angular templates.</p></details>
@@ -148,7 +214,7 @@ const errorColor = "var(--app-danger)";</code></pre>
   <p class="note"><a href="https://github.com/Turmz/duxit/blob/master/docs/adoption.md">Adding Duxit to an existing project?</a> Run <code>npx duxit baseline</code> before switching to strict mode. Existing findings stay warnings while new errors block CI.</p>
 
 </details></section><section id="integrations">
-<small>04 / Integrations</small>
+<small>05 / Integrations</small>
 <h2>Where Duxit runs</h2>
   <table>
     <thead><tr><th scope="col">Where</th><th scope="col">How</th></tr></thead>
@@ -161,7 +227,7 @@ const errorColor = "var(--app-danger)";</code></pre>
     </tbody>
   </table>
 
-</section><section><small>05 / Agent hooks</small>  <h2 id="agents">Set up your coding agent</h2>
+</section><section><small>06 / Agent hooks</small>  <h2 id="agents">Set up your coding agent</h2>
   <p>Run the setup command yourself from the project root. With a local npm install, prefix it with <code>npx</code>. Open your agent’s guide to review the hooks before enabling them.</p>
   <p>When an agent checks a push, Duxit reads outgoing files and their translations, style tokens and component handlers from the same commit. The hook also uses committed settings, rules and baselines. Commit a local translation fix before pushing. If an input glob has no committed match, the hook can read Git-ignored build outputs. Ordinary untracked files still need to be committed. External plugins come from your local installation.</p>
   <ul class="agents">
@@ -212,35 +278,44 @@ const errorColor = "var(--app-danger)";</code></pre>
     </li>
   </ul>
 
-</section><section>  <h2>What stays the same after 1.0</h2>
-  <p>The <a href="https://github.com/Turmz/duxit/blob/master/docs/compatibility.md">compatibility policy</a> lists what an upgrade can change. Within 1.x, commands, exit codes, JSON output, rule IDs and your settings keep working, and new default rules start as warnings. Features marked experimental, such as <code>@duxit/unslop</code>, can change in any release.</p>
-
-  <h2>Project links</h2>
-  <p><a href="https://www.npmjs.com/package/@duxit/cli">npm package</a> · <a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md">Release notes</a> · <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">Roadmap</a> · <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a></p>
-
 </section></main>
-<footer><a class="brand" href="#top"><img src="mark.svg" alt="">duxit</a> MIT license
+<footer>
+<div class="identity"><a class="brand" href="#top"><img src="mark.svg" alt="">duxit</a> MIT license</div>
+<div class="project-links">
+<a href="https://www.npmjs.com/package/@duxit/cli">npm package</a>
+<a href="https://github.com/Turmz/duxit/blob/master/CHANGELOG.md">Release notes</a>
+<a href="https://github.com/Turmz/duxit/blob/master/docs/compatibility.md">Compatibility policy</a>
 <a href="https://github.com/Turmz/duxit/blob/master/PLAN.md">Roadmap</a>
 <a href="https://github.com/Turmz/duxit/issues">GitHub issues</a>
-<a href="https://buymeacoffee.com/turmz">Buy me a coffee <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a></footer>
+<a href="https://buymeacoffee.com/turmz">Buy me a coffee <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+</div>
+</footer>
 <script>
-const button = document.querySelector('button')
-const result = document.querySelector('output')
-let timer
-button.onclick = async () => {
-  const command = button.querySelector('code')
-  try {
-    await navigator.clipboard.writeText(command.textContent)
-    result.textContent = 'Copied!'
-  } catch {
-    const range = document.createRange()
-    range.selectNodeContents(command)
-    window.getSelection().removeAllRanges()
-    window.getSelection().addRange(range)
-    result.textContent = 'Select and copy the command'
+function enableCopy(button, command, status) {
+  let timer
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(command.textContent)
+      status.textContent = 'Copied!'
+    } catch {
+      const selection = window.getSelection()
+      selection.selectAllChildren(command)
+      status.textContent = 'Copy selected text'
+    }
+    clearTimeout(timer)
+    timer = setTimeout(() => status.textContent = '', 2500)
   }
-  clearTimeout(timer)
-  timer = setTimeout(() => result.textContent = '', 2500)
+}
+const install = document.querySelector('.copy')
+enableCopy(install.querySelector('button'), install.querySelector('code'), install.querySelector('output'))
+for (const term of document.querySelectorAll('#commands dt')) {
+  const command = term.querySelector('code')
+  const button = document.createElement('button')
+  button.setAttribute('aria-label', 'Copy ' + command.textContent)
+  button.append(install.querySelector('svg').cloneNode(true))
+  const status = document.createElement('output')
+  term.append(button, status)
+  enableCopy(button, command, status)
 }
 const openTarget = () => {
   const details = document.getElementById(location.hash.slice(1))?.closest('details')
