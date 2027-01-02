@@ -1,6 +1,7 @@
 // Run from the repository root. Only the staged site goes into the Pages artifact.
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -14,6 +15,14 @@ if (!live) {
   for (const asset of ["index.html", "favicon.ico", "apple-touch-icon.png", "social-preview.jpg", "terminal.svg"]) {
     assert(statSync(join(site, asset)).size > 0, "Empty site asset: " + asset);
   }
+  // Change the stylesheet URL when its content changes, keeping old URLs valid.
+  const css = readFileSync(join(site, "site.css"));
+  const version = createHash("sha256").update(css).digest("hex").slice(0, 12);
+  const filename = `site.css?v=${version}`;
+  const index = join(site, "index.html");
+  const html = readFileSync(index, "utf8");
+  assert(html.includes('href="site.css"'), "Missing site.css link");
+  writeFileSync(index, html.replace('href="site.css"', `href="${filename}"`));
   mkdirSync(join(site, "schema"));
 }
 

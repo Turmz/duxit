@@ -75,7 +75,7 @@
     <dd>Check unpushed commits, staged and unstaged changes, and untracked files.</dd>
     <dt><code>npx duxit check --fix</code></dt>
     <dd>Write safe fixes to your files, then check again and report remaining issues.</dd>
-    <dt><code>npx duxit check --format json --cap 0</code></dt>
+    <dt><code>npx duxit check <span>--format json</span> <span>--cap 0</span></code></dt>
     <dd>Get all findings as JSON for scripts and CI. Without <code>--cap 0</code>, Duxit uses the limit in <code>duxit.json</code> (5 by default).</dd>
     <dt><code>npx duxit baseline</code></dt>
     <dd>Save current findings in <code>.duxit/baseline.json</code>. In strict mode, these stay warnings while new errors block CI.</dd>
@@ -97,14 +97,14 @@
     <dd>Test a Markdown rule and save it for review if its examples pass.</dd>
     <dt><code>npx duxit accept</code></dt>
     <dd>List pending proposals. Append a proposal ID to move that rule into <code>.duxit/rules/</code>.</dd>
-    <dt><code>npx duxit import export.json --project acme/shop</code></dt>
+    <dt><code>npx duxit import export.json <span>--project acme/shop</span></code></dt>
     <dd>Import rule proposals from a local OpenPurpose export. Replace <code>acme/shop</code> with your project, or omit <code>--project</code> if <code>.openpurpose.json</code> names it. This command is experimental.</dd>
   </dl>
 </details>
 <details>
   <summary>Connect editors and coding agents</summary>
   <dl>
-    <dt><code>npx duxit init --agent codex</code></dt>
+    <dt><code>npx duxit init <span>--agent codex</span></code></dt>
     <dd>Install project hooks for Codex. See <a href="#agents">setup commands for other agents</a>.</dd>
     <dt><code>npx duxit hook codex</code></dt>
     <dd>Handle a JSON event from Codex. The installed hook runs this automatically.</dd>
