@@ -79,3 +79,20 @@ section{overflow-wrap:anywhere}
 .compare td:first-child{grid-column:1/-1;width:auto;padding-bottom:0}
 .compare td:not(:first-child){border:0;padding-top:4px}
 }
+
+#commands summary{font-size:19px;letter-spacing:-.025em}
+#commands summary::marker{color:var(--accent)}
+#commands dl{display:grid;grid-template-columns: minmax(350px,38%) 1fr;align-items:center;gap:12px 24px}
+#commands dt{display:flex;align-items:center;gap:8px;position:relative;font-size:14px}
+#commands dd{margin:0;color:var(--muted)}
+#commands button{height:36px;padding:8px}
+#commands output:not(:empty){top:0;left:auto;right:0;background:var(--ink);color:var(--bg);padding:7px 10px;border-radius:6px;pointer-events:none}
+@media(max-width:820px){
+  nav{column-gap:12px}
+  #commands dl{display:block}
+  #commands dt{margin-top:20px;justify-content:space-between}
+  #commands dd{margin-top:4px}
+}
+@media(max-width:385px){
+  nav{font-size:12px;column-gap:8px}
+}
